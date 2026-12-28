@@ -178,7 +178,7 @@ struct LayoutStoreTests {
         #expect(roundTripped == custom)
         #expect(NicheLogoOption.builtIn.count == 9)
         #expect(LogoColorMode.monochrome.displayName == "单色")
-        #expect(GlassThemeStyle.allCases.map(\.displayName) == ["跟随系统", "清透玻璃", "磨砂玻璃", "柔雾微透"])
+        #expect(GlassThemeStyle.allCases.map(\.displayName) == ["跟随系统", "清透玻璃", "折射玻璃", "柔雾微透"])
 
         // Input Method (`com.apple.TextInputMenuAgent`) must be a first-class manageable item with friendly label
         let ime = MenuBarItem(

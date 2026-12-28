@@ -83,6 +83,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.onDismissRequested = { [weak self] in
             self?.closeAlcove()
         }
+        panel.onLegibilityPaletteChanged = { [weak self] palette in
+            self?.alcoveVC.applyLegibilityPalette(palette)
+        }
         panel.shouldSuppressOutsideDismiss = { [weak self] in
             guard let self else { return false }
             return self.engine.legacyMover.isSyntheticDragActive
@@ -189,6 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             borderEnabled: store.settings.panelBorderEnabled,
             shadowEnabled: store.settings.panelShadowEnabled
         )
+        alcoveVC.applyLegibilityPalette(panel.currentLegibilityPalette())
         alcoveVC.reloadData()
         panel.showAnchored(
             below: engine.hider.triggerFrameAppKit,
@@ -301,6 +305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         panel.applyGlassTheme(originalTheme)
         print("[Materials] " + materialSummary.joined(separator: " | "))
+        print("[Metal Refractive Lens] available=\(RefractiveGlassRenderer.shared.isMetalAvailable)")
         print("[Permissions] AX=\(AXDiscoveryService.isAccessibilityTrusted) | NativeHider=\(engine.nativeHider.hasAccess) | ScreenRecording=\(LiveIconCapture.hasScreenRecordingPermission)")
 
         // Render both Grid and List Pure AppKit Liquid Glass views

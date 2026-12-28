@@ -31,7 +31,9 @@ let package = Package(
             path: "Sources/NicheUI",
             linkerSettings: [
                 .linkedFramework("AppKit"),
-                .linkedFramework("QuartzCore")
+                .linkedFramework("Metal"),
+                .linkedFramework("QuartzCore"),
+                .linkedFramework("ScreenCaptureKit")
             ]
         ),
         .executableTarget(

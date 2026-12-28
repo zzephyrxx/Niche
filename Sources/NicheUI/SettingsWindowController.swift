@@ -250,14 +250,6 @@ private final class MenuBarLivePreviewView: NSView {
             forceTintColor: logoConfig.colorMode == .monochrome ? .white : nil
         )
         logoImg.draw(in: NSRect(x: pill.midX - 9, y: pill.midY - 9, width: 18, height: 18))
-
-        let name = NicheLogoOption.builtIn.first(where: { $0.id == logoConfig.logoID })?.displayName ?? logoConfig.logoID
-        let modeNote = logoConfig.colorMode == .monochrome ? "白色单色" : (logoConfig.colorMode == .solid ? "自定义纯色" : "自定义渐变色")
-        let captionAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11.5, weight: .medium),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.88)
-        ]
-        ("顶栏实时效果 · \(name)（\(logoConfig.logoID)）· \(modeNote)" as NSString).draw(at: NSPoint(x: 14, y: 12), withAttributes: captionAttrs)
     }
 
     private func drawTintedSymbol(_ img: NSImage, tint: NSColor, in rect: NSRect) {
@@ -356,8 +348,8 @@ private final class AlcoveLivePreviewStage: NSView {
             glassAlpha = (isDark ? 0.24 : 0.22) + t * 0.44
             specularRimAlpha = 0.52
         case .regular:
-            glassAlpha = isDark ? 0.50 : 0.56
-            specularRimAlpha = 0.28
+            glassAlpha = isDark ? 0.30 : 0.28
+            specularRimAlpha = 0.78
         case .tinted:
             glassAlpha = isDark ? 0.80 : 0.86
             specularRimAlpha = 0.18
@@ -391,8 +383,20 @@ private final class AlcoveLivePreviewStage: NSView {
         fillBase.setFill()
         panelPath.fill()
 
-        // Subtle luminous sheen for native Liquid Glass modes (.auto / .clear)
-        if settings.glassTheme == .clear || settings.glassTheme == .auto {
+        // Optical refraction sheen & prismatic edge shimmer in preview
+        if settings.glassTheme == .regular {
+            if let prismGrad = NSGradient(colors: [
+                NSColor(srgbRed: 0.56, green: 0.86, blue: 1.0, alpha: 0.26),
+                NSColor.white.withAlphaComponent(0.10),
+                NSColor(srgbRed: 0.96, green: 0.68, blue: 0.92, alpha: 0.24)
+            ]) {
+                prismGrad.draw(in: panelPath, angle: -38)
+            }
+            let innerBevel = NSBezierPath(roundedRect: panelRect.insetBy(dx: 1.5, dy: 1.5), xRadius: 13.5, yRadius: 13.5)
+            NSColor.white.withAlphaComponent(0.36).setStroke()
+            innerBevel.lineWidth = 1.0
+            innerBevel.stroke()
+        } else if settings.glassTheme == .clear || settings.glassTheme == .auto {
             if let sheen = NSGradient(
                 starting: NSColor.white.withAlphaComponent(settings.glassTheme == .clear ? 0.24 : 0.16),
                 ending: NSColor.white.withAlphaComponent(0.0)
@@ -406,13 +410,20 @@ private final class AlcoveLivePreviewStage: NSView {
                 ? NSColor.white.withAlphaComponent(specularRimAlpha)
                 : NSColor.black.withAlphaComponent(0.16)
             rimColor.setStroke()
-            panelPath.lineWidth = 0.75
+            panelPath.lineWidth = settings.glassTheme == .regular ? 1.0 : 0.75
             panelPath.stroke()
         }
 
         let textInk: NSColor = (isDark || glassAlpha < 0.40)
-            ? NSColor.white.withAlphaComponent(0.92)
-            : NSColor(srgbRed: 0.12, green: 0.14, blue: 0.18, alpha: 0.92)
+            ? NSColor.white.withAlphaComponent(0.95)
+            : NSColor(srgbRed: 0.10, green: 0.12, blue: 0.16, alpha: 0.94)
+        let titleShadow: NSShadow? = (settings.glassTheme == .clear || settings.glassTheme == .regular) ? {
+            let s = NSShadow()
+            s.shadowColor = NSColor.black.withAlphaComponent(0.45)
+            s.shadowBlurRadius = 2.5
+            s.shadowOffset = NSSize(width: 0, height: -0.5)
+            return s
+        }() : nil
 
         let headerLogo = NicheLogoRenderer.shared.image(
             config: settings.logoConfig,
@@ -422,20 +433,22 @@ private final class AlcoveLivePreviewStage: NSView {
         )
         headerLogo.draw(in: NSRect(x: panelRect.minX + 11, y: panelRect.maxY - 20, width: 12, height: 12))
 
-        let titleAttrs: [NSAttributedString.Key: Any] = [
+        var titleAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
             .foregroundColor: textInk
         ]
+        if let titleShadow { titleAttrs[.shadow] = titleShadow }
         ("Niche" as NSString).draw(at: NSPoint(x: panelRect.minX + 27, y: panelRect.maxY - 20.5), withAttributes: titleAttrs)
 
         let useMono = settings.iconRenderStyle == .monochrome
         if settings.showAppNames {
             let rowCount = min(4, sampleItems.count)
             var ry = panelRect.maxY - 42
-            let rowAttrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 10, weight: .regular),
-                .foregroundColor: textInk.withAlphaComponent(0.90)
+            var rowAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 10, weight: titleShadow != nil ? .medium : .regular),
+                .foregroundColor: textInk.withAlphaComponent(0.94)
             ]
+            if let titleShadow { rowAttrs[.shadow] = titleShadow }
             for i in 0..<rowCount {
                 let sample = sampleItems[i]
                 let img = useMono ? sample.monoIcon : sample.colorIcon
@@ -835,10 +848,10 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         let s = store.settings
         var y: CGFloat = 28
 
-        // Live Menu Bar Preview
+        // Live Menu Bar Preview (clean, caption-free)
         let preview = MenuBarLivePreviewView(
             logoConfig: s.logoConfig,
-            frame: NSRect(x: 0, y: 0, width: controlColW, height: 72)
+            frame: NSRect(x: 0, y: 0, width: controlColW, height: 52)
         )
         menuBarPreview = preview
         y = addTwoColumnRow(label: "顶栏效果：", control: preview, to: canvas, y: y, topAligned: true) + 20
@@ -1320,25 +1333,25 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             label: "辅助功能：",
             statusText: axOK ? "已授权" : "需要授权",
             healthy: axOK,
-            hint: "用于发现菜单栏图标、在光标位置镜像展开右键菜单以及重定位弹窗。",
+            hint: "用于发现顶栏图标与就地展开应用菜单。",
             buttons: [(axOK ? "系统设置" : "前往授权", #selector(openAXSettings))],
             to: canvas,
             y: y
-        ) + 20
+        ) + 18
 
         let fdaOK = engine.nativeHider.hasAccess
         y = addPermissionRow(
             label: "原生隐藏权限：",
             statusText: fdaOK ? "已就绪" : "未授权",
             healthy: fdaOK,
-            hint: "macOS 27 原生按应用隐藏（零鼠标模拟、无双箭头）。可仅授权单个配置文件或开启完全磁盘访问。",
+            hint: "macOS 27 原生按应用隐藏，零鼠标打扰。",
             buttons: [
                 ("选择文件授权…", #selector(requestScopedPlistAccess)),
                 ("完全磁盘访问", #selector(openFDASettings))
             ],
             to: canvas,
             y: y
-        ) + 20
+        ) + 18
 
         let srOK = LiveIconCapture.hasScreenRecordingPermission
         lastPermissionSnapshot = (axOK, fdaOK, srOK)
@@ -1352,11 +1365,11 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             label: "屏幕录制：",
             statusText: srOK ? "已授权" : "未生效",
             healthy: srOK,
-            hint: "用于采集应用真实的「原生单色菜单栏图标」（仅用彩色图标时可不开启）；更新应用后若系统开关已开但未生效，可点右侧重新授权。",
+            hint: "仅原生单色图标与折射玻璃需要；更新未生效可点右侧重置。",
             buttons: srButtons,
             to: canvas,
             y: y
-        ) + 22
+        ) + 20
 
         y = addSectionDivider(to: canvas, y: y) + 20
 
@@ -1521,7 +1534,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         to canvas: NSView,
         y: CGFloat
     ) -> CGFloat {
-        let block = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 74))
+        let block = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 56))
 
         let pill = makeStatusPill(text: statusText, healthy: healthy)
         pill.frame.origin = NSPoint(x: 0, y: 3)
@@ -1537,10 +1550,11 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             bx += bw + 10
         }
 
-        let desc = NSTextField(wrappingLabelWithString: hint)
+        let desc = NSTextField(labelWithString: hint)
         desc.font = NSFont.systemFont(ofSize: 12)
         desc.textColor = .secondaryLabelColor
-        desc.frame = NSRect(x: 0, y: 36, width: controlColW, height: 36)
+        desc.lineBreakMode = .byTruncatingTail
+        desc.frame = NSRect(x: 0, y: 35, width: controlColW, height: 18)
         block.addSubview(desc)
 
         return addTwoColumnRow(label: label, control: block, to: canvas, y: y, topAligned: true)
@@ -1608,9 +1622,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         case .auto:
             return "\(SystemGlassEnvironment.localizedSummary()) · 原生交互液态玻璃"
         case .clear:
-            return "纯净光学折射液态玻璃 · 极高通透质感"
+            return "纯净高透液态玻璃 · 自动随背景亮度增强文字清晰度"
         case .regular:
-            return "经典高斯磨砂玻璃 · 通透与清晰度均衡"
+            return "Metal 实时折射与边缘 RGB 色散 · 中心微雾兼顾清晰读字"
         case .tinted:
             return "高可读柔雾质感 · 任意壁纸下依然清晰易读"
         }

@@ -204,7 +204,7 @@ public enum GlassThemeStyle: String, Codable, CaseIterable, Sendable {
         switch self {
         case .auto: return "跟随系统"
         case .clear: return "清透玻璃"
-        case .regular: return "磨砂玻璃"
+        case .regular: return "折射玻璃"
         case .tinted: return "柔雾微透"
         }
     }
@@ -212,8 +212,8 @@ public enum GlassThemeStyle: String, Codable, CaseIterable, Sendable {
     public var shortCaption: String {
         switch self {
         case .auto: return "原生交互液态玻璃"
-        case .clear: return "纯净光学折射"
-        case .regular: return "经典高斯通透"
+        case .clear: return "纯净高透玻璃"
+        case .regular: return "棱镜折射色散"
         case .tinted: return "高可读柔雾"
         }
     }

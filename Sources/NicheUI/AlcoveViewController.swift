@@ -12,6 +12,9 @@ private class FlippedView: NSView {
 private final class MinimalHoverIconButton: NSButton {
     private var trackingRef: NSTrackingArea?
     private var hovered = false
+    var palette: AlcoveLegibilityPalette? {
+        didSet { updateHighlight() }
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -49,10 +52,20 @@ private final class MinimalHoverIconButton: NSButton {
     }
 
     private func updateHighlight() {
-        layer?.backgroundColor = hovered
-            ? NSColor.labelColor.withAlphaComponent(0.085).cgColor
-            : NSColor.clear.cgColor
-        contentTintColor = hovered ? NSColor.labelColor : NSColor.secondaryLabelColor
+        let hoverBG = palette?.hoverPillColor ?? NSColor.labelColor.withAlphaComponent(0.085)
+        let activeInk = palette?.primaryInk ?? NSColor.labelColor
+        let restInk = palette?.secondaryInk ?? NSColor.secondaryLabelColor
+        layer?.backgroundColor = hovered ? hoverBG.cgColor : NSColor.clear.cgColor
+        contentTintColor = hovered ? activeInk : restInk
+        if let palette, palette.usesTextHalo {
+            let s = NSShadow()
+            s.shadowColor = palette.haloShadowColor
+            s.shadowBlurRadius = palette.haloBlurRadius
+            s.shadowOffset = NSSize(width: 0, height: -0.5)
+            shadow = s
+        } else {
+            shadow = nil
+        }
     }
 }
 
@@ -121,6 +134,7 @@ private final class NicheItemTileView: NSView {
     let sourceGroupID: UUID?
     let isFromHiddenZone: Bool
     let isListMode: Bool
+    private let palette: AlcoveLegibilityPalette
 
     var onLeftClick: ((MenuBarItem, NicheItemTileView) -> Void)?
     var onRightClickAction: ((MenuBarItem, NicheItemTileView) -> Void)?
@@ -146,12 +160,14 @@ private final class NicheItemTileView: NSView {
         sourceGroupID: UUID?,
         isFromHiddenZone: Bool,
         isListMode: Bool,
+        palette: AlcoveLegibilityPalette,
         frame: NSRect
     ) {
         self.item = item
         self.sourceGroupID = sourceGroupID
         self.isFromHiddenZone = isFromHiddenZone
         self.isListMode = isListMode
+        self.palette = palette
         super.init(frame: frame)
 
         wantsLayer = true
@@ -162,7 +178,15 @@ private final class NicheItemTileView: NSView {
         iconView.image = icon
         iconView.imageScaling = .scaleProportionallyDown
         let isTemplateGlyph = icon.isTemplate
-        iconView.contentTintColor = isTemplateGlyph ? NSColor.labelColor.withAlphaComponent(0.90) : nil
+        iconView.contentTintColor = isTemplateGlyph ? palette.primaryInk : nil
+        if isTemplateGlyph && palette.usesTextHalo {
+            iconView.wantsLayer = true
+            let s = NSShadow()
+            s.shadowColor = palette.haloShadowColor
+            s.shadowBlurRadius = palette.haloBlurRadius
+            s.shadowOffset = NSSize(width: 0, height: -0.5)
+            iconView.shadow = s
+        }
         addSubview(iconView)
 
         if isListMode {
@@ -171,10 +195,18 @@ private final class NicheItemTileView: NSView {
             iconView.frame = NSRect(x: 9, y: (frame.height - sideH) / 2, width: sideW, height: sideH)
 
             nameLabel.stringValue = item.displayLabel
-            nameLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .regular)
-            nameLabel.textColor = NSColor.labelColor.withAlphaComponent(0.92)
+            nameLabel.font = NSFont.systemFont(ofSize: 12.5, weight: palette.usesTextHalo ? .medium : .regular)
+            nameLabel.textColor = palette.primaryInk
             nameLabel.lineBreakMode = .byTruncatingTail
             nameLabel.frame = NSRect(x: 38, y: (frame.height - 16) / 2, width: frame.width - 54, height: 16)
+            if palette.usesTextHalo {
+                nameLabel.wantsLayer = true
+                let s = NSShadow()
+                s.shadowColor = palette.haloShadowColor
+                s.shadowBlurRadius = palette.haloBlurRadius
+                s.shadowOffset = NSSize(width: 0, height: -0.5)
+                nameLabel.shadow = s
+            }
             addSubview(nameLabel)
 
             if item.isOutsideApplications {
@@ -284,7 +316,7 @@ private final class NicheItemTileView: NSView {
             layer.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.75).cgColor
             layer.borderWidth = 1.25
         } else if isHovered {
-            layer.backgroundColor = NSColor.labelColor.withAlphaComponent(0.085).cgColor
+            layer.backgroundColor = palette.hoverPillColor.cgColor
             layer.borderColor = NSColor.clear.cgColor
             layer.borderWidth = 0
         } else {
@@ -418,16 +450,53 @@ public final class AlcoveViewController: NSViewController {
     private var isReleaseTargeted = false
     private var isInternalReleaseActive = false
     private var lastCalculatedSize = NSSize(width: 244, height: 340)
+    private var legibilityPalette: AlcoveLegibilityPalette
 
     public init(engine: MenuBarEngine, store: LayoutStore) {
         self.engine = engine
         self.store = store
+        self.legibilityPalette = AlcoveLegibilityPalette.resolve(
+            theme: store.settings.glassTheme,
+            systemAppearance: NSApp.effectiveAppearance,
+            backdrop: nil
+        )
         super.init(nibName: nil, bundle: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
     public var preferredPanelSize: NSSize { lastCalculatedSize }
+
+    public func applyLegibilityPalette(_ palette: AlcoveLegibilityPalette) {
+        guard legibilityPalette != palette else { return }
+        legibilityPalette = palette
+        applyStaticChromePalette()
+        rebuildBody()
+    }
+
+    private func applyTextStyle(to label: NSTextField, color: NSColor) {
+        label.textColor = color
+        if legibilityPalette.usesTextHalo {
+            label.wantsLayer = true
+            let s = NSShadow()
+            s.shadowColor = legibilityPalette.haloShadowColor
+            s.shadowBlurRadius = legibilityPalette.haloBlurRadius
+            s.shadowOffset = NSSize(width: 0, height: -0.5)
+            label.shadow = s
+        } else {
+            label.shadow = nil
+        }
+    }
+
+    private func applyStaticChromePalette() {
+        applyTextStyle(to: titleLabel, color: legibilityPalette.primaryInk)
+        applyTextStyle(to: footerStatusLabel, color: legibilityPalette.secondaryInk)
+        applyTextStyle(to: footerMemoryLabel, color: legibilityPalette.tertiaryInk)
+        applyTextStyle(to: permCalloutLabel, color: legibilityPalette.primaryInk)
+        modeButton.palette = legibilityPalette
+        settingsButton.palette = legibilityPalette
+        updateHeaderIcons()
+    }
 
     public override func loadView() {
         rootContainer.frame = NSRect(x: 0, y: 0, width: 244, height: 340)
@@ -545,6 +614,7 @@ public final class AlcoveViewController: NSViewController {
         rootContainer.addSubview(bottomReleaseBanner)
 
         updateHeaderIcons()
+        applyStaticChromePalette()
     }
 
     private func configureHeaderButton(_ btn: MinimalHoverIconButton, symbol: String, tooltip: String, action: Selector) {
@@ -563,7 +633,17 @@ public final class AlcoveViewController: NSViewController {
             forMenuBar: false
         )
         headerLogoView.image = logoImg
-        headerLogoView.contentTintColor = logoImg.isTemplate ? NSColor.labelColor.withAlphaComponent(0.88) : nil
+        headerLogoView.contentTintColor = logoImg.isTemplate ? legibilityPalette.primaryInk : nil
+        if logoImg.isTemplate && legibilityPalette.usesTextHalo {
+            headerLogoView.wantsLayer = true
+            let s = NSShadow()
+            s.shadowColor = legibilityPalette.haloShadowColor
+            s.shadowBlurRadius = legibilityPalette.haloBlurRadius
+            s.shadowOffset = NSSize(width: 0, height: -0.5)
+            headerLogoView.shadow = s
+        } else {
+            headerLogoView.shadow = nil
+        }
 
         let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
         let showNames = store.settings.showAppNames
@@ -729,9 +809,21 @@ public final class AlcoveViewController: NSViewController {
             toggleBtn.isBordered = false
             toggleBtn.alignment = .left
             let chevron = mainBarCollapsed ? "▸" : "▾"
-            toggleBtn.title = "\(chevron) 主菜单栏（拖入上方收纳 · 拖回此处释放）  \(visibleItems.count)"
-            toggleBtn.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
-            toggleBtn.contentTintColor = NSColor.secondaryLabelColor
+            var toggleAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 10.5, weight: .medium),
+                .foregroundColor: legibilityPalette.secondaryInk
+            ]
+            if legibilityPalette.usesTextHalo {
+                let s = NSShadow()
+                s.shadowColor = legibilityPalette.haloShadowColor
+                s.shadowBlurRadius = legibilityPalette.haloBlurRadius
+                s.shadowOffset = NSSize(width: 0, height: -0.5)
+                toggleAttrs[.shadow] = s
+            }
+            toggleBtn.attributedTitle = NSAttributedString(
+                string: "\(chevron) 主菜单栏（拖入上方收纳 · 拖回此处释放）  \(visibleItems.count)",
+                attributes: toggleAttrs
+            )
             toggleBtn.target = self
             toggleBtn.action = #selector(handleToggleMainBarSection)
             mainBox.addSubview(toggleBtn)
@@ -840,6 +932,7 @@ public final class AlcoveViewController: NSViewController {
             sourceGroupID: sourceGroupID,
             isFromHiddenZone: isFromHiddenZone,
             isListMode: isListMode,
+            palette: legibilityPalette,
             frame: frame
         )
         tile.onLeftClick = { [weak self] clicked, tileView in
@@ -908,13 +1001,20 @@ public final class AlcoveViewController: NSViewController {
         btn.layer?.cornerRadius = 8
         btn.layer?.backgroundColor = src.isSelected
             ? NSColor.controlAccentColor.cgColor
-            : NSColor.labelColor.withAlphaComponent(0.06).cgColor
+            : legibilityPalette.subtleWellColor.cgColor
 
         let title = fullWidth ? "\(src.shortBadge)  \(src.localizedName)" : src.shortBadge
-        let attrs: [NSAttributedString.Key: Any] = [
+        var attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: fullWidth ? 11.5 : 11, weight: src.isSelected ? .semibold : .medium),
-            .foregroundColor: src.isSelected ? NSColor.white : NSColor.labelColor.withAlphaComponent(0.88)
+            .foregroundColor: src.isSelected ? NSColor.white : legibilityPalette.primaryInk
         ]
+        if !src.isSelected && legibilityPalette.usesTextHalo {
+            let s = NSShadow()
+            s.shadowColor = legibilityPalette.haloShadowColor
+            s.shadowBlurRadius = legibilityPalette.haloBlurRadius
+            s.shadowOffset = NSSize(width: 0, height: -0.5)
+            attrs[.shadow] = s
+        }
         btn.attributedTitle = NSAttributedString(string: title, attributes: attrs)
         btn.toolTip = src.localizedName
         btn.identifier = NSUserInterfaceItemIdentifier(src.id)
@@ -926,14 +1026,14 @@ public final class AlcoveViewController: NSViewController {
     private func makeSectionHeader(title: String, count: Int, width: CGFloat) -> NSView {
         let row = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: 16))
         let label = NSTextField(labelWithString: title)
-        label.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
-        label.textColor = NSColor.secondaryLabelColor
+        label.font = NSFont.systemFont(ofSize: 10.5, weight: legibilityPalette.usesTextHalo ? .semibold : .medium)
+        applyTextStyle(to: label, color: legibilityPalette.secondaryInk)
         label.frame = NSRect(x: 0, y: 0, width: width - 30, height: 14)
         row.addSubview(label)
 
         let badge = NSTextField(labelWithString: "\(count)")
         badge.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
-        badge.textColor = NSColor.tertiaryLabelColor
+        applyTextStyle(to: badge, color: legibilityPalette.tertiaryInk)
         badge.alignment = .right
         badge.frame = NSRect(x: width - 28, y: 0, width: 28, height: 14)
         row.addSubview(badge)
@@ -944,11 +1044,11 @@ public final class AlcoveViewController: NSViewController {
         let box = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: 38))
         box.wantsLayer = true
         box.layer?.cornerRadius = 10
-        box.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.04).cgColor
+        box.layer?.backgroundColor = legibilityPalette.subtleWellColor.cgColor
 
         let lbl = NSTextField(wrappingLabelWithString: text)
         lbl.font = NSFont.systemFont(ofSize: 10.5)
-        lbl.textColor = NSColor.secondaryLabelColor
+        applyTextStyle(to: lbl, color: legibilityPalette.secondaryInk)
         lbl.frame = NSRect(x: 9, y: 6, width: width - 18, height: 26)
         box.addSubview(lbl)
         return box
@@ -957,7 +1057,7 @@ public final class AlcoveViewController: NSViewController {
     private func makeDivider(width: CGFloat) -> NSView {
         let line = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 0.5))
         line.wantsLayer = true
-        line.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
+        line.layer?.backgroundColor = legibilityPalette.dividerColor.cgColor
         return line
     }
 
