@@ -197,14 +197,12 @@ public enum IconRenderStyle: String, Codable, CaseIterable, Sendable {
 public enum GlassThemeStyle: String, Codable, CaseIterable, Sendable {
     case auto
     case clear
-    case regular
     case tinted
 
     public var displayName: String {
         switch self {
         case .auto: return "跟随系统"
         case .clear: return "清透玻璃"
-        case .regular: return "折射玻璃"
         case .tinted: return "柔雾微透"
         }
     }
@@ -213,7 +211,6 @@ public enum GlassThemeStyle: String, Codable, CaseIterable, Sendable {
         switch self {
         case .auto: return "原生交互液态玻璃"
         case .clear: return "纯净高透玻璃"
-        case .regular: return "棱镜折射色散"
         case .tinted: return "高可读柔雾"
         }
     }
@@ -222,8 +219,39 @@ public enum GlassThemeStyle: String, Codable, CaseIterable, Sendable {
         switch self {
         case .auto: return "sparkles"
         case .clear: return "drop"
-        case .regular: return "square.on.square"
         case .tinted: return "circle.lefthalf.filled"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = GlassThemeStyle(rawValue: raw) ?? .auto
+    }
+}
+
+public enum GridColumnLayoutMode: String, Codable, CaseIterable, Sendable {
+    case fixed3
+    case fixed4
+    case fixed5
+    case singleRow
+    case custom
+
+    public var displayName: String {
+        switch self {
+        case .fixed3: return "3 列"
+        case .fixed4: return "4 列"
+        case .fixed5: return "5 列"
+        case .singleRow: return "一行"
+        case .custom: return "自定义"
+        }
+    }
+
+    public static func inferred(fromColumns cols: Int) -> GridColumnLayoutMode {
+        switch cols {
+        case 3: return .fixed3
+        case 4: return .fixed4
+        case 5: return .fixed5
+        default: return .custom
         }
     }
 }
@@ -231,6 +259,7 @@ public enum GlassThemeStyle: String, Codable, CaseIterable, Sendable {
 public struct NicheSettings: Codable, Equatable, Sendable {
     public var showAppNames: Bool
     public var gridColumns: Int
+    public var gridColumnMode: GridColumnLayoutMode
     public var hoverTriggerEnabled: Bool
     public var hoverOpenDelayMs: Int
     public var scrollGestureEnabled: Bool
@@ -261,6 +290,7 @@ public struct NicheSettings: Codable, Equatable, Sendable {
     public init(
         showAppNames: Bool = false,
         gridColumns: Int = 4,
+        gridColumnMode: GridColumnLayoutMode? = nil,
         hoverTriggerEnabled: Bool = true,
         hoverOpenDelayMs: Int = 120,
         scrollGestureEnabled: Bool = true,
@@ -280,7 +310,9 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         logoSecondaryHex: String = "#8B5CF6"
     ) {
         self.showAppNames = showAppNames
-        self.gridColumns = min(max(gridColumns, 3), 5)
+        let clampedCols = min(max(gridColumns, 2), 12)
+        self.gridColumns = clampedCols
+        self.gridColumnMode = gridColumnMode ?? GridColumnLayoutMode.inferred(fromColumns: clampedCols)
         self.hoverTriggerEnabled = hoverTriggerEnabled
         self.hoverOpenDelayMs = min(max(hoverOpenDelayMs, 40), 500)
         self.scrollGestureEnabled = scrollGestureEnabled
@@ -303,7 +335,10 @@ public struct NicheSettings: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         showAppNames = try c.decodeIfPresent(Bool.self, forKey: .showAppNames) ?? false
-        gridColumns = min(max(try c.decodeIfPresent(Int.self, forKey: .gridColumns) ?? 4, 3), 5)
+        let decodedCols = min(max(try c.decodeIfPresent(Int.self, forKey: .gridColumns) ?? 4, 2), 12)
+        gridColumns = decodedCols
+        gridColumnMode = try c.decodeIfPresent(GridColumnLayoutMode.self, forKey: .gridColumnMode)
+            ?? GridColumnLayoutMode.inferred(fromColumns: decodedCols)
         hoverTriggerEnabled = try c.decodeIfPresent(Bool.self, forKey: .hoverTriggerEnabled) ?? true
         hoverOpenDelayMs = min(max(try c.decodeIfPresent(Int.self, forKey: .hoverOpenDelayMs) ?? 120, 40), 500)
         scrollGestureEnabled = try c.decodeIfPresent(Bool.self, forKey: .scrollGestureEnabled) ?? true
@@ -312,7 +347,7 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         showMainBarDrawerInAlcove = try c.decodeIfPresent(Bool.self, forKey: .showMainBarDrawerInAlcove) ?? true
         liveIconCaptureEnabled = try c.decodeIfPresent(Bool.self, forKey: .liveIconCaptureEnabled) ?? false
         iconRenderStyle = try c.decodeIfPresent(IconRenderStyle.self, forKey: .iconRenderStyle) ?? .appColor
-        glassTheme = try c.decodeIfPresent(GlassThemeStyle.self, forKey: .glassTheme) ?? .auto
+        glassTheme = (try? c.decodeIfPresent(GlassThemeStyle.self, forKey: .glassTheme)) ?? .auto
         panelBorderEnabled = try c.decodeIfPresent(Bool.self, forKey: .panelBorderEnabled) ?? true
         panelShadowEnabled = try c.decodeIfPresent(Bool.self, forKey: .panelShadowEnabled) ?? true
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false

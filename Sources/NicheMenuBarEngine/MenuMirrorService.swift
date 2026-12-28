@@ -25,10 +25,10 @@ public struct MirroredMenuNode: Sendable {
 }
 
 public enum MenuMirrorProbeResult: Sendable {
-    case mirrored([MirroredMenuNode])
-    case openedWindow
-    case customViewMenuLeftOpen
-    case directAction
+    case mirrored([MirroredMenuNode], usedFallbackClick: Bool)
+    case openedWindow(usedFallbackClick: Bool)
+    case customViewMenuLeftOpen(usedFallbackClick: Bool)
+    case directAction(usedFallbackClick: Bool)
 }
 
 private final class MenuSelectionTarget: NSObject {
@@ -51,65 +51,89 @@ private final class MenuSelectionTarget: NSObject {
 /// - If the `AXMenu` embeds custom interactive views (`AXSlider`, `AXGroup`, `AXScrollArea`, etc.)
 ///   or has no readable text titles, does NOT cancel it — falls back gracefully to the native menu.
 public enum MenuMirrorService {
-    /// Triggers the status item asynchronously and probes for either a mirrorable `AXMenu` or a
-    /// newly opened window/popover.
+    /// Triggers the status item asynchronously with high-frequency (3ms) probing to drastically
+    /// reduce top-bar menu jump-flash, AND automatically escalates to `fallbackClickTrigger` when
+    /// `AXPress` returns `.success` as a silent no-op (Electron / SwiftUI / custom status items).
     public static func probeAndCaptureMenu(
         statusElem: SendableAXElement,
         pid: pid_t,
         previousWindowFrames: [CGRect],
         trigger: @escaping @Sendable () -> Void,
+        fallbackClickTrigger: (@Sendable () -> Void)? = nil,
         completion: @escaping @MainActor (MenuMirrorProbeResult) -> Void
     ) {
         DispatchQueue.global(qos: .userInteractive).async {
-            // Fire the trigger on a detached queue so modal NSMenu tracking never blocks polling
-            DispatchQueue.global(qos: .userInteractive).async {
-                trigger()
-            }
-
             let axApp = AXUIElementCreateApplication(pid)
-            AXUIElementSetMessagingTimeout(axApp, 0.12)
-            AXUIElementSetMessagingTimeout(statusElem.element, 0.12)
+            AXUIElementSetMessagingTimeout(axApp, 0.10)
+            AXUIElementSetMessagingTimeout(statusElem.element, 0.10)
 
-            var foundMenu: AXUIElement?
-            for _ in 0..<15 {
-                usleep(12_000)
-                if hasNewMovableWindow(axApp: axApp, previousFrames: previousWindowFrames) {
-                    Task { @MainActor in completion(.openedWindow) }
-                    return
+            func pollForResponse(iterations: Int, stepUs: useconds_t) -> (menu: AXUIElement?, openedWindow: Bool) {
+                for _ in 0..<iterations {
+                    usleep(stepUs)
+                    if hasNewMovableWindow(axApp: axApp, previousFrames: previousWindowFrames) {
+                        return (nil, true)
+                    }
+                    if let menu = findOpenAXMenu(statusElem: statusElem.element, axApp: axApp) {
+                        return (menu, false)
+                    }
                 }
-                if let menu = findOpenAXMenu(statusElem: statusElem.element, axApp: axApp) {
-                    foundMenu = menu
-                    break
-                }
+                return (nil, false)
             }
 
-            guard let menuElem = foundMenu else {
-                Task { @MainActor in completion(.directAction) }
+            // Phase 1: Primary trigger (fast 3ms polling up to ~95ms)
+            DispatchQueue.global(qos: .userInteractive).async { trigger() }
+            var usedFallback = false
+            var hit = pollForResponse(iterations: fallbackClickTrigger != nil ? 30 : 48, stepUs: 3_000)
+
+            // Phase 2: If AXPress produced neither a menu nor a window, escalate to real mouse click!
+            if !hit.openedWindow && hit.menu == nil, let fallbackClickTrigger {
+                usedFallback = true
+                DispatchQueue.global(qos: .userInteractive).async { fallbackClickTrigger() }
+                hit = pollForResponse(iterations: 55, stepUs: 3_500)
+            }
+
+            if hit.openedWindow {
+                let fb = usedFallback
+                Task { @MainActor in completion(.openedWindow(usedFallbackClick: fb)) }
                 return
             }
 
-            // Brief settle pause for dynamic menu delegates to finish populating items
-            usleep(15_000)
-            let parsed = parseMenu(menuElem, depth: 0)
+            guard let menuElem = hit.menu else {
+                let fb = usedFallback
+                Task { @MainActor in completion(.directAction(usedFallbackClick: fb)) }
+                return
+            }
+
+            // Wait only as long as needed for menu children to populate (typically 3–6ms)
+            var parsed = parseMenu(menuElem, depth: 0)
+            if parsed.namedCount == 0 && parsed.customViewCount == 0 {
+                for _ in 0..<6 {
+                    usleep(3_000)
+                    parsed = parseMenu(menuElem, depth: 0)
+                    if parsed.namedCount > 0 || parsed.customViewCount > 0 { break }
+                }
+            }
 
             // Only mirror standard text menus; leave custom-view widget menus untouched!
             guard parsed.namedCount >= 1 && parsed.customViewCount == 0 else {
-                Task { @MainActor in completion(.customViewMenuLeftOpen) }
+                let fb = usedFallback
+                Task { @MainActor in completion(.customViewMenuLeftOpen(usedFallbackClick: fb)) }
                 return
             }
 
-            // Dismiss distant top-bar menu cleanly before showing our cursor-anchored mirror
+            // Dismiss distant top-bar menu immediately on the first millisecond we finish reading
             _ = AXUIElementPerformAction(menuElem, kAXCancelAction as CFString)
-            for _ in 0..<8 {
-                usleep(10_000)
+            for _ in 0..<10 {
+                usleep(3_000)
                 if findOpenAXMenu(statusElem: statusElem.element, axApp: axApp) == nil {
                     break
                 }
             }
 
             let nodes = parsed.nodes
+            let fb = usedFallback
             Task { @MainActor in
-                completion(.mirrored(nodes))
+                completion(.mirrored(nodes, usedFallbackClick: fb))
             }
         }
     }

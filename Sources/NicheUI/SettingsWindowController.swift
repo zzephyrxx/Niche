@@ -325,9 +325,25 @@ private final class AlcoveLivePreviewStage: NSView {
         )
         barLogo.draw(in: NSRect(x: trigBadge.midX - 7, y: trigBadge.midY - 7, width: 14, height: 14))
 
-        let cols = max(3, min(settings.gridColumns, 5))
-        let panelW: CGFloat = settings.showAppNames ? 196 : CGFloat(cols) * 35 + 30
-        let panelH: CGFloat = settings.showAppNames ? 124 : (cols == 5 ? 96 : 118)
+        let previewItemCount = max(sampleItems.count, 6)
+        let previewCols: Int
+        let previewRows: Int
+        switch settings.gridColumnMode {
+        case .fixed3:
+            previewCols = 3; previewRows = 2
+        case .fixed4:
+            previewCols = 4; previewRows = 2
+        case .fixed5:
+            previewCols = 5; previewRows = 2
+        case .singleRow:
+            previewCols = min(max(previewItemCount, 5), 7); previewRows = 1
+        case .custom:
+            previewCols = min(max(settings.gridColumns, 2), 7)
+            previewRows = previewCols >= 6 ? 1 : 2
+        }
+        let cellStep: CGFloat = previewCols >= 6 ? 31 : 35
+        let panelW: CGFloat = settings.showAppNames ? 196 : min(b.width - 36, CGFloat(previewCols) * cellStep + 30)
+        let panelH: CGFloat = settings.showAppNames ? 124 : (previewRows == 1 ? 78 : 114)
         let availH = b.height - barH
         let panelRect = NSRect(
             x: (b.width - panelW) / 2,
@@ -347,9 +363,6 @@ private final class AlcoveLivePreviewStage: NSView {
             let t = CGFloat(SystemGlassEnvironment.currentSystemTintAmount() ?? 0.5)
             glassAlpha = (isDark ? 0.24 : 0.22) + t * 0.44
             specularRimAlpha = 0.52
-        case .regular:
-            glassAlpha = isDark ? 0.30 : 0.28
-            specularRimAlpha = 0.78
         case .tinted:
             glassAlpha = isDark ? 0.80 : 0.86
             specularRimAlpha = 0.18
@@ -383,20 +396,7 @@ private final class AlcoveLivePreviewStage: NSView {
         fillBase.setFill()
         panelPath.fill()
 
-        // Optical refraction sheen & prismatic edge shimmer in preview
-        if settings.glassTheme == .regular {
-            if let prismGrad = NSGradient(colors: [
-                NSColor(srgbRed: 0.56, green: 0.86, blue: 1.0, alpha: 0.26),
-                NSColor.white.withAlphaComponent(0.10),
-                NSColor(srgbRed: 0.96, green: 0.68, blue: 0.92, alpha: 0.24)
-            ]) {
-                prismGrad.draw(in: panelPath, angle: -38)
-            }
-            let innerBevel = NSBezierPath(roundedRect: panelRect.insetBy(dx: 1.5, dy: 1.5), xRadius: 13.5, yRadius: 13.5)
-            NSColor.white.withAlphaComponent(0.36).setStroke()
-            innerBevel.lineWidth = 1.0
-            innerBevel.stroke()
-        } else if settings.glassTheme == .clear || settings.glassTheme == .auto {
+        if settings.glassTheme == .clear || settings.glassTheme == .auto {
             if let sheen = NSGradient(
                 starting: NSColor.white.withAlphaComponent(settings.glassTheme == .clear ? 0.24 : 0.16),
                 ending: NSColor.white.withAlphaComponent(0.0)
@@ -410,14 +410,14 @@ private final class AlcoveLivePreviewStage: NSView {
                 ? NSColor.white.withAlphaComponent(specularRimAlpha)
                 : NSColor.black.withAlphaComponent(0.16)
             rimColor.setStroke()
-            panelPath.lineWidth = settings.glassTheme == .regular ? 1.0 : 0.75
+            panelPath.lineWidth = 0.75
             panelPath.stroke()
         }
 
         let textInk: NSColor = (isDark || glassAlpha < 0.40)
             ? NSColor.white.withAlphaComponent(0.95)
             : NSColor(srgbRed: 0.10, green: 0.12, blue: 0.16, alpha: 0.94)
-        let titleShadow: NSShadow? = (settings.glassTheme == .clear || settings.glassTheme == .regular) ? {
+        let titleShadow: NSShadow? = (settings.glassTheme == .clear) ? {
             let s = NSShadow()
             s.shadowColor = NSColor.black.withAlphaComponent(0.45)
             s.shadowBlurRadius = 2.5
@@ -457,19 +457,19 @@ private final class AlcoveLivePreviewStage: NSView {
                 ry -= 22
             }
         } else {
-            let maxCount = min(sampleItems.count, cols * 2)
-            let startX = panelRect.minX + 15
+            let maxCount = min(sampleItems.count, previewCols * previewRows)
+            let totalGridW = CGFloat(previewCols) * cellStep
+            let startX = panelRect.minX + (panelRect.width - totalGridW) / 2
             let topRowY = panelRect.maxY - 54
-            let cellW: CGFloat = 35
-            let cellH: CGFloat = 35
+            let iconSide: CGFloat = previewCols >= 6 ? 21 : 23
             for i in 0..<maxCount {
-                let row = i / cols
-                let col = i % cols
-                let ix = startX + CGFloat(col) * cellW + 5
-                let iy = topRowY - CGFloat(row) * cellH + 5
+                let row = i / previewCols
+                let col = i % previewCols
+                let ix = startX + CGFloat(col) * cellStep + (cellStep - iconSide) / 2
+                let iy = topRowY - CGFloat(row) * 35 + (35 - iconSide) / 2
                 let sample = sampleItems[i]
                 let img = useMono ? sample.monoIcon : sample.colorIcon
-                drawIcon(img, in: NSRect(x: ix, y: iy, width: 23, height: 23), ink: textInk)
+                drawIcon(img, in: NSRect(x: ix, y: iy, width: iconSide, height: iconSide), ink: textInk)
             }
         }
     }
@@ -700,6 +700,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     private var secondaryColorWell: NSColorWell?
     private var glassSyncLabel: NSTextField?
     private var monoCaptureHintLabel: NSTextField?
+    private var customGridValueLabel: NSTextField?
+    private var customGridStepper: NSStepper?
     private var hoverDelayLabel: NSTextField?
     private var groupTable: NSTableView?
     private var groupDataSource: GroupTableBridge?
@@ -1144,12 +1146,12 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
         y = addSectionDivider(to: canvas, y: y) + 20
 
-        // Surface Material
+        // Surface Material (3 distinct native options: 跟随系统 / 清透玻璃 / 柔雾微透)
         let glassBlock = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 54))
         let glassSeg = makeSegmented(
             labels: GlassThemeStyle.allCases.map(\.displayName),
             selected: GlassThemeStyle.allCases.firstIndex(of: s.glassTheme) ?? 0,
-            width: 356,
+            width: 282,
             action: #selector(glassThemeSegChanged(_:))
         )
         glassBlock.addSubview(glassSeg)
@@ -1202,14 +1204,55 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         monoCaptureHintLabel = monoHint
         y = addTwoColumnRow(label: "图标风格：", control: iconBlock, to: canvas, y: y, topAligned: true) + 18
 
-        // Grid Columns & List Mode
+        // Grid Columns (3 / 4 / 5 / 一行 / 自定义)
+        let showCustomStepper = (s.gridColumnMode == .custom)
+        let colBlockH: CGFloat = showCustomStepper ? 60 : 28
+        let colBlock = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: colBlockH))
         let colSeg = makeSegmented(
-            labels: ["3 列", "4 列", "5 列"],
-            selected: max(0, min(s.gridColumns - 3, 2)),
-            width: 210,
+            labels: GridColumnLayoutMode.allCases.map(\.displayName),
+            selected: GridColumnLayoutMode.allCases.firstIndex(of: s.gridColumnMode) ?? 1,
+            width: 344,
             action: #selector(gridColsChanged(_:))
         )
-        y = addTwoColumnRow(label: "网格列数：", control: colSeg, to: canvas, y: y) + 16
+        colBlock.addSubview(colSeg)
+
+        if showCustomStepper {
+            let cap = NSTextField(labelWithString: "每行显示图标数：")
+            cap.font = NSFont.systemFont(ofSize: 12)
+            cap.textColor = .secondaryLabelColor
+            cap.frame = NSRect(x: 2, y: 38, width: 102, height: 18)
+            colBlock.addSubview(cap)
+
+            let valLbl = NSTextField(labelWithString: "\(s.gridColumns) 列")
+            valLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold)
+            valLbl.textColor = .labelColor
+            valLbl.alignment = .center
+            valLbl.frame = NSRect(x: 104, y: 38, width: 44, height: 18)
+            colBlock.addSubview(valLbl)
+            customGridValueLabel = valLbl
+
+            let stepper = NSStepper(frame: NSRect(x: 152, y: 34, width: 19, height: 24))
+            stepper.minValue = 2
+            stepper.maxValue = 12
+            stepper.increment = 1
+            stepper.integerValue = s.gridColumns
+            stepper.valueWraps = false
+            stepper.target = self
+            stepper.action = #selector(customGridStepperChanged(_:))
+            colBlock.addSubview(stepper)
+            customGridStepper = stepper
+
+            let rangeHint = NSTextField(labelWithString: "（支持 2–12 列）")
+            rangeHint.font = NSFont.systemFont(ofSize: 11.5)
+            rangeHint.textColor = .tertiaryLabelColor
+            rangeHint.frame = NSRect(x: 178, y: 38, width: 120, height: 17)
+            colBlock.addSubview(rangeHint)
+        } else {
+            customGridValueLabel = nil
+            customGridStepper = nil
+        }
+
+        y = addTwoColumnRow(label: "网格列数：", control: colBlock, to: canvas, y: y, topAligned: true) + 16
 
         y = addCheckboxRow(
             label: "排版模式：",
@@ -1371,7 +1414,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             label: "屏幕录制：",
             statusText: srOK ? "已授权" : "未生效",
             healthy: srOK,
-            hint: "仅原生单色图标与折射玻璃需要；更新未生效可点右侧重置。",
+            hint: "仅原生单色图标与清透玻璃自动配色需要；更新未生效可点右侧重置。",
             buttons: srButtons,
             to: canvas,
             y: y
@@ -1629,8 +1672,6 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             return "\(SystemGlassEnvironment.localizedSummary()) · 原生交互液态玻璃"
         case .clear:
             return "纯净高透液态玻璃 · 自动随背景亮度增强文字清晰度"
-        case .regular:
-            return "Metal 实时折射与边缘 RGB 色散 · 中心微雾兼顾清晰读字"
         case .tinted:
             return "高可读柔雾质感 · 任意壁纸下依然清晰易读"
         }
@@ -1823,9 +1864,36 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     }
 
     @objc private func gridColsChanged(_ sender: NSSegmentedControl) {
+        let modes = GridColumnLayoutMode.allCases
+        guard sender.selectedSegment >= 0, sender.selectedSegment < modes.count else { return }
+        let chosen = modes[sender.selectedSegment]
         var s = store.settings
-        s.gridColumns = sender.selectedSegment + 3
+        let prevWasCustom = (s.gridColumnMode == .custom)
+        s.gridColumnMode = chosen
+        switch chosen {
+        case .fixed3: s.gridColumns = 3
+        case .fixed4: s.gridColumns = 4
+        case .fixed5: s.gridColumns = 5
+        case .singleRow: break
+        case .custom:
+            if s.gridColumns < 2 || s.gridColumns > 12 { s.gridColumns = 6 }
+        }
         store.settings = s
+        if prevWasCustom != (chosen == .custom) {
+            selectPane(.appearance, animated: true)
+        } else {
+            alcovePreview?.update(from: s)
+        }
+        onSettingsChanged?()
+    }
+
+    @objc private func customGridStepperChanged(_ sender: NSStepper) {
+        let val = min(max(sender.integerValue, 2), 12)
+        var s = store.settings
+        s.gridColumnMode = .custom
+        s.gridColumns = val
+        store.settings = s
+        customGridValueLabel?.stringValue = "\(val) 列"
         alcovePreview?.update(from: s)
         onSettingsChanged?()
     }

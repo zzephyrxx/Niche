@@ -458,7 +458,7 @@ public final class AlcoveViewController: NSViewController {
         self.legibilityPalette = AlcoveLegibilityPalette.resolve(
             theme: store.settings.glassTheme,
             systemAppearance: NSApp.effectiveAppearance,
-            backdrop: nil
+            darkBackdropOverride: nil
         )
         super.init(nibName: nil, bundle: nil)
     }
@@ -678,15 +678,28 @@ public final class AlcoveViewController: NSViewController {
 
         let settings = store.settings
         let showNames = settings.showAppNames
-        let cols = max(3, min(settings.gridColumns, 5))
+        let grouped = store.groupedLiveItems(from: engine.items)
         let padX: CGFloat = 14
         let tileW: CGFloat = 46
         let tileH: CGFloat = 42
         let gridGap: CGFloat = 6
 
+        let screenW = (view.window?.screen ?? NSScreen.main)?.visibleFrame.width ?? 1440
+        let maxColsOnScreen = max(4, Int(floor((screenW - 80 - padX * 2 - 8) / (tileW + gridGap))))
+        let maxGroupItems = grouped.map(\.items.count).max() ?? 0
+
+        let cols: Int
+        switch settings.gridColumnMode {
+        case .fixed3: cols = 3
+        case .fixed4: cols = 4
+        case .fixed5: cols = 5
+        case .singleRow: cols = min(max(maxGroupItems, 3), maxColsOnScreen)
+        case .custom: cols = min(max(settings.gridColumns, 2), min(12, maxColsOnScreen))
+        }
+
         let panelW: CGFloat = showNames
             ? 264
-            : max(226, padX * 2 + CGFloat(cols) * tileW + CGFloat(cols - 1) * gridGap + 8)
+            : max(226, padX * 2 + CGFloat(cols) * tileW + CGFloat(max(cols - 1, 0)) * gridGap + 8)
         let innerW = panelW - padX * 2
 
         // Layout Header (cuvii optical alignment: 16pt logo + 6pt gap + title)
@@ -722,8 +735,8 @@ public final class AlcoveViewController: NSViewController {
 
         // Build Scrollable Content
         var y: CGFloat = 4
-        let grouped = store.groupedLiveItems(from: engine.items)
         let iconStyle = settings.iconRenderStyle
+        let showGroupHeaders = grouped.count > 1
 
         for (gIdx, entry) in grouped.enumerated() {
             if gIdx > 0 {
@@ -743,10 +756,12 @@ public final class AlcoveViewController: NSViewController {
             groupContainers.append(container)
 
             var gy: CGFloat = 4
-            let header = makeSectionHeader(title: entry.group.name, count: entry.items.count, width: innerW)
-            header.frame.origin = NSPoint(x: 4, y: gy)
-            container.addSubview(header)
-            gy += 21
+            if showGroupHeaders {
+                let header = makeSectionHeader(title: entry.group.name, count: entry.items.count, width: innerW)
+                header.frame.origin = NSPoint(x: 4, y: gy)
+                container.addSubview(header)
+                gy += 21
+            }
 
             if entry.items.isEmpty {
                 let emptyHint = makeEmptyWell(

@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import CoreGraphics
 import Foundation
 import NicheCore
@@ -109,6 +110,8 @@ public final class MenuBarDragCoordinator {
     private var runLoopSource: CFRunLoopSource?
     private var fallbackMonitor: Any?
 
+    public var isUsingEventTap: Bool { eventTap != nil }
+
     public init(
         isSyntheticDragActive: @escaping () -> Bool,
         itemAtAXPoint: @escaping (CGPoint) -> MenuBarItem?,
@@ -123,11 +126,16 @@ public final class MenuBarDragCoordinator {
         self.dividerXProvider = dividerXProvider
     }
 
+    /// Automatically upgrades from the NSEvent fallback to a `.listenOnly` CGEventTap once Accessibility
+    /// permission is granted at runtime (e.g., right after the user authorizes Niche without restarting).
+    public func ensureEventTapUpgraded() {
+        guard eventTap == nil, AXIsProcessTrusted() else { return }
+        start()
+    }
+
     public func start() {
         stop()
 
-        // Prefer a passive `.listenOnly` CGEventTap because macOS's modal MenuBarAgent `⌘+Drag` loop
-        // can suppress NSEvent global monitors while dragging icons across the top bar.
         let mask = (1 << CGEventType.leftMouseDown.rawValue)
             | (1 << CGEventType.leftMouseDragged.rawValue)
             | (1 << CGEventType.leftMouseUp.rawValue)
@@ -137,7 +145,7 @@ public final class MenuBarDragCoordinator {
             guard let userInfo else { return Unmanaged.passUnretained(event) }
             let coord = Unmanaged<MenuBarDragCoordinator>.fromOpaque(userInfo).takeUnretainedValue()
             if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     if let tap = coord.eventTap {
                         CGEvent.tapEnable(tap: tap, enable: true)
                     }
@@ -146,7 +154,8 @@ public final class MenuBarDragCoordinator {
             }
             let hasCmd = event.flags.contains(.maskCommand)
             let cgLoc = event.location
-            Task { @MainActor in
+            // Callback runs on CFRunLoopGetMain() -> synchronous assumeIsolated preserves exact event ordering!
+            MainActor.assumeIsolated {
                 coord.handleCGEvent(type: type, hasCmd: hasCmd, axLocation: cgLoc)
             }
             return Unmanaged.passUnretained(event)
@@ -227,18 +236,17 @@ public final class MenuBarDragCoordinator {
             guard let screen = NSScreen.screens.first(where: { $0.frame.contains(appKitLoc) }) ?? NSScreen.main else {
                 return
             }
-            // Only observe presses starting inside the macOS top menu bar strip
-            guard appKitLoc.y >= screen.visibleFrame.maxY - 2 else { return }
+            guard appKitLoc.y >= screen.visibleFrame.maxY - 3 else { return }
 
             // Ignore presses directly on Niche's own icon
-            if let trig = triggerFrameAppKit(), trig.insetBy(dx: -2, dy: -2).contains(appKitLoc) {
+            if let trig = triggerFrameAppKit(), trig.insetBy(dx: -3, dy: -3).contains(appKitLoc) {
                 return
             }
 
+            pendingDownPoint = appKitLoc
+            pendingDownHadCmd = hasCmd
             if let grabbed = itemAtAXPoint(axLocation) {
                 pendingItem = grabbed
-                pendingDownPoint = appKitLoc
-                pendingDownHadCmd = hasCmd
             }
 
         case .leftMouseDragged:
@@ -246,15 +254,26 @@ public final class MenuBarDragCoordinator {
                 onTopBarDragMoved?(active, appKitLoc)
                 return
             }
-            guard let candidate = pendingItem, let downPt = pendingDownPoint else { return }
+            guard let downPt = pendingDownPoint else { return }
+            let cmdActive = pendingDownHadCmd || hasCmd
+            guard cmdActive else { return }
+
             let dist = hypot(appKitLoc.x - downPt.x, appKitLoc.y - downPt.y)
-            let isCmdDrag = (pendingDownHadCmd || hasCmd) && dist >= 4.0
-            if isCmdDrag {
-                activeDraggedItem = candidate
-                pendingItem = nil
-                onTopBarDragBegan?(candidate)
-                onTopBarDragMoved?(candidate, appKitLoc)
+            guard dist >= 4.0 else { return }
+
+            // Retry hit-test around original mouseDown point if initial lookup missed by a couple pixels
+            var candidate = pendingItem
+            if candidate == nil {
+                let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? NSScreen.main?.frame.maxY ?? 900
+                let downAX = CGPoint(x: downPt.x, y: primaryMaxY - downPt.y)
+                candidate = itemAtAXPoint(downAX)
             }
+            guard let grabbed = candidate else { return }
+
+            activeDraggedItem = grabbed
+            pendingItem = nil
+            onTopBarDragBegan?(grabbed)
+            onTopBarDragMoved?(grabbed, appKitLoc)
 
         case .leftMouseUp:
             guard let grabbed = activeDraggedItem else {
@@ -264,7 +283,7 @@ public final class MenuBarDragCoordinator {
             resetDragState()
 
             let onTrigger = triggerFrameAppKit()?.insetBy(dx: -14, dy: -10).contains(appKitLoc) ?? false
-            let inPanel = panelFrameAppKit()?.insetBy(dx: -20, dy: -20).contains(appKitLoc) ?? false
+            let inPanel = panelFrameAppKit()?.insetBy(dx: -24, dy: -24).contains(appKitLoc) ?? false
 
             if onTrigger || inPanel {
                 onTopBarDroppedIntoAlcove?(grabbed, appKitLoc)

@@ -51,9 +51,8 @@ public enum SystemGlassEnvironment {
     }
 }
 
-/// Adaptive high-legibility foreground typography & chrome tokens derived from BOTH the active
-/// glass material AND the real sampled luminance behind the panel.
-/// Solves washed-out / unreadable labels on ultra-clear and refractive Liquid Glass surfaces.
+/// Adaptive high-legibility foreground typography & chrome tokens tuned per surface material
+/// so text, counts, and monochrome glyphs remain crisp even on ultra-clear Liquid Glass.
 @MainActor
 public struct AlcoveLegibilityPalette: Equatable {
     public let primaryInk: NSColor
@@ -69,23 +68,14 @@ public struct AlcoveLegibilityPalette: Equatable {
     public static func resolve(
         theme: GlassThemeStyle,
         systemAppearance: NSAppearance,
-        backdrop: BackdropLuminanceMetrics?
+        darkBackdropOverride: Bool? = nil
     ) -> AlcoveLegibilityPalette {
         let systemDark = systemAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let sysTint = SystemGlassEnvironment.currentSystemTintAmount() ?? 0.5
         let isUltraClear = (theme == .clear) || (theme == .auto && sysTint < 0.25 && !SystemGlassEnvironment.reduceTransparency)
-        let isRefractive = (theme == .regular)
-
-        // For ultra-clear and refractive glass, trust the real sampled behind-panel luminance first!
-        let darkSurface: Bool
-        if (isUltraClear || isRefractive), let backdrop {
-            darkSurface = backdrop.isDarkBackdrop
-        } else {
-            darkSurface = systemDark
-        }
+        let darkSurface = isUltraClear ? (darkBackdropOverride ?? systemDark) : systemDark
 
         if isUltraClear {
-            // Maximum contrast + soft optical halo so text stays razor-sharp over busy/clear wallpapers
             if darkSurface {
                 return AlcoveLegibilityPalette(
                     primaryInk: NSColor.white.withAlphaComponent(0.97),
@@ -96,7 +86,7 @@ public struct AlcoveLegibilityPalette: Equatable {
                     subtleWellColor: NSColor.black.withAlphaComponent(0.22),
                     usesTextHalo: true,
                     haloShadowColor: NSColor.black.withAlphaComponent(0.58),
-                    haloBlurRadius: 3.5
+                    haloBlurRadius: 3.4
                 )
             } else {
                 return AlcoveLegibilityPalette(
@@ -113,36 +103,6 @@ public struct AlcoveLegibilityPalette: Equatable {
             }
         }
 
-        if isRefractive {
-            // Prismatic refractive glass with frosted center — crisp balanced ink + gentle optical halo
-            if darkSurface {
-                return AlcoveLegibilityPalette(
-                    primaryInk: NSColor.white.withAlphaComponent(0.96),
-                    secondaryInk: NSColor.white.withAlphaComponent(0.80),
-                    tertiaryInk: NSColor.white.withAlphaComponent(0.66),
-                    dividerColor: NSColor.white.withAlphaComponent(0.18),
-                    hoverPillColor: NSColor.white.withAlphaComponent(0.14),
-                    subtleWellColor: NSColor.white.withAlphaComponent(0.08),
-                    usesTextHalo: true,
-                    haloShadowColor: NSColor.black.withAlphaComponent(0.42),
-                    haloBlurRadius: 2.5
-                )
-            } else {
-                return AlcoveLegibilityPalette(
-                    primaryInk: NSColor(srgbRed: 0.08, green: 0.09, blue: 0.12, alpha: 0.95),
-                    secondaryInk: NSColor(srgbRed: 0.16, green: 0.18, blue: 0.22, alpha: 0.80),
-                    tertiaryInk: NSColor(srgbRed: 0.24, green: 0.27, blue: 0.32, alpha: 0.66),
-                    dividerColor: NSColor.black.withAlphaComponent(0.14),
-                    hoverPillColor: NSColor.black.withAlphaComponent(0.09),
-                    subtleWellColor: NSColor.black.withAlphaComponent(0.055),
-                    usesTextHalo: true,
-                    haloShadowColor: NSColor.white.withAlphaComponent(0.60),
-                    haloBlurRadius: 2.2
-                )
-            }
-        }
-
-        // Standard Adaptive Liquid Glass (.auto >= 25%) and Soft Matte Frost (.tinted)
         if darkSurface {
             return AlcoveLegibilityPalette(
                 primaryInk: NSColor.white.withAlphaComponent(0.94),
@@ -177,9 +137,6 @@ private final class PanelBorderOverlayView: NSView {
     var borderEnabled: Bool = true {
         didSet { updateBorder() }
     }
-    var usePrismaticRim: Bool = false {
-        didSet { updateBorder() }
-    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -207,90 +164,17 @@ private final class PanelBorderOverlayView: NSView {
             return
         }
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        if usePrismaticRim {
-            layer.borderWidth = 0.8
-            layer.borderColor = NSColor.white.withAlphaComponent(isDark ? 0.38 : 0.56).cgColor
-        } else {
-            layer.borderWidth = 0.65
-            layer.borderColor = isDark
-                ? NSColor.white.withAlphaComponent(0.24).cgColor
-                : NSColor.black.withAlphaComponent(0.10).cgColor
-        }
-    }
-}
-
-/// Hosts the live GPU-refracted rounded-rectangle Metal glass image on a dedicated child `CALayer`
-/// so AppKit's display pass never clears it, layered seamlessly behind the panel content.
-@MainActor
-private final class RefractiveBackdropView: NSView {
-    private let lensLayer = CALayer()
-    private let fallbackSheenLayer = CAGradientLayer()
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.cornerRadius = 20
-        layer?.cornerCurve = .continuous
-        layer?.masksToBounds = true
-        layer?.backgroundColor = NSColor.clear.cgColor
-
-        fallbackSheenLayer.startPoint = CGPoint(x: 0.0, y: 1.0)
-        fallbackSheenLayer.endPoint = CGPoint(x: 1.0, y: 0.0)
-        fallbackSheenLayer.colors = [
-            NSColor.white.withAlphaComponent(0.26).cgColor,
-            NSColor(srgbRed: 0.72, green: 0.88, blue: 1.0, alpha: 0.08).cgColor,
-            NSColor(srgbRed: 0.96, green: 0.80, blue: 1.0, alpha: 0.14).cgColor
-        ]
-        fallbackSheenLayer.opacity = 1.0
-        layer?.addSublayer(fallbackSheenLayer)
-
-        lensLayer.contentsGravity = .resize
-        lensLayer.backgroundColor = NSColor.clear.cgColor
-        lensLayer.opacity = 0.0
-        layer?.addSublayer(lensLayer)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func layout() {
-        super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        fallbackSheenLayer.frame = bounds
-        lensLayer.frame = bounds
-        CATransaction.commit()
-    }
-
-    func setRefractedImage(_ cgImage: CGImage?, scale: CGFloat, animated: Bool) {
-        if let cgImage {
-            CATransaction.begin()
-            CATransaction.setDisableActions(!animated)
-            CATransaction.setAnimationDuration(0.10)
-            lensLayer.contentsScale = scale
-            lensLayer.contents = cgImage
-            lensLayer.opacity = 1.0
-            fallbackSheenLayer.opacity = 0.0
-            CATransaction.commit()
-        } else {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            lensLayer.contents = nil
-            lensLayer.opacity = 0.0
-            fallbackSheenLayer.opacity = 1.0
-            CATransaction.commit()
-        }
+        layer.borderWidth = 0.65
+        layer.borderColor = isDark
+            ? NSColor.white.withAlphaComponent(0.24).cgColor
+            : NSColor.black.withAlphaComponent(0.10).cgColor
     }
 }
 
 /// Dedicated child-`CALayer` exterior-only rounded drop shadow renderer.
-/// Uses a child `CALayer` (so AppKit's backing display pass NEVER overwrites `.contents`) and
-/// renders an exact-size 2× Retina even-odd knockout shadow around `glassRect` ONLY while visible:
-/// 1. ZERO dark shadow muddying translucent Liquid Glass interiors (even-odd hole punch)
-/// 2. ZERO hard rectangular window clipping edge (verified `0` alpha on all 4 outer borders)
-/// 3. Clearly visible, sculpted 3-layer macOS popover shadow wrapping all 4 sides + soft bottom depth
-/// 4. Cleared on `orderOut` so idle RAM stays minimal!
+/// Uses a child `CALayer` so AppKit's backing display pass never overwrites `.contents`,
+/// keeps interior alpha == 0 (never muddies translucent Liquid Glass) and all 4 outer borders == 0,
+/// and releases its bitmap immediately on `orderOut` to keep idle RAM ~21 MB.
 @MainActor
 private final class ExteriorRoundedShadowView: NSView {
     let padX: CGFloat
@@ -408,7 +292,6 @@ private final class ExteriorRoundedShadowView: NSView {
 
         let opaqueBlack = CGColor(red: 0, green: 0, blue: 0, alpha: 1)
 
-        // Layer 1: Wide airy macOS popover downward elevation drop
         ctx.setShadow(
             offset: CGSize(width: 0, height: -10),
             blur: 34,
@@ -418,7 +301,6 @@ private final class ExteriorRoundedShadowView: NSView {
         ctx.setFillColor(opaqueBlack)
         ctx.fillPath()
 
-        // Layer 2: Soft omnidirectional perimeter halo wrapping left/right/top edges
         ctx.setShadow(
             offset: CGSize(width: 0, height: -3),
             blur: 16,
@@ -427,7 +309,6 @@ private final class ExteriorRoundedShadowView: NSView {
         ctx.addPath(glassPath)
         ctx.fillPath()
 
-        // Layer 3: Delicate contact edge shadow
         ctx.setShadow(
             offset: CGSize(width: 0, height: -1),
             blur: 4,
@@ -450,10 +331,9 @@ private final class ExteriorRoundedShadowView: NSView {
     }
 }
 
-/// Pure AppKit borderless floating panel supporting 4 genuinely distinct optical materials:
-/// - **跟随系统 (`.auto`)**: Native macOS 26/27 Interactive Liquid Glass (`NSGlassEffectView`, OverflowBar-style).
-/// - **清透玻璃 (`.clear`)**: Pure crystal Liquid Glass (`NSGlassEffectView.Style.clear`) + real-backdrop adaptive text legibility.
-/// - **折射玻璃 (`.regular`)**: Custom Metal rounded-rectangle optical refraction + RGB chromatic dispersion + center frost (inspired by `KKarsyline/liquid-glass`).
+/// Pure AppKit borderless floating panel supporting 3 clean native Apple surface materials:
+/// - **跟随系统 (`.auto`)**: Native macOS 26/27 Interactive Liquid Glass (`NSGlassEffectView`).
+/// - **清透玻璃 (`.clear`)**: Pure crystal transparent Liquid Glass (`NSGlassEffectView.Style.clear`) + adaptive high-contrast text legibility.
 /// - **柔雾微透 (`.tinted`)**: High-legibility soft frosted matte veil (`NSVisualEffectView`).
 @MainActor
 public final class AlcovePanel: NSPanel {
@@ -461,7 +341,6 @@ public final class AlcovePanel: NSPanel {
     public private(set) var currentGlassTheme: GlassThemeStyle = .auto
     public private(set) var panelBorderEnabled: Bool = true
     public private(set) var panelShadowEnabled: Bool = true
-    public private(set) var lastBackdropMetrics: BackdropLuminanceMetrics?
 
     public var isInternalDragActive: Bool = false
     public var shouldSuppressOutsideDismiss: (() -> Bool)?
@@ -476,18 +355,16 @@ public final class AlcovePanel: NSPanel {
     private var surfaceContainer: NSView!
     private var glassSurfaceView: AnyObject?
     private var clearReadabilityScrim: NSView?
-    private var refractiveBackdropView: RefractiveBackdropView?
     private var visualEffectView: NSVisualEffectView?
     private var frostedVeilView: NSView?
     private var activeSurfaceKind: SurfaceKind?
     private var shadowView: ExteriorRoundedShadowView?
     private var borderOverlayView: PanelBorderOverlayView?
-    private var backdropTask: Task<Void, Never>?
-    private var backdropGeneration: Int = 0
+    private var backdropLumaOverride: Bool?
+    private var lumaProbeTask: Task<Void, Never>?
 
     private enum SurfaceKind {
         case liquidGlass
-        case refractiveLens
         case visualEffect
     }
 
@@ -552,7 +429,7 @@ public final class AlcovePanel: NSPanel {
         AlcoveLegibilityPalette.resolve(
             theme: currentGlassTheme,
             systemAppearance: effectiveAppearance,
-            backdrop: lastBackdropMetrics
+            darkBackdropOverride: backdropLumaOverride
         )
     }
 
@@ -566,7 +443,6 @@ public final class AlcovePanel: NSPanel {
     public func applyGlassTheme(_ theme: GlassThemeStyle) {
         currentGlassTheme = theme
         let reduceTrans = SystemGlassEnvironment.reduceTransparency
-        borderOverlayView?.usePrismaticRim = (theme == .regular)
 
         if #available(macOS 26.0, *) {
             switch theme {
@@ -606,13 +482,6 @@ public final class AlcovePanel: NSPanel {
                     activeMaterialName = "NSGlassEffectView (Clear Liquid Glass)"
                 }
 
-            case .regular:
-                mountRefractiveLensSurface()
-                let hasMetal = RefractiveGlassRenderer.shared.isMetalAvailable
-                activeMaterialName = hasMetal
-                    ? "Metal Refractive Liquid Glass (SDF Refraction + RGB Dispersion)"
-                    : "NSGlassEffectView (Prismatic Clear Fallback)"
-
             case .tinted:
                 mountVisualEffectSurface()
                 let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -626,24 +495,19 @@ public final class AlcovePanel: NSPanel {
                 activeMaterialName = "NSVisualEffectView (Soft Matte Frosted Veil)"
             }
         } else {
+            mountVisualEffectSurface()
             let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             switch theme {
-            case .regular:
-                mountRefractiveLensSurface()
-                activeMaterialName = "Metal Refractive Liquid Glass (macOS 15)"
             case .clear:
-                mountVisualEffectSurface()
                 configureVisualEffect(material: .hudWindow, veilColor: nil)
                 activeMaterialName = "NSVisualEffectView (.hudWindow)"
             case .tinted:
-                mountVisualEffectSurface()
                 let veil = isDark
                     ? NSColor(srgbRed: 0.13, green: 0.14, blue: 0.165, alpha: 0.72)
                     : NSColor(srgbRed: 0.975, green: 0.978, blue: 0.986, alpha: 0.72)
                 configureVisualEffect(material: .windowBackground, veilColor: veil)
                 activeMaterialName = "NSVisualEffectView (Soft Matte Veil)"
             case .auto:
-                mountVisualEffectSurface()
                 configureVisualEffect(
                     material: reduceTrans ? .windowBackground : .popover,
                     veilColor: reduceTrans ? NSColor.windowBackgroundColor.withAlphaComponent(0.88) : nil
@@ -653,9 +517,6 @@ public final class AlcovePanel: NSPanel {
         }
 
         notifyLegibilityPalette()
-        if isVisible {
-            scheduleBackdropSampling(for: visibleGlassFrameInScreen)
-        }
     }
 
     private func updateClearScrim(enabled: Bool) {
@@ -664,55 +525,36 @@ public final class AlcovePanel: NSPanel {
             scrim.layer?.backgroundColor = NSColor.clear.cgColor
             return
         }
-        // Feather-light adaptive micro-scrim boosts text contrast on Clear Liquid Glass without killing translucency
-        let isDarkSurface = lastBackdropMetrics?.isDarkBackdrop
+        let isDarkSurface = backdropLumaOverride
             ?? (effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
-        let extraBusy: CGFloat = (lastBackdropMetrics?.isBusyBackdrop ?? false) ? 0.08 : 0.0
         scrim.layer?.backgroundColor = isDarkSurface
-            ? NSColor.black.withAlphaComponent(0.18 + extraBusy).cgColor
-            : NSColor.white.withAlphaComponent(0.16 + extraBusy).cgColor
+            ? NSColor.black.withAlphaComponent(0.20).cgColor
+            : NSColor.white.withAlphaComponent(0.18).cgColor
     }
 
     private func notifyLegibilityPalette() {
-        let palette = currentLegibilityPalette()
-        onLegibilityPaletteChanged?(palette)
+        onLegibilityPaletteChanged?(currentLegibilityPalette())
     }
 
-    private func scheduleBackdropSampling(for targetGlassFrame: NSRect) {
-        backdropTask?.cancel()
-        backdropGeneration += 1
-        let gen = backdropGeneration
-
-        let theme = currentGlassTheme
+    /// Lightweight zero-Metal behind-panel luminance probe for Clear Liquid Glass text contrast.
+    private func scheduleClearGlassLuminanceProbe(for glassFrame: NSRect) {
+        lumaProbeTask?.cancel()
         let sysTint = SystemGlassEnvironment.currentSystemTintAmount() ?? 0.5
-        let needsRefraction = (theme == .regular)
-        let needsLuminance = needsRefraction || theme == .clear || (theme == .auto && sysTint < 0.25)
-
-        guard needsLuminance, LiveIconCapture.hasScreenRecordingPermission else {
-            lastBackdropMetrics = nil
-            refractiveBackdropView?.setRefractedImage(nil, scale: 2.0, animated: false)
+        let isClearActive = (currentGlassTheme == .clear) || (currentGlassTheme == .auto && sysTint < 0.25)
+        guard isClearActive, LiveIconCapture.hasScreenRecordingPermission else {
+            backdropLumaOverride = nil
             notifyLegibilityPalette()
             return
         }
 
-        backdropTask = Task { @MainActor [weak self] in
+        lumaProbeTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            let result = await RefractiveGlassRenderer.shared.captureAndRender(
-                glassFrameInScreen: targetGlassFrame,
-                cornerRadius: 20,
-                renderRefraction: needsRefraction
-            )
-            guard !Task.isCancelled, self.backdropGeneration == gen else { return }
-            guard let result else { return }
-
-            self.lastBackdropMetrics = result.metrics
-            if needsRefraction, let img = result.image {
-                self.refractiveBackdropView?.setRefractedImage(img, scale: result.scale, animated: true)
-            }
-            if theme == .clear || (theme == .auto && sysTint < 0.25) {
+            if let isDark = await LiveIconCapture.probeRegionIsDark(screenRect: glassFrame) {
+                guard !Task.isCancelled else { return }
+                self.backdropLumaOverride = isDark
                 self.updateClearScrim(enabled: true)
+                self.notifyLegibilityPalette()
             }
-            self.notifyLegibilityPalette()
         }
     }
 
@@ -819,66 +661,6 @@ public final class AlcovePanel: NSPanel {
         activeSurfaceKind = .liquidGlass
     }
 
-    private func mountRefractiveLensSurface() {
-        if activeSurfaceKind == .refractiveLens, refractiveBackdropView != nil {
-            return
-        }
-        detachActiveSurface()
-
-        // Base live translucent glass fallback visible immediately while the ~10ms Metal lens renders
-        let baseFallback: NSView
-        if #available(macOS 26.0, *) {
-            let glass = NSGlassEffectView()
-            glass.style = .clear
-            glass.cornerRadius = 20
-            glass.translatesAutoresizingMaskIntoConstraints = false
-            if #available(macOS 27.0, *) {
-                glass.effectIsInteractive = true
-            }
-            glassSurfaceView = glass
-            baseFallback = glass
-        } else {
-            let visual = NSVisualEffectView()
-            visual.material = .hudWindow
-            visual.blendingMode = .behindWindow
-            visual.state = .active
-            visual.wantsLayer = true
-            visual.layer?.cornerRadius = 20
-            visual.layer?.cornerCurve = .continuous
-            visual.layer?.masksToBounds = true
-            visual.translatesAutoresizingMaskIntoConstraints = false
-            visualEffectView = visual
-            baseFallback = visual
-        }
-
-        let lensView = RefractiveBackdropView()
-        lensView.translatesAutoresizingMaskIntoConstraints = false
-
-        surfaceContainer.addSubview(baseFallback)
-        surfaceContainer.addSubview(lensView)
-        surfaceContainer.addSubview(embeddedChildView)
-
-        NSLayoutConstraint.activate([
-            baseFallback.leadingAnchor.constraint(equalTo: surfaceContainer.leadingAnchor),
-            baseFallback.trailingAnchor.constraint(equalTo: surfaceContainer.trailingAnchor),
-            baseFallback.topAnchor.constraint(equalTo: surfaceContainer.topAnchor),
-            baseFallback.bottomAnchor.constraint(equalTo: surfaceContainer.bottomAnchor),
-
-            lensView.leadingAnchor.constraint(equalTo: surfaceContainer.leadingAnchor),
-            lensView.trailingAnchor.constraint(equalTo: surfaceContainer.trailingAnchor),
-            lensView.topAnchor.constraint(equalTo: surfaceContainer.topAnchor),
-            lensView.bottomAnchor.constraint(equalTo: surfaceContainer.bottomAnchor),
-
-            embeddedChildView.leadingAnchor.constraint(equalTo: surfaceContainer.leadingAnchor),
-            embeddedChildView.trailingAnchor.constraint(equalTo: surfaceContainer.trailingAnchor),
-            embeddedChildView.topAnchor.constraint(equalTo: surfaceContainer.topAnchor),
-            embeddedChildView.bottomAnchor.constraint(equalTo: surfaceContainer.bottomAnchor)
-        ])
-
-        refractiveBackdropView = lensView
-        activeSurfaceKind = .refractiveLens
-    }
-
     private func mountVisualEffectSurface() {
         if activeSurfaceKind == .visualEffect, visualEffectView != nil {
             return
@@ -927,9 +709,8 @@ public final class AlcovePanel: NSPanel {
     }
 
     private func detachActiveSurface() {
-        backdropTask?.cancel()
-        backdropTask = nil
-
+        lumaProbeTask?.cancel()
+        lumaProbeTask = nil
         embeddedChildView.removeFromSuperview()
 
         if #available(macOS 26.0, *), let glass = glassSurfaceView as? NSGlassEffectView {
@@ -939,10 +720,6 @@ public final class AlcovePanel: NSPanel {
         }
         clearReadabilityScrim?.removeFromSuperview()
         clearReadabilityScrim = nil
-
-        refractiveBackdropView?.setRefractedImage(nil, scale: 2.0, animated: false)
-        refractiveBackdropView?.removeFromSuperview()
-        refractiveBackdropView = nil
 
         if let visual = visualEffectView {
             visual.removeFromSuperview()
@@ -1004,8 +781,7 @@ public final class AlcovePanel: NSPanel {
         alphaValue = 0.0
         orderFrontRegardless()
 
-        // Capture & render real behind-panel refraction / adaptive text luminance asynchronously
-        scheduleBackdropSampling(for: finalGlassFrame)
+        scheduleClearGlassLuminanceProbe(for: finalGlassFrame)
 
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.16
@@ -1020,12 +796,6 @@ public final class AlcovePanel: NSPanel {
     public func updateSizeAnchored(below triggerFrame: CGRect?, preferredSize: NSSize, animated: Bool = true) {
         guard isVisible else { return }
         let targetFrame = anchoredFrame(below: triggerFrame, preferredSize: preferredSize)
-        let targetGlassFrame = NSRect(
-            x: targetFrame.minX + shadowPadX,
-            y: targetFrame.minY + shadowPadBottom,
-            width: max(0, targetFrame.width - shadowPadX * 2),
-            height: max(0, targetFrame.height - shadowPadTop - shadowPadBottom)
-        )
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.16
@@ -1036,13 +806,12 @@ public final class AlcovePanel: NSPanel {
             setFrame(targetFrame, display: true)
             shadowView?.renderShadowIfNeeded(force: false)
         }
-        scheduleBackdropSampling(for: targetGlassFrame)
     }
 
     public func hideAnimated() {
         removeDismissMonitors()
-        backdropTask?.cancel()
-        backdropTask = nil
+        lumaProbeTask?.cancel()
+        lumaProbeTask = nil
         guard isVisible else { return }
         let target = NSRect(
             x: frame.origin.x,
@@ -1059,7 +828,6 @@ public final class AlcovePanel: NSPanel {
             Task { @MainActor in
                 self?.orderOut(nil)
                 self?.shadowView?.clearShadowBitmap()
-                self?.refractiveBackdropView?.setRefractedImage(nil, scale: 2.0, animated: false)
             }
         })
     }
@@ -1069,7 +837,7 @@ public final class AlcovePanel: NSPanel {
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let full = screen?.frame ?? visible
 
-        let glassW = preferredSize.width
+        let glassW = min(preferredSize.width, visible.width - 24)
         let glassH = min(preferredSize.height, visible.height - 28)
 
         let anchorCenterX = triggerFrame?.midX ?? (full.maxX - glassW / 2 - 16)

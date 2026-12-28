@@ -193,6 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func openAlcove(reason: String) {
+        dragCoordinator.ensureEventTapUpgraded()
         engine.refresh(forceFullScan: false)
         engine.inputSources.refresh()
         engine.syncNativeInputSourceIcons()
@@ -318,7 +319,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         panel.applyGlassTheme(originalTheme)
         print("[Materials] " + materialSummary.joined(separator: " | "))
-        print("[Metal Refractive Lens] available=\(RefractiveGlassRenderer.shared.isMetalAvailable)")
+        dragCoordinator.start()
+        print("[DragCoordinator] usingCGEventTap=\(dragCoordinator.isUsingEventTap)")
+        dragCoordinator.stop()
         print("[Permissions] AX=\(AXDiscoveryService.isAccessibilityTrusted) | NativeHider=\(engine.nativeHider.hasAccess) | ScreenRecording=\(LiveIconCapture.hasScreenRecordingPermission)")
 
         // Render both Grid and List Pure AppKit Liquid Glass views

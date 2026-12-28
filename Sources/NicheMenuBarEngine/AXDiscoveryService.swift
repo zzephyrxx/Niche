@@ -156,7 +156,7 @@ public final class AXDiscoveryService {
                 return nil
             }
             let bundleID = app.bundleIdentifier ?? "pid.\(pid)"
-            if bundleID == "com.apple.MenuBarAgent" { return nil }
+            if bundleID == "com.apple.MenuBarAgent" || bundleID == "dev.niche.app" || bundleID == Bundle.main.bundleIdentifier { return nil }
             let appName = (bundleID == MenuBarItem.inputMethodBundleID)
                 ? "输入法"
                 : (app.localizedName ?? bundleID)
@@ -350,14 +350,24 @@ public final class AXDiscoveryService {
             }
         }
 
-        // 2. Fallback to cached manageable item frames
-        if let cached = existingItems.first(where: {
+        // 2. Fallback to exact visible item frames (excluding macOS 27 hidden/stacked slots)
+        let visibleCandidates = existingItems.filter {
             $0.isManageableItem && !$0.isInHiddenZone && $0.frame.width > 0
-                && $0.frame.insetBy(dx: -6, dy: -6).contains(axPoint)
-        }) {
-            return cached
         }
-        return nil
+        if let exact = visibleCandidates.first(where: {
+            $0.frame.insetBy(dx: -6, dy: -10).contains(axPoint)
+        }) {
+            return exact
+        }
+        // 3. Nearest horizontal visible item within ±20pt (covers macOS 27 MenuBarAgent-wrapped edges)
+        var best: (item: MenuBarItem, dist: CGFloat)?
+        for item in visibleCandidates {
+            let d = abs(item.frame.midX - axPoint.x)
+            if d <= 20, best == nil || d < best!.dist {
+                best = (item, d)
+            }
+        }
+        return best?.item
     }
 
     public func hasCachedElement(for itemID: String) -> Bool {
@@ -372,30 +382,45 @@ public final class AXDiscoveryService {
         copyAXFrameStatic(element.element)
     }
 
-    /// Triggers a status item's Left or Right click directly (safe to invoke from a background queue
-    /// when probing for mirrorable `AXMenu`s).
+    /// Triggers a status item via native AX action (`AXShowMenu`/`AXPress`) or real mouse click.
     public nonisolated static func triggerElement(
         _ wrapped: SendableAXElement,
         actions: [String],
         fallbackFrame: CGRect,
-        rightClick: Bool
+        rightClick: Bool,
+        preferRealClick: Bool = false
     ) {
         let elem = wrapped.element
         AXUIElementSetMessagingTimeout(elem, 0.20)
-        if !rightClick {
-            let preferredAction = actions.contains(kAXShowMenuAction as String)
-                ? (kAXShowMenuAction as String)
-                : (kAXPressAction as String)
-            let err = AXUIElementPerformAction(elem, preferredAction as CFString)
-            if err != .success, let live = copyAXFrameStatic(elem), live.width > 0, live.minX >= 0 {
-                _ = postSyntheticClickStatic(at: CGPoint(x: live.midX, y: live.midY), rightClick: false)
-            }
-        } else {
+        if rightClick || preferRealClick {
             let targetFrame = copyAXFrameStatic(elem) ?? fallbackFrame
             if targetFrame.width > 0, targetFrame.minX >= 0 {
-                _ = postSyntheticClickStatic(at: CGPoint(x: targetFrame.midX, y: targetFrame.midY), rightClick: true)
+                _ = postSyntheticClickStatic(at: CGPoint(x: targetFrame.midX, y: targetFrame.midY), rightClick: rightClick)
+                return
             }
         }
+        let preferredAction = actions.contains(kAXShowMenuAction as String)
+            ? (kAXShowMenuAction as String)
+            : (kAXPressAction as String)
+        let err = AXUIElementPerformAction(elem, preferredAction as CFString)
+        if err != .success, let live = copyAXFrameStatic(elem) ?? (fallbackFrame.width > 0 ? fallbackFrame : nil),
+           live.width > 0, live.minX >= 0 {
+            _ = postSyntheticClickStatic(at: CGPoint(x: live.midX, y: live.midY), rightClick: false)
+        }
+    }
+
+    /// Fires a real synthetic mouse click directly at the status item's live on-screen AX frame
+    /// (used when `AXPress` returned `.success` as a silent no-op on Electron/SwiftUI/custom status items).
+    public nonisolated static func triggerRealClickFallback(
+        _ wrapped: SendableAXElement,
+        fallbackFrame: CGRect,
+        rightClick: Bool
+    ) {
+        let elem = wrapped.element
+        AXUIElementSetMessagingTimeout(elem, 0.15)
+        let live = copyAXFrameStatic(elem) ?? fallbackFrame
+        guard live.width > 0, live.minX >= 0 else { return }
+        _ = postSyntheticClickStatic(at: CGPoint(x: live.midX, y: live.midY), rightClick: rightClick)
     }
 
     /// Queries the frontmost application's left-side menu bar rightmost X coordinate (~1-2ms).
@@ -496,8 +521,9 @@ public final class AXDiscoveryService {
         return wins.compactMap { Self.copyAXFrameStatic($0) }
     }
 
-    /// Watches briefly after a Left/Right click for a newly opened movable popup/popover window
-    /// (or menu-bar-anchored window with `AXPosition` settable) and relocates it next to the clicked Niche tile.
+    /// High-frequency relocation starting at 4ms so newly opened popover/panel windows move cleanly
+    /// to the clicked Niche tile almost before their first composited frame (minimizing top-bar flash),
+    /// with a brief follow-up re-assertion in case the app repositions on `viewDidAppear`.
     public func relocateNewlyOpenedPopup(
         forPID pid: pid_t,
         previousWindowFrames: [CGRect],
@@ -505,12 +531,12 @@ public final class AXDiscoveryService {
         panelFrameAX: CGRect?,
         panelStaysOpen: Bool
     ) {
-        let delays: [TimeInterval] = [0.04, 0.09, 0.16, 0.26, 0.38]
-        var relocated = false
+        let delays: [TimeInterval] = [0.004, 0.014, 0.030, 0.055, 0.095, 0.150, 0.240]
+        var relocateCount = 0
 
         for delay in delays {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                guard !relocated else { return }
+                guard relocateCount < 2 else { return }
                 if Self.attemptRelocatePopupWindow(
                     pid: pid,
                     previousFrames: previousWindowFrames,
@@ -518,10 +544,33 @@ public final class AXDiscoveryService {
                     panelFrameAX: panelFrameAX,
                     panelStaysOpen: panelStaysOpen
                 ) {
-                    relocated = true
+                    relocateCount += 1
                 }
             }
         }
+    }
+
+    /// True if `pid` currently has an open popover/menu/new window relative to `previousWindowFrames`.
+    public func hasActivePopupOrMenu(forPID pid: pid_t, previousWindowFrames: [CGRect]) -> Bool {
+        let axApp = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(axApp, 0.08)
+        if let appKids = Self.copyAXValueStatic(axApp, kAXChildrenAttribute) as? [AXUIElement],
+           appKids.contains(where: { (Self.copyAXValueStatic($0, kAXRoleAttribute) as? String) == (kAXMenuRole as String) }) {
+            return true
+        }
+        if let wins = Self.copyAXValueStatic(axApp, kAXWindowsAttribute) as? [AXUIElement] {
+            for w in wins {
+                guard let frame = Self.copyAXFrameStatic(w), frame.width > 40, frame.height > 30 else { continue }
+                let existedBefore = previousWindowFrames.contains { prev in
+                    abs(prev.minX - frame.minX) < 3 && abs(prev.minY - frame.minY) < 3
+                        && abs(prev.width - frame.width) < 3 && abs(prev.height - frame.height) < 3
+                }
+                if !existedBefore {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private static func attemptRelocatePopupWindow(

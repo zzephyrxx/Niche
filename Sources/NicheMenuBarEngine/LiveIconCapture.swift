@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import CoreGraphics
 import Foundation
 import NicheCore
@@ -7,12 +8,15 @@ import ScreenCaptureKit
 /// Dual-mode crisp Retina icon provider — ZERO grayscale app-logo desaturation!
 /// - **App Color Mode (Default)**: 2× Retina full-color `.app` icons (and native TIS icons for Input Method).
 /// - **Native Monochrome Mode**: Uses ONLY authentic native monochrome menu bar icons:
-///   1. Native TIS menu bar glyph for `com.apple.TextInputMenuAgent` (`menubarpinyin.pdf` / `pinyin.tiff` / `ABC`).
+///   1. Native TIS menu bar glyph for `com.apple.TextInputMenuAgent`.
 ///   2. Authentic transparent-background template glyphs (`isTemplate = true`) extracted from the real
-///      composited macOS menu bar strip via `ScreenCaptureKit` (`SCContentFilter(display:excludingWindows:)`),
-///      persisted to `~/Library/Caches/Niche/glyphs/`.
-///   3. Direct bundle template icon scan (`Contents/Resources/*status*`/`*menubar*`/`*template*`) as fallback.
-///   4. Never applies an ugly grayscale filter to colorful Dock app logos!
+///      composited macOS menu bar strip via `ScreenCaptureKit` with:
+///      - **Strict non-overlap + live `AXUIElementCopyElementAtPosition` ownership verification**
+///        (eliminates hidden/stacked parking-zone collisions on macOS 27!).
+///      - **Top/bottom pure-padding median vertical background gradient estimation**
+///        (eliminates horizontal banding streaks when icons sit near slot edges!).
+///      - **Dirty-crop rejection** so noisy/occluded crops are NEVER cached as garbled blobs.
+///   3. Direct app bundle loose template asset scan (`*menubar*`/`*statusbar*`/`*template*`) as fallback.
 @MainActor
 public final class LiveIconCapture {
     private var colorCache: [String: NSImage] = [:]
@@ -25,9 +29,13 @@ public final class LiveIconCapture {
     public init() {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches")
-        self.diskCacheDir = caches
-            .appendingPathComponent("Niche", isDirectory: true)
-            .appendingPathComponent("glyphs", isDirectory: true)
+        let nicheRoot = caches.appendingPathComponent("Niche", isDirectory: true)
+        // Migrate cleanly from legacy v1 cache (which could contain stacked/striped crops) to v2
+        let legacyDir = nicheRoot.appendingPathComponent("glyphs", isDirectory: true)
+        if FileManager.default.fileExists(atPath: legacyDir.path) {
+            try? FileManager.default.removeItem(at: legacyDir)
+        }
+        self.diskCacheDir = nicheRoot.appendingPathComponent("glyphs_v2", isDirectory: true)
         try? FileManager.default.createDirectory(at: diskCacheDir, withIntermediateDirectories: true)
         preloadDiskGlyphs()
     }
@@ -35,9 +43,8 @@ public final class LiveIconCapture {
     private static var liveVerifiedGranted: Bool?
 
     /// Accurate Screen Recording permission check combining CoreGraphics preflight,
-    /// zero-prompt `CGWindowListCopyWindowInfo` cross-process window-name visibility
-    /// (which immediately reflects grants made while Niche is running, unlike cached
-    /// `CGPreflightScreenCaptureAccess()`), and verified `ScreenCaptureKit` results.
+    /// zero-prompt `CGWindowListCopyWindowInfo` cross-process window-name visibility,
+    /// and verified `ScreenCaptureKit` results.
     public static var hasScreenRecordingPermission: Bool {
         if CGPreflightScreenCaptureAccess() {
             liveVerifiedGranted = true
@@ -53,8 +60,6 @@ public final class LiveIconCapture {
         return false
     }
 
-    /// Zero-prompt live TCC check: macOS only exposes `kCGWindowName` for windows belonging
-    /// to other applications when Screen Recording permission is currently active for this binary.
     private static func hasLiveWindowNameAccess() -> Bool {
         let myPID = ProcessInfo.processInfo.processIdentifier
         let opts: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
@@ -74,8 +79,6 @@ public final class LiveIconCapture {
         return false
     }
 
-    /// Re-verifies Screen Recording status live against `ScreenCaptureKit` (called when the user
-    /// opens Permissions settings, returns from System Settings, or explicitly clicks re-check).
     @discardableResult
     public static func verifyScreenRecordingLive(allowScreenCaptureKitProbe: Bool = false) async -> Bool {
         if CGPreflightScreenCaptureAccess() || hasLiveWindowNameAccess() {
@@ -97,9 +100,68 @@ public final class LiveIconCapture {
         }
     }
 
-    /// Resets ONLY Niche's own stale ad-hoc `ScreenCapture` TCC entry via Apple's documented
-    /// `/usr/bin/tccutil reset ScreenCapture dev.niche.app` — strictly invoked only after explicit
-    /// user confirmation when System Settings displays the old switch ON for an earlier build.
+    /// Lightweight zero-Metal behind-panel luminance check for Clear Liquid Glass text contrast.
+    public static func probeRegionIsDark(screenRect: NSRect) async -> Bool? {
+        guard hasScreenRecordingPermission, screenRect.width >= 40, screenRect.height >= 40 else {
+            return nil
+        }
+        guard let screen = NSScreen.screens.first(where: { $0.frame.intersects(screenRect) }) ?? NSScreen.main else {
+            return nil
+        }
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            let screenNum = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+            guard let display = content.displays.first(where: { $0.displayID == screenNum }) ?? content.displays.first else {
+                return nil
+            }
+            let myPID = ProcessInfo.processInfo.processIdentifier
+            let myApps = content.applications.filter { $0.processID == myPID }
+            let filter = SCContentFilter(display: display, excludingApplications: myApps, exceptingWindows: [])
+
+            let localX = max(0, screenRect.minX - screen.frame.minX)
+            let localY = max(0, screen.frame.maxY - screenRect.maxY)
+            let capW = min(display.frame.width - localX, screenRect.width)
+            let capH = min(display.frame.height - localY, screenRect.height)
+            guard capW >= 24, capH >= 24 else { return nil }
+
+            let cfg = SCStreamConfiguration()
+            cfg.sourceRect = CGRect(x: localX, y: localY, width: capW, height: capH)
+            cfg.width = 24
+            cfg.height = 24
+            cfg.showsCursor = false
+
+            let cg = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+            return averageLuma(of: cg) < 0.50
+        } catch {
+            return nil
+        }
+    }
+
+    private nonisolated static func averageLuma(of image: CGImage) -> Double {
+        let side = 16
+        var buf = [UInt8](repeating: 0, count: side * side * 4)
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: &buf,
+            width: side,
+            height: side,
+            bitsPerComponent: 8,
+            bytesPerRow: side * 4,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return 0.5
+        }
+        ctx.interpolationQuality = .low
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        var sum = 0.0
+        for i in 0..<(side * side) {
+            let idx = i * 4
+            sum += 0.2126 * Double(buf[idx]) + 0.7152 * Double(buf[idx + 1]) + 0.0722 * Double(buf[idx + 2])
+        }
+        return sum / (Double(side * side) * 255.0)
+    }
+
     public static func resetStaleScreenRecordingEntry() async -> Bool {
         guard let bundleID = Bundle.main.bundleIdentifier, bundleID == "dev.niche.app" else {
             return false
@@ -137,8 +199,6 @@ public final class LiveIconCapture {
         Set(templateGlyphCache.keys.map { $0.split(separator: "#").first.map(String.init) ?? $0 }).count
     }
 
-    /// Stores the REAL native macOS input source icons fetched via `InputSourceBridge`
-    /// (`kTISPropertyBundleID` `.app` icon / `kTISPropertyIconImageURL` / `kTISPropertyIconRef`).
     public func updateNativeInputMethodIcons(colorIcon: NSImage?, monochromeIcon: NSImage?) {
         nativeInputColorIcon = colorIcon
         nativeInputMonochromeIcon = monochromeIcon
@@ -165,15 +225,12 @@ public final class LiveIconCapture {
 
         switch style {
         case .monochrome:
-            // 1. Real captured native monochrome menu bar glyph
             if let glyph = templateGlyphCache[item.id] ?? templateGlyphCache[item.key.bundleID] {
                 return glyph
             }
-            // 2. Native monochrome status/menu bar asset inside the app bundle (if shipped loose)
             if let bundleGlyph = bundleMenuBarTemplateIcon(for: item) {
                 return bundleGlyph
             }
-            // 3. Never muddy the app icon with a fake grayscale filter — keep crisp app icon until captured
             return colorAppIcon(for: item)
 
         case .appColor:
@@ -193,16 +250,13 @@ public final class LiveIconCapture {
         }
     }
 
-    /// Captures crisp background-stripped authentic native monochrome template glyphs (`isTemplate = true`)
-    /// directly from the **composited Display menu bar strip** (CRITICAL on macOS 27: `layer == 24` Menubar
-    /// window only contains the empty translucent backdrop without status icons — the composited display
-    /// filter captures every real status bar icon cleanly!).
-    ///
-    /// - `includeHiddenFlaggedItems`: set `true` during a one-shot batch capture when hidden apps have been
-    ///   temporarily unhidden on the menu bar and carry fresh live `frame`s.
+    /// Captures clean, uncorrupted native monochrome menu bar glyphs directly from the composited
+    /// display menu bar strip, strictly verifying **non-overlap** AND **topmost AX ownership**
+    /// at each icon's center so hidden/parked/occluded icons NEVER produce garbled stripes!
     @discardableResult
     public func captureMonochromeGlyphs(
         for items: [MenuBarItem],
+        allKnownFrames: [MenuBarItem]? = nil,
         avoidMinX: CGFloat = 0,
         onlyMissing: Bool = false,
         includeHiddenFlaggedItems: Bool = false
@@ -210,14 +264,27 @@ public final class LiveIconCapture {
         guard Self.hasScreenRecordingPermission else { return 0 }
         guard let mainScreen = NSScreen.main else { return 0 }
 
+        let referenceItems = allKnownFrames ?? items
         let eligible = items.filter { item in
             guard !item.isInputMethodItem else { return false }
             if !includeHiddenFlaggedItems && item.isInHiddenZone { return false }
             if onlyMissing && hasExtractedGlyph(for: item) { return false }
-            guard item.frame.width >= 14 && item.frame.height >= 12 else { return false }
-            guard item.frame.minX >= max(avoidMinX, 0) else { return false }
-            // Skip super-wide live telemetry bars (e.g. 160pt network/CPU text bars)
-            return item.frame.width <= 72
+            guard item.frame.width >= 14 && item.frame.height >= 12 && item.frame.width <= 72 else { return false }
+            guard item.frame.minX >= max(avoidMinX + 4, mainScreen.frame.minX + 4),
+                  item.frame.maxX <= mainScreen.frame.maxX - 4 else { return false }
+
+            // 1. Strict non-overlap check: reject icons colliding in macOS 27's hidden parking pile!
+            let overlapsAnother = referenceItems.contains { other in
+                other.id != item.id
+                    && other.frame.width >= 12
+                    && abs(other.frame.minY - item.frame.minY) < 12
+                    && (min(other.frame.maxX, item.frame.maxX) - max(other.frame.minX, item.frame.minX)) > 4
+            }
+            if overlapsAnother { return false }
+
+            // 2. Topmost visual ownership verification via live AX hit-test at center of icon
+            guard Self.isTopmostVisibleAtFrameCenter(item) else { return false }
+            return true
         }
         guard !eligible.isEmpty else { return 0 }
 
@@ -225,7 +292,10 @@ public final class LiveIconCapture {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             Self.liveVerifiedGranted = !content.displays.isEmpty
-            guard let display = content.displays.first(where: { $0.frame.intersects(mainScreen.frame) }) ?? content.displays.first else {
+            let screenNum = mainScreen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+            guard let display = content.displays.first(where: { $0.displayID == screenNum })
+                ?? content.displays.first(where: { $0.frame.intersects(mainScreen.frame) })
+                ?? content.displays.first else {
                 return 0
             }
 
@@ -241,7 +311,19 @@ public final class LiveIconCapture {
 
             var capturedCount = 0
             for item in eligible {
-                if let cgGlyph = Self.extractMonochromeTemplateCGImage(from: cgBar, itemFrame: item.frame, scale: scale) {
+                // Convert global AX X to display-local X cleanly for multi-monitor setups
+                let localFrame = CGRect(
+                    x: item.frame.minX - display.frame.minX,
+                    y: item.frame.minY,
+                    width: item.frame.width,
+                    height: item.frame.height
+                )
+                if let cgGlyph = Self.extractMonochromeTemplateCGImage(
+                    from: cgBar,
+                    itemFrame: localFrame,
+                    barHeightPt: mbH,
+                    scale: scale
+                ) {
                     let ptSize = Self.fittedGlyphPointSize(
                         pixelWidth: cgGlyph.width,
                         pixelHeight: cgGlyph.height,
@@ -261,7 +343,35 @@ public final class LiveIconCapture {
         }
     }
 
-    // MARK: - App Bundle Loose Template Scanner (Zero Screen-Recording Fallback)
+    /// Confirms the pixel at `(item.frame.midX, item.frame.midY)` is actually visibly owned by `item.pid`
+    /// (or MenuBarAgent container without another app sitting on top of it).
+    private static func isTopmostVisibleAtFrameCenter(_ item: MenuBarItem) -> Bool {
+        let sys = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(sys, 0.05)
+        var rawElem: AXUIElement?
+        let cx = Float(item.frame.midX)
+        let cy = Float(item.frame.midY)
+        guard AXUIElementCopyElementAtPosition(sys, cx, cy, &rawElem) == .success,
+              let elem = rawElem else {
+            return false
+        }
+        var hitPID: pid_t = 0
+        guard AXUIElementGetPid(elem, &hitPID) == .success, hitPID != 0 else {
+            return false
+        }
+        if hitPID == item.pid {
+            return true
+        }
+        // On macOS 27, MenuBarAgent may report as the container for valid status items,
+        // whereas hitting ANY OTHER third-party app or frontmost app menu bar means occluded!
+        if let hitApp = NSRunningApplication(processIdentifier: hitPID),
+           hitApp.bundleIdentifier == "com.apple.MenuBarAgent" {
+            return true
+        }
+        return false
+    }
+
+    // MARK: - App Bundle Loose Template Scanner
 
     private func bundleMenuBarTemplateIcon(for item: MenuBarItem) -> NSImage? {
         let bid = item.key.bundleID
@@ -334,21 +444,28 @@ public final class LiveIconCapture {
             .withSymbolConfiguration(cfg) ?? NSImage()
     }
 
-    // MARK: - Background-Subtracted Native Monochrome Template Glyph Extraction
+    // MARK: - Stripe-Free Top/Bottom Median Gradient Template Glyph Extractor
 
-    /// Extracts a pure monochrome alpha mask (`rgba = (0,0,0,alpha)`) from a real menu bar icon crop by
-    /// estimating per-row local wallpaper/bar background along left/right edges, then tightly cropping.
+    /// Extracts a razor-sharp monochrome alpha mask (`rgba = (0,0,0,alpha)`) from a real menu bar crop:
+    /// - Uses the **top 2px and bottom 2px full-menu-bar padding bands** (which macOS ALWAYS leaves clear
+    ///   above/below every 16–18pt status icon) to compute a smooth median vertical background gradient
+    ///   `bgTop → bgBot`, completely eliminating the horizontal-stripe artifact caused by icons near
+    ///   left/right slot borders!
+    /// - Rejects noisy/occluded crops cleanly instead of persisting garbled blobs.
     nonisolated private static func extractMonochromeTemplateCGImage(
         from cgBar: CGImage,
         itemFrame: CGRect,
+        barHeightPt: CGFloat,
         scale: CGFloat
     ) -> CGImage? {
-        let rx = max(0, Int(floor(itemFrame.minX * scale)))
-        let ry = max(0, Int(floor(itemFrame.minY * scale)))
-        let rw = min(cgBar.width - rx, Int(ceil(itemFrame.width * scale)))
-        let rh = min(cgBar.height - ry, Int(ceil(itemFrame.height * scale)))
-        guard rw > 8, rh > 8,
-              let crop = cgBar.cropping(to: CGRect(x: rx, y: ry, width: rw, height: rh)) else {
+        // Crop the full vertical height of the menu bar strip at this item's horizontal span
+        // so rows 0..2 and (h-3)..(h-1) are guaranteed clean top/bottom menu bar background!
+        let insetX: CGFloat = itemFrame.width >= 28 ? 2.0 : 1.0
+        let rx = max(0, Int(floor((itemFrame.minX + insetX) * scale)))
+        let rw = min(cgBar.width - rx, Int(ceil((itemFrame.width - insetX * 2) * scale)))
+        let fullBarH = min(cgBar.height, Int(ceil(barHeightPt * scale)))
+        guard rw > 10, fullBarH > 16,
+              let crop = cgBar.cropping(to: CGRect(x: rx, y: 0, width: rw, height: fullBarH)) else {
             return nil
         }
 
@@ -369,54 +486,93 @@ public final class LiveIconCapture {
         }
         ctx.draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
 
-        // Per-row local background estimate (handles vertical translucent menu bar gradients cleanly)
-        var bgR = [Double](repeating: 0, count: h)
-        var bgG = [Double](repeating: 0, count: h)
-        var bgB = [Double](repeating: 0, count: h)
-        for y in 0..<h {
-            let sampleXs = [0, 1, max(0, w - 2), max(0, w - 1)]
-            var sr = 0.0, sg = 0.0, sb = 0.0
-            for x in sampleXs {
-                let idx = (y * w + x) * 4
-                sr += Double(rgba[idx])
-                sg += Double(rgba[idx + 1])
-                sb += Double(rgba[idx + 2])
+        // Estimate clean top & bottom background RGB via median across top 3 rows and bottom 3 rows
+        func medianRGB(rows: Range<Int>) -> (Double, Double, Double) {
+            var rs: [UInt8] = []
+            var gs: [UInt8] = []
+            var bs: [UInt8] = []
+            rs.reserveCapacity(w * rows.count)
+            gs.reserveCapacity(w * rows.count)
+            bs.reserveCapacity(w * rows.count)
+            for y in rows {
+                for x in 0..<w {
+                    let idx = (y * w + x) * 4
+                    rs.append(rgba[idx])
+                    gs.append(rgba[idx + 1])
+                    bs.append(rgba[idx + 2])
+                }
             }
-            let c = Double(sampleXs.count)
-            bgR[y] = sr / c
-            bgG[y] = sg / c
-            bgB[y] = sb / c
+            rs.sort(); gs.sort(); bs.sort()
+            let mid = rs.count / 2
+            return (Double(rs[mid]), Double(gs[mid]), Double(bs[mid]))
         }
 
-        var maxDist = 0.0
-        var dists = [Double](repeating: 0, count: w * h)
-        for y in 0..<h {
+        let topBandCount = min(3, max(1, h / 8))
+        let topBG = medianRGB(rows: 0..<topBandCount)
+        let botBG = medianRGB(rows: (h - topBandCount)..<h)
+
+        // Check how uniform the background itself is (high noise in top/bottom bands = busy wallpaper)
+        var bgNoiseSum = 0.0
+        var bgNoiseCount = 0
+        for y in 0..<topBandCount {
             for x in 0..<w {
                 let idx = (y * w + x) * 4
-                let dr = Double(rgba[idx]) - bgR[y]
-                let dg = Double(rgba[idx + 1]) - bgG[y]
-                let db = Double(rgba[idx + 2]) - bgB[y]
+                let dr = Double(rgba[idx]) - topBG.0
+                let dg = Double(rgba[idx + 1]) - topBG.1
+                let db = Double(rgba[idx + 2]) - topBG.2
+                bgNoiseSum += sqrt(dr * dr + dg * dg + db * db)
+                bgNoiseCount += 1
+            }
+        }
+        let avgBGNoise = bgNoiseCount > 0 ? (bgNoiseSum / Double(bgNoiseCount)) : 0.0
+
+        // Compute per-pixel distance from the smooth vertical background gradient
+        var dists = [Double](repeating: 0, count: w * h)
+        var maxDist = 0.0
+        let activeTopY = topBandCount
+        let activeBotY = h - topBandCount
+        for y in 0..<h {
+            let t = h > 1 ? Double(y) / Double(h - 1) : 0.0
+            let br = topBG.0 + (botBG.0 - topBG.0) * t
+            let bg = topBG.1 + (botBG.1 - topBG.1) * t
+            let bb = topBG.2 + (botBG.2 - topBG.2) * t
+            for x in 0..<w {
+                let idx = (y * w + x) * 4
+                let dr = Double(rgba[idx]) - br
+                let dg = Double(rgba[idx + 1]) - bg
+                let db = Double(rgba[idx + 2]) - bb
                 let d = sqrt(dr * dr + dg * dg + db * db)
                 dists[y * w + x] = d
-                if x >= 2 && x < w - 2 && y >= 2 && y < h - 2 && d > maxDist {
+                if y >= activeTopY && y < activeBotY && x >= 1 && x < w - 1 && d > maxDist {
                     maxDist = d
                 }
             }
         }
-        // Require a genuine icon foreground contrast over the menu bar background
-        guard maxDist > 42 else { return nil }
 
-        let noiseFloor = max(16.0, maxDist * 0.14)
-        let span = max(maxDist * 0.78 - noiseFloor, 28.0)
+        // Require clear contrast well above background noise
+        guard maxDist > max(48.0, avgBGNoise * 3.2) else { return nil }
+
+        let noiseFloor = max(20.0, avgBGNoise * 2.1, maxDist * 0.18)
+        let span = max(maxDist * 0.80 - noiseFloor, 28.0)
 
         var out = [UInt8](repeating: 0, count: w * h * 4)
         var minX = w, maxX = 0, minY = h, maxY = 0
         var litPixels = 0
-        for y in 0..<h {
+        var edgeTouchRows = 0
+
+        for y in activeTopY..<activeBotY {
+            var rowTouchedBothEdges = false
+            let leftNorm = min(max((dists[y * w] - noiseFloor) / span, 0.0), 1.0)
+            let rightNorm = min(max((dists[y * w + (w - 1)] - noiseFloor) / span, 0.0), 1.0)
+            if leftNorm > 0.35 && rightNorm > 0.35 {
+                rowTouchedBothEdges = true
+            }
+            if rowTouchedBothEdges { edgeTouchRows += 1 }
+
             for x in 0..<w {
                 let norm = min(max((dists[y * w + x] - noiseFloor) / span, 0.0), 1.0)
                 let a = UInt8((norm * 255.0).rounded())
-                if a > 24 {
+                if a > 30 {
                     litPixels += 1
                     if x < minX { minX = x }
                     if x > maxX { maxX = x }
@@ -424,14 +580,23 @@ public final class LiveIconCapture {
                     if y > maxY { maxY = y }
                 }
                 let idx = (y * w + x) * 4
-                // Pure black mask with exact alpha — AppKit tints automatically when `isTemplate = true`
                 out[idx] = 0
                 out[idx + 1] = 0
                 out[idx + 2] = 0
                 out[idx + 3] = a
             }
         }
-        guard maxX > minX + 4, maxY > minY + 4, litPixels >= 18 else { return nil }
+
+        // Dirty-crop guard: reject crops filled with horizontal streaks or noisy wallpaper bleed
+        let activeArea = max(1, w * (activeBotY - activeTopY))
+        let fillRatio = Double(litPixels) / Double(activeArea)
+        guard maxX > minX + 4,
+              maxY > minY + 4,
+              litPixels >= 24,
+              fillRatio <= 0.62,
+              edgeTouchRows <= 2 else {
+            return nil
+        }
 
         guard let outCtx = CGContext(
             data: &out,
