@@ -181,7 +181,7 @@ struct LayoutStoreTests {
 
         // Custom colored/gradient logo + chrome toggles round-trip cleanly
         var custom = NicheSettings()
-        custom.logoID = "Niche-Wink"
+        custom.logoID = "Niche-Grid"
         custom.logoColorMode = .gradient
         custom.logoPrimaryHex = "#F97316"
         custom.logoSecondaryHex = "#EC4899"
@@ -190,6 +190,7 @@ struct LayoutStoreTests {
         let encoded = try JSONEncoder().encode(custom)
         let roundTripped = try JSONDecoder().decode(NicheSettings.self, from: encoded)
         #expect(roundTripped == custom)
+        #expect(NicheLogoOption.builtIn.count == 9)
 
         // Input Method (`com.apple.TextInputMenuAgent`) must be a first-class manageable item with friendly label
         let ime = MenuBarItem(

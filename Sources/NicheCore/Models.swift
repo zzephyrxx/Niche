@@ -104,14 +104,10 @@ public struct NicheLogoOption: Identifiable, Hashable, Sendable {
 
     public static let builtIn: [NicheLogoOption] = [
         NicheLogoOption(id: "Niche-Peek", displayName: "探头"),
-        NicheLogoOption(id: "Niche-Wink", displayName: "眨眼"),
-        NicheLogoOption(id: "Niche-Hello", displayName: "微笑"),
-        NicheLogoOption(id: "Niche-Oh", displayName: "惊讶"),
-        NicheLogoOption(id: "Niche-Doze", displayName: "轻憩"),
         NicheLogoOption(id: "Niche-Grid", displayName: "方格"),
+        NicheLogoOption(id: "Niche-Open", displayName: "下探"),
         NicheLogoOption(id: "Niche-Stack", displayName: "叠层"),
         NicheLogoOption(id: "Niche-Fold", displayName: "收折"),
-        NicheLogoOption(id: "Niche-Open", displayName: "下探"),
         NicheLogoOption(id: "Niche-Dots", displayName: "双点"),
         NicheLogoOption(id: "Niche-More", displayName: "三点"),
         NicheLogoOption(id: "Niche-Trace", displayName: "极简线"),

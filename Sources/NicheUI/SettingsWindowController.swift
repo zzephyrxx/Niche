@@ -36,8 +36,7 @@ private enum SettingsPaneID: String, CaseIterable {
     }
 }
 
-/// Semantic luminance tokens designed per `cuvii-color` & `cuvii-tokens`:
-/// distinct canvas vs elevated card contrast in both Light and Dark Mode (never flat grey).
+/// Semantic luminance palette per `cuvii-color` & `cuvii-tokens`.
 @MainActor
 private enum NicheSettingsTheme {
     static let repoURL = "https://github.com/zzephyrxx/Niche"
@@ -181,7 +180,7 @@ private final class ElevatedPanelBox: NSView {
     }
 }
 
-// MARK: - Live Preview 1: Menu Bar Strip Rendering the User's Real Custom SVG Logo
+// MARK: - Live Preview 1: Menu Bar Strip Rendering Chosen SVG Logo
 
 @MainActor
 private final class MenuBarLivePreviewView: NSView {
@@ -193,7 +192,7 @@ private final class MenuBarLivePreviewView: NSView {
         self.logoConfig = logoConfig
         super.init(frame: frame)
         wantsLayer = true
-        layer?.cornerRadius = 11
+        layer?.cornerRadius = 12
         layer?.masksToBounds = true
     }
 
@@ -203,7 +202,6 @@ private final class MenuBarLivePreviewView: NSView {
         super.draw(dirtyRect)
         let b = bounds
 
-        // Refined luminous twilight backdrop
         let c1 = NSColor(srgbRed: 0.13, green: 0.22, blue: 0.52, alpha: 1.0)
         let c2 = NSColor(srgbRed: 0.30, green: 0.42, blue: 0.82, alpha: 1.0)
         let c3 = NSColor(srgbRed: 0.68, green: 0.53, blue: 0.80, alpha: 1.0)
@@ -211,60 +209,56 @@ private final class MenuBarLivePreviewView: NSView {
             grad.draw(in: b, angle: -18)
         }
 
-        // Translucent macOS top menu bar strip
-        let barH: CGFloat = 28
+        let barH: CGFloat = 30
         NSColor.black.withAlphaComponent(0.32).setFill()
         NSRect(x: 0, y: b.height - barH, width: b.width, height: barH).fill()
         NSColor.white.withAlphaComponent(0.16).setFill()
         NSRect(x: 0, y: b.height - barH, width: b.width, height: 0.5).fill()
 
         let leftAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.88)
-        ]
-        ("   Finder" as NSString).draw(at: NSPoint(x: 12, y: b.height - 21), withAttributes: leftAttrs)
-
-        let clockAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium),
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
             .foregroundColor: NSColor.white.withAlphaComponent(0.90)
         ]
-        ("17:48" as NSString).draw(at: NSPoint(x: b.width - 42, y: b.height - 20.5), withAttributes: clockAttrs)
+        ("   Finder" as NSString).draw(at: NSPoint(x: 14, y: b.height - 22.5), withAttributes: leftAttrs)
 
-        let sysCfg = NSImage.SymbolConfiguration(pointSize: 10.5, weight: .medium)
-        var rx = b.width - 66
+        let clockAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium),
+            .foregroundColor: NSColor.white.withAlphaComponent(0.92)
+        ]
+        ("18:20" as NSString).draw(at: NSPoint(x: b.width - 46, y: b.height - 22), withAttributes: clockAttrs)
+
+        let sysCfg = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .medium)
+        var rx = b.width - 72
         for symName in ["wifi", "battery.100"] {
             if let img = NSImage(systemSymbolName: symName, accessibilityDescription: nil)?.withSymbolConfiguration(sysCfg) {
-                drawTintedSymbol(img, tint: NSColor.white.withAlphaComponent(0.84), in: NSRect(x: rx, y: b.height - 20, width: 16, height: 12))
+                drawTintedSymbol(img, tint: NSColor.white.withAlphaComponent(0.84), in: NSRect(x: rx, y: b.height - 21.5, width: 17, height: 13))
             }
-            rx -= 22
+            rx -= 24
         }
 
-        // Highlighted single Niche SVG logo pill in the menu bar
-        let pill = NSRect(x: rx - 12, y: b.height - 24, width: 28, height: 20)
-        let pillPath = NSBezierPath(roundedRect: pill, xRadius: 5, yRadius: 5)
+        let pill = NSRect(x: rx - 14, y: b.height - 26, width: 30, height: 22)
+        let pillPath = NSBezierPath(roundedRect: pill, xRadius: 6, yRadius: 6)
         NSColor.white.withAlphaComponent(0.18).setFill()
         pillPath.fill()
         NSColor.white.withAlphaComponent(0.50).setStroke()
         pillPath.lineWidth = 0.75
         pillPath.stroke()
 
-        // In monochrome mode, menu bar renders crisp pure white; in solid/gradient, renders actual color!
         let logoImg = NicheLogoRenderer.shared.image(
             config: logoConfig,
-            pointSize: NSSize(width: 17, height: 17),
+            pointSize: NSSize(width: 18, height: 18),
             forMenuBar: true,
             forceTintColor: logoConfig.colorMode == .monochrome ? .white : nil
         )
-        logoImg.draw(in: NSRect(x: pill.midX - 8.5, y: pill.midY - 8.5, width: 17, height: 17))
+        logoImg.draw(in: NSRect(x: pill.midX - 9, y: pill.midY - 9, width: 18, height: 18))
 
-        // Concise live caption
         let name = NicheLogoOption.builtIn.first(where: { $0.id == logoConfig.logoID })?.displayName ?? logoConfig.logoID
         let modeNote = logoConfig.colorMode == .monochrome ? "白色单色" : (logoConfig.colorMode == .solid ? "自定义纯色" : "自定义渐变色")
         let captionAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 10.5, weight: .medium),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.84)
+            .font: NSFont.systemFont(ofSize: 11.5, weight: .medium),
+            .foregroundColor: NSColor.white.withAlphaComponent(0.88)
         ]
-        ("顶栏预览 · \(name)（\(logoConfig.logoID)）· \(modeNote)" as NSString).draw(at: NSPoint(x: 12, y: 11), withAttributes: captionAttrs)
+        ("顶栏实时效果 · \(name)（\(logoConfig.logoID)）· \(modeNote)" as NSString).draw(at: NSPoint(x: 14, y: 12), withAttributes: captionAttrs)
     }
 
     private func drawTintedSymbol(_ img: NSImage, tint: NSColor, in rect: NSRect) {
@@ -278,7 +272,7 @@ private final class MenuBarLivePreviewView: NSView {
     }
 }
 
-// MARK: - Live Preview 2: Full Alcove Effect Stage (Liquid Glass + Border + Shadow + Icons + Custom Logo)
+// MARK: - Live Preview 2: Full Alcove Effect Stage
 
 @MainActor
 private final class AlcoveLivePreviewStage: NSView {
@@ -309,7 +303,6 @@ private final class AlcoveLivePreviewStage: NSView {
         super.draw(dirtyRect)
         let b = bounds
 
-        // 1. Vibrant horizon gradient backdrop (reveals Liquid Glass, border rim, and rounded shadow clearly)
         let sky1 = NSColor(srgbRed: 0.11, green: 0.18, blue: 0.40, alpha: 1.0)
         let sky2 = NSColor(srgbRed: 0.28, green: 0.37, blue: 0.76, alpha: 1.0)
         let sky3 = NSColor(srgbRed: 0.66, green: 0.46, blue: 0.78, alpha: 1.0)
@@ -318,8 +311,7 @@ private final class AlcoveLivePreviewStage: NSView {
             grad.draw(in: b, angle: -24)
         }
 
-        // Luminous bokeh highlight behind panel
-        let orbRect = NSRect(x: b.midX - 55, y: 18, width: 155, height: 155)
+        let orbRect = NSRect(x: b.midX - 58, y: 20, width: 165, height: 165)
         if let orbGrad = NSGradient(
             starting: NSColor(srgbRed: 0.46, green: 0.86, blue: 0.99, alpha: 0.50),
             ending: NSColor(srgbRed: 0.46, green: 0.86, blue: 0.99, alpha: 0.0)
@@ -327,29 +319,27 @@ private final class AlcoveLivePreviewStage: NSView {
             orbGrad.draw(in: NSBezierPath(ovalIn: orbRect), relativeCenterPosition: .zero)
         }
 
-        // 2. Mini top menu bar with user's custom SVG logo
-        let barH: CGFloat = 22
+        let barH: CGFloat = 24
         NSColor.black.withAlphaComponent(0.30).setFill()
         NSRect(x: 0, y: b.height - barH, width: b.width, height: barH).fill()
 
-        let trigBadge = NSRect(x: b.midX - 11, y: b.height - 19, width: 22, height: 16)
+        let trigBadge = NSRect(x: b.midX - 12, y: b.height - 20.5, width: 24, height: 17)
         NSColor.white.withAlphaComponent(0.20).setFill()
-        NSBezierPath(roundedRect: trigBadge, xRadius: 4, yRadius: 4).fill()
+        NSBezierPath(roundedRect: trigBadge, xRadius: 4.5, yRadius: 4.5).fill()
         let barLogo = NicheLogoRenderer.shared.image(
             config: settings.logoConfig,
-            pointSize: NSSize(width: 13, height: 13),
+            pointSize: NSSize(width: 14, height: 14),
             forMenuBar: true,
             forceTintColor: settings.logoColorMode == .monochrome ? .white : nil
         )
-        barLogo.draw(in: NSRect(x: trigBadge.midX - 6.5, y: trigBadge.midY - 6.5, width: 13, height: 13))
+        barLogo.draw(in: NSRect(x: trigBadge.midX - 7, y: trigBadge.midY - 7, width: 14, height: 14))
 
-        // 3. Miniature Alcove Panel with live Glass + Optional Rounded Shadow + Optional Hairline Rim
         let cols = max(3, min(settings.gridColumns, 5))
-        let panelW: CGFloat = settings.showAppNames ? 190 : CGFloat(cols) * 34 + 28
-        let panelH: CGFloat = settings.showAppNames ? 124 : (cols == 5 ? 94 : 118)
+        let panelW: CGFloat = settings.showAppNames ? 196 : CGFloat(cols) * 35 + 30
+        let panelH: CGFloat = settings.showAppNames ? 128 : (cols == 5 ? 98 : 122)
         let panelRect = NSRect(
             x: (b.width - panelW) / 2,
-            y: b.height - barH - 7 - panelH,
+            y: b.height - barH - 8 - panelH,
             width: panelW,
             height: panelH
         )
@@ -365,29 +355,40 @@ private final class AlcoveLivePreviewStage: NSView {
             glassAlpha = (isDark ? 0.26 : 0.24) + t * 0.48
         }
 
-        let panelPath = NSBezierPath(roundedRect: panelRect, xRadius: 14, yRadius: 14)
+        let panelPath = NSBezierPath(roundedRect: panelRect, xRadius: 15, yRadius: 15)
 
-        NSGraphicsContext.saveGraphicsState()
-        if settings.panelShadowEnabled {
-            let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(isDark ? 0.50 : 0.30)
-            shadow.shadowBlurRadius = 14
-            shadow.shadowOffset = NSSize(width: 0, height: -6)
-            shadow.set()
+        // Exterior-only shadow inside preview stage too (matching real AlcovePanel)
+        if settings.panelShadowEnabled, let ctx = NSGraphicsContext.current?.cgContext {
+            let cgPanel = CGPath(roundedRect: panelRect, cornerWidth: 15, cornerHeight: 15, transform: nil)
+            let extClip = CGMutablePath()
+            extClip.addRect(b)
+            extClip.addPath(cgPanel)
+            ctx.saveGState()
+            ctx.addPath(extClip)
+            ctx.clip(using: .evenOdd)
+            ctx.setShadow(
+                offset: CGSize(width: 0, height: -6),
+                blur: 14,
+                color: CGColor(red: 0, green: 0, blue: 0, alpha: isDark ? 0.42 : 0.24)
+            )
+            ctx.addPath(cgPanel)
+            ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+            ctx.fillPath()
+            ctx.restoreGState()
         }
+
         let fillBase = isDark
             ? NSColor(srgbRed: 0.11, green: 0.12, blue: 0.15, alpha: glassAlpha)
             : NSColor.white.withAlphaComponent(glassAlpha)
         fillBase.setFill()
         panelPath.fill()
-        NSGraphicsContext.restoreGraphicsState()
 
         if settings.panelBorderEnabled {
             let rimColor = (isDark || glassAlpha < 0.40)
-                ? NSColor.white.withAlphaComponent(0.52)
-                : NSColor.black.withAlphaComponent(0.18)
+                ? NSColor.white.withAlphaComponent(0.50)
+                : NSColor.black.withAlphaComponent(0.16)
             rimColor.setStroke()
-            panelPath.lineWidth = 0.85
+            panelPath.lineWidth = 0.75
             panelPath.stroke()
         }
 
@@ -395,43 +396,41 @@ private final class AlcoveLivePreviewStage: NSView {
             ? NSColor.white.withAlphaComponent(0.92)
             : NSColor(srgbRed: 0.12, green: 0.14, blue: 0.18, alpha: 0.92)
 
-        // Header custom SVG logo + "Niche"
         let headerLogo = NicheLogoRenderer.shared.image(
             config: settings.logoConfig,
-            pointSize: NSSize(width: 11, height: 11),
+            pointSize: NSSize(width: 12, height: 12),
             forMenuBar: false,
             forceTintColor: settings.logoColorMode == .monochrome ? textInk : nil
         )
-        headerLogo.draw(in: NSRect(x: panelRect.minX + 10, y: panelRect.maxY - 19, width: 11, height: 11))
+        headerLogo.draw(in: NSRect(x: panelRect.minX + 11, y: panelRect.maxY - 20, width: 12, height: 12))
 
         let titleAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
+            .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
             .foregroundColor: textInk
         ]
-        ("Niche" as NSString).draw(at: NSPoint(x: panelRect.minX + 25, y: panelRect.maxY - 19.5), withAttributes: titleAttrs)
+        ("Niche" as NSString).draw(at: NSPoint(x: panelRect.minX + 27, y: panelRect.maxY - 20.5), withAttributes: titleAttrs)
 
-        // Populate floating cardless icons
         let useMono = settings.iconRenderStyle == .monochrome
         if settings.showAppNames {
             let rowCount = min(4, sampleItems.count)
-            var ry = panelRect.maxY - 40
+            var ry = panelRect.maxY - 42
             let rowAttrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 9.5, weight: .regular),
-                .foregroundColor: textInk.withAlphaComponent(0.88)
+                .font: NSFont.systemFont(ofSize: 10, weight: .regular),
+                .foregroundColor: textInk.withAlphaComponent(0.90)
             ]
             for i in 0..<rowCount {
                 let sample = sampleItems[i]
                 let img = useMono ? sample.monoIcon : sample.colorIcon
                 drawIcon(img, in: NSRect(x: panelRect.minX + 11, y: ry, width: 15, height: 15), ink: textInk)
-                (sample.name as NSString).draw(at: NSPoint(x: panelRect.minX + 32, y: ry + 1.5), withAttributes: rowAttrs)
-                ry -= 21
+                (sample.name as NSString).draw(at: NSPoint(x: panelRect.minX + 33, y: ry + 1.5), withAttributes: rowAttrs)
+                ry -= 22
             }
         } else {
             let maxCount = min(sampleItems.count, cols * 2)
-            let startX = panelRect.minX + 14
-            let topRowY = panelRect.maxY - 52
-            let cellW: CGFloat = 34
-            let cellH: CGFloat = 34
+            let startX = panelRect.minX + 15
+            let topRowY = panelRect.maxY - 54
+            let cellW: CGFloat = 35
+            let cellH: CGFloat = 35
             for i in 0..<maxCount {
                 let row = i / cols
                 let col = i % cols
@@ -439,19 +438,18 @@ private final class AlcoveLivePreviewStage: NSView {
                 let iy = topRowY - CGFloat(row) * cellH + 5
                 let sample = sampleItems[i]
                 let img = useMono ? sample.monoIcon : sample.colorIcon
-                drawIcon(img, in: NSRect(x: ix, y: iy, width: 22, height: 22), ink: textInk)
+                drawIcon(img, in: NSRect(x: ix, y: iy, width: 23, height: 23), ink: textInk)
             }
         }
 
-        // Bottom stage caption
         let rimTag = settings.panelBorderEnabled ? "细边框" : "无边框"
-        let shdTag = settings.panelShadowEnabled ? "圆角阴影" : "无阴影"
+        let shdTag = settings.panelShadowEnabled ? "柔和阴影" : "无阴影"
         let note = "实时效果 · \(settings.glassTheme.displayName) · \(rimTag) · \(shdTag)" as NSString
         let noteAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 10, weight: .medium),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.86)
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+            .foregroundColor: NSColor.white.withAlphaComponent(0.88)
         ]
-        note.draw(at: NSPoint(x: 12, y: 9), withAttributes: noteAttrs)
+        note.draw(at: NSPoint(x: 14, y: 10), withAttributes: noteAttrs)
     }
 
     private func drawIcon(_ img: NSImage, in rect: NSRect, ink: NSColor) {
@@ -489,18 +487,18 @@ private final class CustomLogoTileView: NSView {
         super.init(frame: frame)
 
         wantsLayer = true
-        layer?.cornerRadius = 9
+        layer?.cornerRadius = 10
         toolTip = option.id
 
         iconView.imageScaling = .scaleProportionallyDown
-        iconView.frame = NSRect(x: (frame.width - 22) / 2, y: frame.height - 30, width: 22, height: 22)
+        iconView.frame = NSRect(x: (frame.width - 24) / 2, y: frame.height - 34, width: 24, height: 24)
         addSubview(iconView)
 
         nameLabel.stringValue = option.displayName
-        nameLabel.font = NSFont.systemFont(ofSize: 10, weight: .medium)
+        nameLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
         nameLabel.alignment = .center
         nameLabel.lineBreakMode = .byTruncatingTail
-        nameLabel.frame = NSRect(x: 2, y: 5, width: frame.width - 4, height: 13)
+        nameLabel.frame = NSRect(x: 4, y: 7, width: frame.width - 8, height: 15)
         addSubview(nameLabel)
 
         refreshLogoImage()
@@ -527,7 +525,7 @@ private final class CustomLogoTileView: NSView {
             primaryHex: colorConfig.primaryHex,
             secondaryHex: colorConfig.secondaryHex
         )
-        let img = NicheLogoRenderer.shared.image(config: previewCfg, pointSize: NSSize(width: 20, height: 20))
+        let img = NicheLogoRenderer.shared.image(config: previewCfg, pointSize: NSSize(width: 22, height: 22))
         iconView.image = img
         updateVisual()
     }
@@ -545,14 +543,68 @@ private final class CustomLogoTileView: NSView {
                 self.layer?.backgroundColor = NicheSettingsTheme.elevatedSurface.cgColor
                 self.layer?.borderColor = NicheSettingsTheme.subtleBorder.cgColor
                 self.layer?.borderWidth = 0.5
-                self.iconView.contentTintColor = isMono ? NSColor.labelColor.withAlphaComponent(0.80) : nil
+                self.iconView.contentTintColor = isMono ? NSColor.labelColor.withAlphaComponent(0.82) : nil
                 self.nameLabel.textColor = .secondaryLabelColor
             }
         }
     }
 }
 
-// MARK: - Curated Solid / Gradient Swatch Circle
+/// Interactive tile matching `CustomLogoTileView` to expand/collapse the tucked extra logos.
+@MainActor
+private final class LogoExpandToggleTile: NSView {
+    private let iconView = NSImageView()
+    private let label = NSTextField(labelWithString: "")
+    var onToggle: (() -> Void)?
+
+    init(expanded: Bool, hiddenCount: Int, frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.cornerRadius = 10
+
+        let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        iconView.image = NSImage(
+            systemSymbolName: expanded ? "chevron.up" : "ellipsis",
+            accessibilityDescription: expanded ? "收起图标" : "展开全部图标"
+        )?.withSymbolConfiguration(cfg)
+        iconView.imageScaling = .scaleProportionallyDown
+        iconView.contentTintColor = .secondaryLabelColor
+        iconView.frame = NSRect(x: (frame.width - 20) / 2, y: frame.height - 32, width: 20, height: 20)
+        addSubview(iconView)
+
+        label.stringValue = expanded ? "收起" : "更多 +\(hiddenCount)"
+        label.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+        label.textColor = .secondaryLabelColor
+        label.alignment = .center
+        label.frame = NSRect(x: 4, y: 7, width: frame.width - 8, height: 15)
+        addSubview(label)
+
+        applyColors()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyColors()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onToggle?()
+        }
+    }
+
+    private func applyColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            self.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.035).cgColor
+            self.layer?.borderColor = NicheSettingsTheme.subtleBorder.cgColor
+            self.layer?.borderWidth = 0.5
+        }
+    }
+}
+
+// MARK: - Curated Solid / Gradient Swatch Circle (28×28pt comfortable target)
 
 @MainActor
 private final class ColorSwatchView: NSView {
@@ -579,7 +631,7 @@ private final class ColorSwatchView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        let inner = bounds.insetBy(dx: 3, dy: 3)
+        let inner = bounds.insetBy(dx: 3.5, dy: 3.5)
         let path = NSBezierPath(ovalIn: inner)
 
         let c1 = NSColor.fromHex(startHex) ?? .systemBlue
@@ -592,7 +644,7 @@ private final class ColorSwatchView: NSView {
 
         if isSelected {
             let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1))
-            ring.lineWidth = 1.6
+            ring.lineWidth = 1.75
             NSColor.controlAccentColor.setStroke()
             ring.stroke()
         } else {
@@ -604,7 +656,7 @@ private final class ColorSwatchView: NSView {
     }
 }
 
-// MARK: - Main Pure AppKit Settings Window Controller (668pt, cuvii-aligned)
+// MARK: - Spacious Pure AppKit Settings Window Controller (700pt, cuvii-aligned comfort)
 
 @MainActor
 public final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate {
@@ -615,16 +667,17 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     public var onWindowClosed: (() -> Void)?
     public var onLaunchAtLoginToggled: ((Bool) -> Void)?
 
-    private let windowWidth: CGFloat = 668
-    private let labelColWidth: CGFloat = 148
-    private let colGap: CGFloat = 18
-    private let horizontalPad: CGFloat = 30
+    private let windowWidth: CGFloat = 700
+    private let labelColWidth: CGFloat = 154
+    private let colGap: CGFloat = 22
+    private let horizontalPad: CGFloat = 36
 
     private var activePane: SettingsPaneID = .general
+    private var isLogoPickerExpanded: Bool = false
+
     private var menuBarPreview: MenuBarLivePreviewView?
     private var alcovePreview: AlcoveLivePreviewStage?
     private var logoTiles: [CustomLogoTileView] = []
-    private var colorOptionsHost: NSView?
     private var solidSwatches: [ColorSwatchView] = []
     private var gradientSwatches: [ColorSwatchView] = []
     private var primaryColorWell: NSColorWell?
@@ -640,7 +693,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         self.engine = engine
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 668, height: 560),
+            contentRect: NSRect(x: 0, y: 0, width: 700, height: 560),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -752,75 +805,43 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     private var controlColX: CGFloat { horizontalPad + labelColWidth + colGap }
     private var controlColW: CGFloat { windowWidth - controlColX - horizontalPad }
 
-    // MARK: - Tab 1: General (Live Menu Bar Preview + 13 SVG Logos + Color/Gradient Studio + Behavior)
+    // MARK: - Tab 1: General (Airy Layout, 3-Logo Compact Row + Expandable Drawer, Comfortable Controls)
 
     private func buildGeneralPane() -> NSView {
         let canvas = SettingsCanvasView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: 640))
         let s = store.settings
-        var y: CGFloat = 22
+        var y: CGFloat = 28
 
-        // Live Menu Bar Preview showing chosen SVG + monochrome white / custom color / gradient
+        // Live Menu Bar Preview
         let preview = MenuBarLivePreviewView(
             logoConfig: s.logoConfig,
-            frame: NSRect(x: 0, y: 0, width: controlColW, height: 64)
+            frame: NSRect(x: 0, y: 0, width: controlColW, height: 72)
         )
         menuBarPreview = preview
-        y = addTwoColumnRow(label: "顶栏效果：", control: preview, to: canvas, y: y, topAligned: true) + 14
+        y = addTwoColumnRow(label: "顶栏效果：", control: preview, to: canvas, y: y, topAligned: true) + 20
 
-        // 13 Custom SVG Logo Picker Grid (5 columns, clean optical alignment per cuvii-icons)
-        let logos = NicheLogoRenderer.shared.availableLogos()
-        let cols = 5
-        let tileGap: CGFloat = 8
-        let tileW = floor((controlColW - tileGap * CGFloat(cols - 1)) / CGFloat(cols))
-        let tileH: CGFloat = 52
-        let rowsCount = Int(ceil(Double(logos.count) / Double(cols)))
-        let gridH = CGFloat(rowsCount) * tileH + CGFloat(max(rowsCount - 1, 0)) * tileGap
+        // Compact 3-Logo Picker + Expand/Collapse Drawer ("只展示三个，其他的收纳起来")
+        let allLogos = NicheLogoRenderer.shared.availableLogos()
+        let pickerView = buildCompactOrExpandedLogoPicker(allLogos: allLogos, settings: s)
+        y = addTwoColumnRow(label: "菜单栏 Logo：", control: pickerView, to: canvas, y: y, topAligned: true) + 20
 
-        let logoGrid = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: gridH))
-        logoTiles.removeAll()
-        for (idx, opt) in logos.enumerated() {
-            let r = idx / cols
-            let c = idx % cols
-            let f = NSRect(
-                x: CGFloat(c) * (tileW + tileGap),
-                y: CGFloat(r) * (tileH + tileGap),
-                width: tileW,
-                height: tileH
-            )
-            let tile = CustomLogoTileView(
-                option: opt,
-                selected: opt.id == s.logoID,
-                colorConfig: s.logoConfig,
-                frame: f
-            )
-            tile.onSelect = { [weak self] chosenID in
-                self?.selectLogo(id: chosenID)
-            }
-            logoGrid.addSubview(tile)
-            logoTiles.append(tile)
-        }
-        y = addTwoColumnRow(label: "菜单栏 Logo：", control: logoGrid, to: canvas, y: y, topAligned: true) + 14
-
-        // Logo Coloring Mode (Default Monochrome White / Solid Color / Gradient)
-        let colorSeg = NSSegmentedControl(
+        // Logo Coloring Mode (taller .regular segmented control)
+        let colorSeg = makeSegmented(
             labels: ["单色（默认白色）", "自定义纯色", "自定义渐变色"],
-            trackingMode: .selectOne,
-            target: self,
+            selected: LogoColorMode.allCases.firstIndex(of: s.logoColorMode) ?? 0,
+            width: 348,
             action: #selector(logoColorModeChanged(_:))
         )
-        colorSeg.selectedSegment = LogoColorMode.allCases.firstIndex(of: s.logoColorMode) ?? 0
-        colorSeg.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
-        y = addTwoColumnRow(label: "图标上色：", control: colorSeg, to: canvas, y: y) + 10
+        y = addTwoColumnRow(label: "图标上色：", control: colorSeg, to: canvas, y: y) + 12
 
-        // Dynamic color/gradient picker bar (only shows swatches & wells when color mode != monochrome!)
-        let paletteHost = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: s.logoColorMode == .monochrome ? 18 : 34))
+        let paletteH: CGFloat = s.logoColorMode == .monochrome ? 20 : 38
+        let paletteHost = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: paletteH))
         populateLogoColorControls(into: paletteHost, settings: s)
-        colorOptionsHost = paletteHost
-        y = addTwoColumnRow(label: "", control: paletteHost, to: canvas, y: y, topAligned: true) + 16
+        y = addTwoColumnRow(label: "", control: paletteHost, to: canvas, y: y, topAligned: true) + 22
 
-        y = addSectionDivider(to: canvas, y: y) + 16
+        y = addSectionDivider(to: canvas, y: y) + 22
 
-        // Startup & Trigger Controls
+        // Startup & Trigger Controls (generous spacing, 13.5pt font)
         y = addCheckboxRow(
             label: "启动与唤出：",
             title: "登录 macOS 时自动启动 Niche",
@@ -829,7 +850,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             to: canvas,
             y: y,
             action: #selector(toggleLaunchAtLogin(_:))
-        ) + 10
+        ) + 14
 
         y = addCheckboxRow(
             label: "",
@@ -839,20 +860,20 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             to: canvas,
             y: y,
             action: #selector(toggleHover(_:))
-        ) + 10
+        ) + 14
 
-        let sliderRow = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 22))
+        let sliderRow = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 26))
         let slider = NSSlider(value: Double(s.hoverOpenDelayMs), minValue: 40, maxValue: 400, target: self, action: #selector(hoverDelayChanged(_:)))
-        slider.controlSize = .small
-        slider.frame = NSRect(x: 0, y: 3, width: 210, height: 16)
+        slider.controlSize = .regular
+        slider.frame = NSRect(x: 0, y: 2, width: 224, height: 22)
         sliderRow.addSubview(slider)
         let delayLbl = NSTextField(labelWithString: "\(s.hoverOpenDelayMs) ms")
-        delayLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        delayLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .medium)
         delayLbl.textColor = .secondaryLabelColor
-        delayLbl.frame = NSRect(x: 220, y: 2, width: 64, height: 16)
+        delayLbl.frame = NSRect(x: 236, y: 4, width: 68, height: 18)
         sliderRow.addSubview(delayLbl)
         hoverDelayLabel = delayLbl
-        y = addTwoColumnRow(label: "悬停防误触：", control: sliderRow, to: canvas, y: y) + 10
+        y = addTwoColumnRow(label: "悬停防误触：", control: sliderRow, to: canvas, y: y) + 14
 
         y = addCheckboxRow(
             label: "",
@@ -862,20 +883,103 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             to: canvas,
             y: y,
             action: #selector(toggleScroll(_:))
-        ) + 10
+        ) + 18
 
         y = addCheckboxRow(
             label: "交互行为：",
             title: "点击收纳图标触发菜单后自动收起壁龛",
-            hint: "关闭后壁龛保持常开，适合连续操作多个应用",
+            hint: "关闭后壁龛保持常开，适合连续操作多个后台应用",
             isOn: s.autoCloseAfterClick,
             to: canvas,
             y: y,
             action: #selector(toggleAutoClose(_:))
-        ) + 24
+        ) + 30
 
         canvas.frame = NSRect(x: 0, y: 0, width: windowWidth, height: y)
         return canvas
+    }
+
+    /// Shows ONLY 3 logo tiles + a compact "更多 +N" toggle tile by default; expands smoothly on click.
+    private func buildCompactOrExpandedLogoPicker(allLogos: [NicheLogoOption], settings: NicheSettings) -> NSView {
+        logoTiles.removeAll()
+        let gap: CGFloat = 10
+        let tileH: CGFloat = 62
+
+        if !isLogoPickerExpanded {
+            // Pick top 3 (always ensuring the user's currently selected logo is visible among the 3!)
+            var shown = Array(allLogos.prefix(3))
+            if !shown.contains(where: { $0.id == settings.logoID }),
+               let activeOpt = allLogos.first(where: { $0.id == settings.logoID }) {
+                if shown.count >= 3 {
+                    shown[2] = activeOpt
+                } else {
+                    shown.append(activeOpt)
+                }
+            }
+            let hiddenCount = max(0, allLogos.count - shown.count)
+            let slotCount = shown.count + (hiddenCount > 0 ? 1 : 0)
+            let tileW = floor((controlColW - gap * CGFloat(slotCount - 1)) / CGFloat(slotCount))
+            let row = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: tileH))
+
+            for (i, opt) in shown.enumerated() {
+                let f = NSRect(x: CGFloat(i) * (tileW + gap), y: 0, width: tileW, height: tileH)
+                let tile = CustomLogoTileView(
+                    option: opt,
+                    selected: opt.id == settings.logoID,
+                    colorConfig: settings.logoConfig,
+                    frame: f
+                )
+                tile.onSelect = { [weak self] id in self?.selectLogo(id: id) }
+                row.addSubview(tile)
+                logoTiles.append(tile)
+            }
+
+            if hiddenCount > 0 {
+                let toggleFrame = NSRect(x: CGFloat(shown.count) * (tileW + gap), y: 0, width: tileW, height: tileH)
+                let toggle = LogoExpandToggleTile(expanded: false, hiddenCount: hiddenCount, frame: toggleFrame)
+                toggle.onToggle = { [weak self] in
+                    self?.isLogoPickerExpanded = true
+                    self?.selectPane(.general, animated: true)
+                }
+                row.addSubview(toggle)
+            }
+            return row
+        } else {
+            // Expanded clean 4-column grid + "收起" tile in the final slot
+            let cols = 4
+            let totalSlots = allLogos.count + 1
+            let rows = Int(ceil(Double(totalSlots) / Double(cols)))
+            let tileW = floor((controlColW - gap * CGFloat(cols - 1)) / CGFloat(cols))
+            let totalH = CGFloat(rows) * tileH + CGFloat(max(rows - 1, 0)) * gap
+            let grid = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: totalH))
+
+            for (idx, opt) in allLogos.enumerated() {
+                let r = idx / cols
+                let c = idx % cols
+                let f = NSRect(x: CGFloat(c) * (tileW + gap), y: CGFloat(r) * (tileH + gap), width: tileW, height: tileH)
+                let tile = CustomLogoTileView(
+                    option: opt,
+                    selected: opt.id == settings.logoID,
+                    colorConfig: settings.logoConfig,
+                    frame: f
+                )
+                tile.onSelect = { [weak self] id in self?.selectLogo(id: id) }
+                grid.addSubview(tile)
+                logoTiles.append(tile)
+            }
+
+            let collapseIdx = allLogos.count
+            let cr = collapseIdx / cols
+            let cc = collapseIdx % cols
+            let collapseFrame = NSRect(x: CGFloat(cc) * (tileW + gap), y: CGFloat(cr) * (tileH + gap), width: tileW, height: tileH)
+            let collapseTile = LogoExpandToggleTile(expanded: true, hiddenCount: 0, frame: collapseFrame)
+            collapseTile.onToggle = { [weak self] in
+                self?.isLogoPickerExpanded = false
+                self?.selectPane(.general, animated: true)
+            }
+            grid.addSubview(collapseTile)
+            return grid
+        }
     }
 
     private func populateLogoColorControls(into host: NSView, settings: NicheSettings) {
@@ -887,10 +991,10 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
         switch settings.logoColorMode {
         case .monochrome:
-            let tip = NSTextField(labelWithString: "菜单栏自动采用原生纯白模板（浅色壁纸自动反黑），开启纯色或渐变可点亮彩色显示。")
-            tip.font = NSFont.systemFont(ofSize: 11)
+            let tip = NSTextField(labelWithString: "菜单栏自动采用原生纯白模板；选择纯色或渐变可开启彩色显示。")
+            tip.font = NSFont.systemFont(ofSize: 12)
             tip.textColor = .secondaryLabelColor
-            tip.frame = NSRect(x: 2, y: 0, width: controlColW - 4, height: 16)
+            tip.frame = NSRect(x: 2, y: 1, width: controlColW - 4, height: 18)
             host.addSubview(tip)
 
         case .solid:
@@ -900,25 +1004,25 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                     startHex: preset.hex,
                     tooltip: preset.name,
                     selected: settings.logoPrimaryHex.caseInsensitiveCompare(preset.hex) == .orderedSame,
-                    frame: NSRect(x: x, y: 3, width: 24, height: 24)
+                    frame: NSRect(x: x, y: 4, width: 28, height: 28)
                 )
                 sw.onSelect = { [weak self] in
                     self?.applyLogoColors(primaryHex: preset.hex, secondaryHex: nil)
                 }
                 host.addSubview(sw)
                 solidSwatches.append(sw)
-                x += 28
+                x += 32
             }
-            let sep = SettingsHairline(frame: NSRect(x: x + 4, y: 6, width: 1, height: 18))
+            let sep = SettingsHairline(frame: NSRect(x: x + 6, y: 8, width: 1, height: 20))
             host.addSubview(sep)
 
             let lbl = NSTextField(labelWithString: "自选色")
-            lbl.font = NSFont.systemFont(ofSize: 11)
+            lbl.font = NSFont.systemFont(ofSize: 12)
             lbl.textColor = .secondaryLabelColor
-            lbl.frame = NSRect(x: x + 14, y: 7, width: 40, height: 15)
+            lbl.frame = NSRect(x: x + 16, y: 10, width: 44, height: 17)
             host.addSubview(lbl)
 
-            let well = NSColorWell(frame: NSRect(x: x + 56, y: 3, width: 38, height: 24))
+            let well = NSColorWell(frame: NSRect(x: x + 64, y: 4, width: 44, height: 28))
             well.color = NSColor.fromHex(settings.logoPrimaryHex) ?? .systemBlue
             well.target = self
             well.action = #selector(primaryColorWellChanged(_:))
@@ -935,25 +1039,25 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                     endHex: preset.endHex,
                     tooltip: "\(preset.name)渐变",
                     selected: isMatch,
-                    frame: NSRect(x: x, y: 3, width: 24, height: 24)
+                    frame: NSRect(x: x, y: 4, width: 28, height: 28)
                 )
                 sw.onSelect = { [weak self] in
                     self?.applyLogoColors(primaryHex: preset.startHex, secondaryHex: preset.endHex)
                 }
                 host.addSubview(sw)
                 gradientSwatches.append(sw)
-                x += 28
+                x += 32
             }
-            let sep = SettingsHairline(frame: NSRect(x: x + 4, y: 6, width: 1, height: 18))
+            let sep = SettingsHairline(frame: NSRect(x: x + 6, y: 8, width: 1, height: 20))
             host.addSubview(sep)
 
             let l1 = NSTextField(labelWithString: "起")
-            l1.font = NSFont.systemFont(ofSize: 11)
+            l1.font = NSFont.systemFont(ofSize: 12)
             l1.textColor = .secondaryLabelColor
-            l1.frame = NSRect(x: x + 14, y: 7, width: 16, height: 15)
+            l1.frame = NSRect(x: x + 16, y: 10, width: 18, height: 17)
             host.addSubview(l1)
 
-            let w1 = NSColorWell(frame: NSRect(x: x + 30, y: 3, width: 34, height: 24))
+            let w1 = NSColorWell(frame: NSRect(x: x + 36, y: 4, width: 40, height: 28))
             w1.color = NSColor.fromHex(settings.logoPrimaryHex) ?? .systemBlue
             w1.target = self
             w1.action = #selector(primaryColorWellChanged(_:))
@@ -961,13 +1065,13 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             primaryColorWell = w1
 
             let arrow = NSTextField(labelWithString: "→")
-            arrow.font = NSFont.systemFont(ofSize: 11)
+            arrow.font = NSFont.systemFont(ofSize: 12)
             arrow.textColor = .tertiaryLabelColor
             arrow.alignment = .center
-            arrow.frame = NSRect(x: x + 66, y: 7, width: 16, height: 15)
+            arrow.frame = NSRect(x: x + 78, y: 10, width: 20, height: 17)
             host.addSubview(arrow)
 
-            let w2 = NSColorWell(frame: NSRect(x: x + 84, y: 3, width: 34, height: 24))
+            let w2 = NSColorWell(frame: NSRect(x: x + 100, y: 4, width: 40, height: 28))
             w2.color = NSColor.fromHex(settings.logoSecondaryHex) ?? .systemPurple
             w2.target = self
             w2.action = #selector(secondaryColorWellChanged(_:))
@@ -976,14 +1080,13 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         }
     }
 
-    // MARK: - Tab 2: Appearance (Live Alcove Stage + Glass + Border + Shadow + Real Native Monochrome)
+    // MARK: - Tab 2: Appearance (Relaxed Spacing, Taller Controls, 13.5pt / 12pt Typography)
 
     private func buildAppearancePane() -> NSView {
-        let canvas = SettingsCanvasView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: 600))
+        let canvas = SettingsCanvasView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: 650))
         let s = store.settings
-        var y: CGFloat = 22
+        var y: CGFloat = 28
 
-        // Live sample icons directly from user's running apps (both real color & real native monochrome!)
         let liveSamples: [(String, NSImage, NSImage)] = engine.items
             .filter { $0.isManageableItem }
             .prefix(8)
@@ -998,85 +1101,79 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         let stage = AlcoveLivePreviewStage(
             settings: s,
             sampleItems: liveSamples,
-            frame: NSRect(x: 0, y: 0, width: controlColW, height: 170)
+            frame: NSRect(x: 0, y: 0, width: controlColW, height: 178)
         )
         alcovePreview = stage
-        y = addTwoColumnRow(label: "效果实例：", control: stage, to: canvas, y: y, topAligned: true) + 16
+        y = addTwoColumnRow(label: "效果实例：", control: stage, to: canvas, y: y, topAligned: true) + 22
 
-        y = addSectionDivider(to: canvas, y: y) + 16
+        y = addSectionDivider(to: canvas, y: y) + 20
 
         // Liquid Glass Material
-        let glassBlock = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 44))
-        let glassSeg = NSSegmentedControl(
+        let glassBlock = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 54))
+        let glassSeg = makeSegmented(
             labels: GlassThemeStyle.allCases.map(\.displayName),
-            trackingMode: .selectOne,
-            target: self,
+            selected: GlassThemeStyle.allCases.firstIndex(of: s.glassTheme) ?? 0,
+            width: 356,
             action: #selector(glassThemeSegChanged(_:))
         )
-        glassSeg.selectedSegment = GlassThemeStyle.allCases.firstIndex(of: s.glassTheme) ?? 0
-        glassSeg.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
         glassBlock.addSubview(glassSeg)
 
         let syncNote = NSTextField(labelWithString: glassNoteText(for: s.glassTheme))
-        syncNote.font = NSFont.systemFont(ofSize: 11)
+        syncNote.font = NSFont.systemFont(ofSize: 12)
         syncNote.textColor = .secondaryLabelColor
-        syncNote.frame = NSRect(x: 2, y: 28, width: controlColW - 4, height: 15)
+        syncNote.frame = NSRect(x: 2, y: 34, width: controlColW - 4, height: 18)
         glassBlock.addSubview(syncNote)
         glassSyncLabel = syncNote
-        y = addTwoColumnRow(label: "液态玻璃材质：", control: glassBlock, to: canvas, y: y, topAligned: true) + 14
+        y = addTwoColumnRow(label: "液态玻璃材质：", control: glassBlock, to: canvas, y: y, topAligned: true) + 18
 
-        // Panel Border & Clean Rounded Shadow
-        let chromeRow = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 22))
+        // Panel Rim & Clean Rounded Shadow
+        let chromeRow = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 24))
         let borderCheck = NSButton(checkboxWithTitle: "显示细腻描边边框", target: self, action: #selector(togglePanelBorder(_:)))
         borderCheck.state = s.panelBorderEnabled ? .on : .off
-        borderCheck.font = NSFont.systemFont(ofSize: 13)
-        borderCheck.frame = NSRect(x: 0, y: 0, width: 158, height: 20)
+        borderCheck.font = NSFont.systemFont(ofSize: 13.5)
+        borderCheck.frame = NSRect(x: 0, y: 0, width: 172, height: 22)
         chromeRow.addSubview(borderCheck)
 
         let shadowCheck = NSButton(checkboxWithTitle: "开启柔和圆角阴影", target: self, action: #selector(togglePanelShadow(_:)))
         shadowCheck.state = s.panelShadowEnabled ? .on : .off
-        shadowCheck.font = NSFont.systemFont(ofSize: 13)
-        shadowCheck.frame = NSRect(x: 168, y: 0, width: 164, height: 20)
+        shadowCheck.font = NSFont.systemFont(ofSize: 13.5)
+        shadowCheck.frame = NSRect(x: 184, y: 0, width: 178, height: 22)
         chromeRow.addSubview(shadowCheck)
-        y = addTwoColumnRow(label: "面板轮廓：", control: chromeRow, to: canvas, y: y) + 16
+        y = addTwoColumnRow(label: "面板轮廓：", control: chromeRow, to: canvas, y: y) + 20
 
-        y = addSectionDivider(to: canvas, y: y) + 16
+        y = addSectionDivider(to: canvas, y: y) + 20
 
-        // App Icon Render Style (Real Native Monochrome Menu Bar Icons — zero fake grayscale!)
-        let iconBlock = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 48))
-        let iconSeg = NSSegmentedControl(
+        // App Icon Render Style
+        let iconBlock = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 56))
+        let iconSeg = makeSegmented(
             labels: ["原色应用图标", "原生单色菜单栏图标"],
-            trackingMode: .selectOne,
-            target: self,
+            selected: s.iconRenderStyle == .appColor ? 0 : 1,
+            width: 300,
             action: #selector(iconRenderStyleChanged(_:))
         )
-        iconSeg.selectedSegment = s.iconRenderStyle == .appColor ? 0 : 1
-        iconSeg.frame = NSRect(x: 0, y: 0, width: 274, height: 24)
         iconBlock.addSubview(iconSeg)
 
         let recaptureBtn = makeButton("重新采集", action: #selector(recaptureNativeMonoIconsClicked))
-        recaptureBtn.frame = NSRect(x: 284, y: 0, width: 76, height: 24)
+        recaptureBtn.frame = NSRect(x: 312, y: 0, width: 92, height: 28)
         recaptureBtn.toolTip = "从真实 macOS 菜单栏采集每个应用的原生单色图标（绝不对原图做灰度处理）"
         iconBlock.addSubview(recaptureBtn)
 
         let monoHint = NSTextField(labelWithString: monoCaptureStatusText())
-        monoHint.font = NSFont.systemFont(ofSize: 11)
+        monoHint.font = NSFont.systemFont(ofSize: 12)
         monoHint.textColor = .secondaryLabelColor
-        monoHint.frame = NSRect(x: 2, y: 30, width: controlColW - 4, height: 15)
+        monoHint.frame = NSRect(x: 2, y: 36, width: controlColW - 4, height: 18)
         iconBlock.addSubview(monoHint)
         monoCaptureHintLabel = monoHint
-        y = addTwoColumnRow(label: "图标风格：", control: iconBlock, to: canvas, y: y, topAligned: true) + 14
+        y = addTwoColumnRow(label: "图标风格：", control: iconBlock, to: canvas, y: y, topAligned: true) + 18
 
         // Grid Columns & List Mode
-        let colSeg = NSSegmentedControl(
+        let colSeg = makeSegmented(
             labels: ["3 列", "4 列", "5 列"],
-            trackingMode: .selectOne,
-            target: self,
+            selected: max(0, min(s.gridColumns - 3, 2)),
+            width: 210,
             action: #selector(gridColsChanged(_:))
         )
-        colSeg.selectedSegment = max(0, min(s.gridColumns - 3, 2))
-        colSeg.frame = NSRect(x: 0, y: 0, width: 180, height: 24)
-        y = addTwoColumnRow(label: "网格列数：", control: colSeg, to: canvas, y: y) + 12
+        y = addTwoColumnRow(label: "网格列数：", control: colSeg, to: canvas, y: y) + 16
 
         y = addCheckboxRow(
             label: "排版模式：",
@@ -1086,9 +1183,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             to: canvas,
             y: y,
             action: #selector(toggleShowNames(_:))
-        ) + 14
+        ) + 18
 
-        y = addSectionDivider(to: canvas, y: y) + 14
+        y = addSectionDivider(to: canvas, y: y) + 18
 
         y = addCheckboxRow(
             label: "附加区域：",
@@ -1098,7 +1195,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             to: canvas,
             y: y,
             action: #selector(toggleMainBarDrawer(_:))
-        ) + 10
+        ) + 14
 
         y = addCheckboxRow(
             label: "",
@@ -1108,7 +1205,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             to: canvas,
             y: y,
             action: #selector(toggleInputModule(_:))
-        ) + 24
+        ) + 30
 
         canvas.frame = NSRect(x: 0, y: 0, width: windowWidth, height: y)
         return canvas
@@ -1117,36 +1214,36 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     // MARK: - Tab 3: Organize
 
     private func buildOrganizePane() -> NSView {
-        let canvas = SettingsCanvasView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: 470))
-        var y: CGFloat = 24
+        let canvas = SettingsCanvasView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: 520))
+        var y: CGFloat = 28
 
-        let guideBox = ElevatedPanelBox(frame: NSRect(x: 0, y: 0, width: controlColW, height: 64))
+        let guideBox = ElevatedPanelBox(frame: NSRect(x: 0, y: 0, width: controlColW, height: 74))
         let steps: [(String, String)] = [
             ("收纳进壁龛", "⌘ 拖顶栏图标，或从主栏拖入"),
             ("就地展开菜单", "左 / 右键在图标旁镜像弹出"),
             ("放回主菜单栏", "拖到底部释放区或主栏松手")
         ]
-        let stepW = floor((controlColW - 24) / 3)
+        let stepW = floor((controlColW - 28) / 3)
         for (i, item) in steps.enumerated() {
-            let sx = 12 + CGFloat(i) * stepW
+            let sx = 14 + CGFloat(i) * stepW
             let t = NSTextField(labelWithString: item.0)
-            t.font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+            t.font = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
             t.textColor = .labelColor
-            t.frame = NSRect(x: sx, y: 12, width: stepW - 8, height: 15)
+            t.frame = NSRect(x: sx, y: 14, width: stepW - 10, height: 17)
             guideBox.addSubview(t)
 
             let d = NSTextField(wrappingLabelWithString: item.1)
-            d.font = NSFont.systemFont(ofSize: 10.5)
+            d.font = NSFont.systemFont(ofSize: 11.5)
             d.textColor = .secondaryLabelColor
-            d.frame = NSRect(x: sx, y: 30, width: stepW - 8, height: 26)
+            d.frame = NSRect(x: sx, y: 34, width: stepW - 10, height: 30)
             guideBox.addSubview(d)
         }
-        y = addTwoColumnRow(label: "操作指引：", control: guideBox, to: canvas, y: y, topAligned: true) + 18
+        y = addTwoColumnRow(label: "操作指引：", control: guideBox, to: canvas, y: y, topAligned: true) + 22
 
-        y = addSectionDivider(to: canvas, y: y) + 16
+        y = addSectionDivider(to: canvas, y: y) + 20
 
-        let groupCard = ElevatedPanelBox(frame: NSRect(x: 0, y: 0, width: controlColW, height: 176))
-        let scroll = NSScrollView(frame: NSRect(x: 2, y: 2, width: controlColW - 4, height: 132))
+        let groupCard = ElevatedPanelBox(frame: NSRect(x: 0, y: 0, width: controlColW, height: 204))
+        let scroll = NSScrollView(frame: NSRect(x: 2, y: 2, width: controlColW - 4, height: 150))
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -1154,7 +1251,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
         let table = NSTableView()
         table.backgroundColor = .clear
-        table.rowHeight = 32
+        table.rowHeight = 36
         table.style = .inset
         let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("GroupName"))
         col.width = controlColW - 24
@@ -1168,45 +1265,45 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         groupTable = table
         groupDataSource = bridge
 
-        let div = SettingsHairline(frame: NSRect(x: 12, y: 136, width: controlColW - 24, height: 0.5))
+        let div = SettingsHairline(frame: NSRect(x: 14, y: 154, width: controlColW - 28, height: 0.5))
         groupCard.addSubview(div)
 
         let addBtn = makeButton("新建分组", action: #selector(addGroupClicked))
-        addBtn.frame = NSRect(x: 12, y: 144, width: 78, height: 24)
+        addBtn.frame = NSRect(x: 14, y: 164, width: 92, height: 28)
         groupCard.addSubview(addBtn)
 
         let renameBtn = makeButton("重命名", action: #selector(renameGroupClicked))
-        renameBtn.frame = NSRect(x: 98, y: 144, width: 66, height: 24)
+        renameBtn.frame = NSRect(x: 116, y: 164, width: 78, height: 28)
         groupCard.addSubview(renameBtn)
 
         let delBtn = makeButton("删除", action: #selector(deleteGroupClicked))
-        delBtn.frame = NSRect(x: 172, y: 144, width: 56, height: 24)
+        delBtn.frame = NSRect(x: 204, y: 164, width: 68, height: 28)
         groupCard.addSubview(delBtn)
 
-        y = addTwoColumnRow(label: "壁龛分组：", control: groupCard, to: canvas, y: y, topAligned: true) + 18
+        y = addTwoColumnRow(label: "壁龛分组：", control: groupCard, to: canvas, y: y, topAligned: true) + 22
 
-        y = addSectionDivider(to: canvas, y: y) + 16
+        y = addSectionDivider(to: canvas, y: y) + 20
 
-        let backupRow = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 44))
+        let backupRow = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 56))
         let expBtn = makeButton("导出 JSON…", action: #selector(exportJSONClicked))
-        expBtn.frame = NSRect(x: 0, y: 0, width: 92, height: 24)
+        expBtn.frame = NSRect(x: 0, y: 0, width: 108, height: 28)
         let impBtn = makeButton("导入 JSON…", action: #selector(importJSONClicked))
-        impBtn.frame = NSRect(x: 100, y: 0, width: 92, height: 24)
+        impBtn.frame = NSRect(x: 118, y: 0, width: 108, height: 28)
         let rstBtn = makeButton("恢复默认", action: #selector(resetClicked))
-        rstBtn.frame = NSRect(x: 200, y: 0, width: 78, height: 24)
+        rstBtn.frame = NSRect(x: 236, y: 0, width: 92, height: 28)
         backupRow.addSubview(expBtn)
         backupRow.addSubview(impBtn)
         backupRow.addSubview(rstBtn)
         let backupHint = NSTextField(labelWithString: "配置文件原子写入 ~/Library/Application Support/Niche/layout.json")
-        backupHint.font = NSFont.systemFont(ofSize: 11)
+        backupHint.font = NSFont.systemFont(ofSize: 12)
         backupHint.textColor = .secondaryLabelColor
-        backupHint.frame = NSRect(x: 2, y: 29, width: controlColW - 4, height: 15)
+        backupHint.frame = NSRect(x: 2, y: 36, width: controlColW - 4, height: 18)
         backupRow.addSubview(backupHint)
-        y = addTwoColumnRow(label: "配置备份：", control: backupRow, to: canvas, y: y, topAligned: true) + 14
+        y = addTwoColumnRow(label: "配置备份：", control: backupRow, to: canvas, y: y, topAligned: true) + 18
 
         let kbBtn = makeButton("打开系统键盘设置…", action: #selector(openInputSettingsClicked))
-        kbBtn.frame = NSRect(x: 0, y: 0, width: 136, height: 24)
-        y = addTwoColumnRow(label: "系统输入法：", control: kbBtn, to: canvas, y: y) + 26
+        kbBtn.frame = NSRect(x: 0, y: 0, width: 158, height: 28)
+        y = addTwoColumnRow(label: "系统输入法：", control: kbBtn, to: canvas, y: y) + 30
 
         canvas.frame = NSRect(x: 0, y: 0, width: windowWidth, height: y)
         return canvas
@@ -1215,8 +1312,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     // MARK: - Tab 4: Permissions & Runtime
 
     private func buildPermissionsPane() -> NSView {
-        let canvas = SettingsCanvasView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: 430))
-        var y: CGFloat = 24
+        let canvas = SettingsCanvasView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: 490))
+        var y: CGFloat = 28
 
         let axOK = AXDiscoveryService.isAccessibilityTrusted
         y = addPermissionRow(
@@ -1227,7 +1324,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             buttons: [(axOK ? "系统设置" : "前往授权", #selector(openAXSettings))],
             to: canvas,
             y: y
-        ) + 16
+        ) + 20
 
         let fdaOK = engine.nativeHider.hasAccess
         y = addPermissionRow(
@@ -1241,7 +1338,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             ],
             to: canvas,
             y: y
-        ) + 16
+        ) + 20
 
         let srOK = LiveIconCapture.hasScreenRecordingPermission
         y = addPermissionRow(
@@ -1252,103 +1349,103 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             buttons: [("系统设置", #selector(openSRSettings))],
             to: canvas,
             y: y
-        ) + 18
+        ) + 22
 
-        y = addSectionDivider(to: canvas, y: y) + 16
+        y = addSectionDivider(to: canvas, y: y) + 20
 
-        y = addStaticInfoRow(label: "底层隐藏引擎：", value: engine.backend.backendName, mono: true, to: canvas, y: y) + 10
-        y = addStaticInfoRow(label: "物理内存占用：", value: String(format: "%.1f MB（纯原生 AppKit）", MemoryTelemetry.physicalFootprintMB()), mono: true, to: canvas, y: y) + 10
-        y = addStaticInfoRow(label: "当前系统玻璃：", value: SystemGlassEnvironment.localizedSummary(), mono: false, to: canvas, y: y) + 14
+        y = addStaticInfoRow(label: "底层隐藏引擎：", value: engine.backend.backendName, mono: true, to: canvas, y: y) + 12
+        y = addStaticInfoRow(label: "物理内存占用：", value: String(format: "%.1f MB（纯原生 AppKit）", MemoryTelemetry.physicalFootprintMB()), mono: true, to: canvas, y: y) + 12
+        y = addStaticInfoRow(label: "当前系统玻璃：", value: SystemGlassEnvironment.localizedSummary(), mono: false, to: canvas, y: y) + 18
 
         let revealBtn = makeButton("在访达中显示配置文件", action: #selector(revealConfigInFinder))
-        revealBtn.frame = NSRect(x: 0, y: 0, width: 152, height: 24)
-        y = addTwoColumnRow(label: "数据路径：", control: revealBtn, to: canvas, y: y) + 26
+        revealBtn.frame = NSRect(x: 0, y: 0, width: 176, height: 28)
+        y = addTwoColumnRow(label: "数据路径：", control: revealBtn, to: canvas, y: y) + 30
 
         canvas.frame = NSRect(x: 0, y: 0, width: windowWidth, height: y)
         return canvas
     }
 
-    // MARK: - Tab 5: About (Showcasing User's Chosen Custom SVG Logo)
+    // MARK: - Tab 5: About
 
     private func buildAboutPane() -> NSView {
-        let canvas = SettingsCanvasView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: 450))
+        let canvas = SettingsCanvasView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: 480))
         let s = store.settings
-        var y: CGFloat = 28
+        var y: CGFloat = 32
 
-        let markSize: CGFloat = 72
+        let markSize: CGFloat = 76
         let mark = ElevatedPanelBox(frame: NSRect(x: (windowWidth - markSize) / 2, y: y, width: markSize, height: markSize))
-        mark.layer?.cornerRadius = 18
+        mark.layer?.cornerRadius = 19
         let logoImg = NicheLogoRenderer.shared.image(
             config: s.logoConfig,
-            pointSize: NSSize(width: 44, height: 44),
+            pointSize: NSSize(width: 46, height: 46),
             forMenuBar: false
         )
-        let logoView = NSImageView(frame: NSRect(x: 14, y: 14, width: 44, height: 44))
+        let logoView = NSImageView(frame: NSRect(x: 15, y: 15, width: 46, height: 46))
         logoView.image = logoImg
         logoView.imageScaling = .scaleProportionallyDown
         logoView.contentTintColor = logoImg.isTemplate ? NSColor.labelColor.withAlphaComponent(0.88) : nil
         mark.addSubview(logoView)
         canvas.addSubview(mark)
-        y += markSize + 14
+        y += markSize + 16
 
         let appName = NSTextField(labelWithString: "Niche")
-        appName.font = NSFont.systemFont(ofSize: 22, weight: .bold)
+        appName.font = NSFont.systemFont(ofSize: 23, weight: .bold)
         appName.textColor = .labelColor
         appName.alignment = .center
-        appName.frame = NSRect(x: 40, y: y, width: windowWidth - 80, height: 26)
+        appName.frame = NSRect(x: 40, y: y, width: windowWidth - 80, height: 28)
         canvas.addSubview(appName)
-        y += 30
+        y += 32
 
         let tagline = NSTextField(labelWithString: "给常驻后台的菜单栏应用，一方安静克制的「壁龛」")
-        tagline.font = NSFont.systemFont(ofSize: 13, weight: .regular)
+        tagline.font = NSFont.systemFont(ofSize: 13.5, weight: .regular)
         tagline.textColor = .secondaryLabelColor
         tagline.alignment = .center
-        tagline.frame = NSRect(x: 40, y: y, width: windowWidth - 80, height: 18)
+        tagline.frame = NSRect(x: 40, y: y, width: windowWidth - 80, height: 20)
         canvas.addSubview(tagline)
-        y += 22
+        y += 24
 
         let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
         let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
         let verLabel = NSTextField(labelWithString: "Version \(ver) (Build \(build)) · Pure AppKit · macOS 15–27")
-        verLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        verLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         verLabel.textColor = .tertiaryLabelColor
         verLabel.alignment = .center
-        verLabel.frame = NSRect(x: 40, y: y, width: windowWidth - 80, height: 16)
+        verLabel.frame = NSRect(x: 40, y: y, width: windowWidth - 80, height: 18)
         canvas.addSubview(verLabel)
-        y += 26
+        y += 28
 
-        y = addSectionDivider(to: canvas, y: y) + 18
+        y = addSectionDivider(to: canvas, y: y) + 22
 
         let osStr = ProcessInfo.processInfo.operatingSystemVersionString
-        y = addStaticInfoRow(label: "设计理念：", value: "单图标零打扰 · 原生液态玻璃 · 极低内存常驻（~20 MB）", mono: false, to: canvas, y: y) + 10
-        y = addStaticInfoRow(label: "运行系统：", value: osStr, mono: false, to: canvas, y: y) + 10
-        y = addStaticInfoRow(label: "开源协议：", value: "MIT License · 欢迎 Star 与 PR", mono: false, to: canvas, y: y) + 10
-        y = addStaticInfoRow(label: "GitHub 仓库：", value: "zzephyrxx / Niche", mono: true, to: canvas, y: y) + 20
+        y = addStaticInfoRow(label: "设计理念：", value: "单图标零打扰 · 原生液态玻璃 · 极低内存常驻（~20 MB）", mono: false, to: canvas, y: y) + 12
+        y = addStaticInfoRow(label: "运行系统：", value: osStr, mono: false, to: canvas, y: y) + 12
+        y = addStaticInfoRow(label: "开源协议：", value: "MIT License · 欢迎 Star 与 PR", mono: false, to: canvas, y: y) + 12
+        y = addStaticInfoRow(label: "GitHub 仓库：", value: "zzephyrxx / Niche", mono: true, to: canvas, y: y) + 22
 
-        y = addSectionDivider(to: canvas, y: y) + 18
+        y = addSectionDivider(to: canvas, y: y) + 22
 
         let btnTitles: [(String, Selector, CGFloat)] = [
-            ("GitHub 仓库", #selector(openGitHubRepo), 106),
-            ("打开配置目录", #selector(openDataFolder), 106),
-            ("MIT 许可", #selector(openLicensePage), 88),
-            ("反馈建议", #selector(openIssuesPage), 88)
+            ("GitHub 仓库", #selector(openGitHubRepo), 116),
+            ("打开配置目录", #selector(openDataFolder), 116),
+            ("MIT 许可", #selector(openLicensePage), 96),
+            ("反馈建议", #selector(openIssuesPage), 96)
         ]
-        let gap: CGFloat = 10
+        let gap: CGFloat = 12
         let totalW = btnTitles.reduce(0) { $0 + $1.2 } + gap * CGFloat(btnTitles.count - 1)
         var bx = (windowWidth - totalW) / 2
         for (title, act, w) in btnTitles {
             let btn = makeButton(title, action: act)
-            btn.frame = NSRect(x: bx, y: y, width: w, height: 26)
+            btn.frame = NSRect(x: bx, y: y, width: w, height: 30)
             canvas.addSubview(btn)
             bx += w + gap
         }
-        y += 52
+        y += 58
 
         canvas.frame = NSRect(x: 0, y: 0, width: windowWidth, height: y)
         return canvas
     }
 
-    // MARK: - Classic Apple Two-Column Helpers (cuvii-layout proximity & alignment)
+    // MARK: - Generous Two-Column Layout & Regular-Scale Control Helpers
 
     private func addTwoColumnRow(
         label: String,
@@ -1358,15 +1455,15 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         topAligned: Bool = false
     ) -> CGFloat {
         let ctrlH = control.frame.height
-        let rowH = max(ctrlH, 22)
+        let rowH = max(ctrlH, 26)
 
         if !label.isEmpty {
             let lbl = NSTextField(labelWithString: label)
-            lbl.font = NSFont.systemFont(ofSize: 13, weight: .regular)
+            lbl.font = NSFont.systemFont(ofSize: 13.5, weight: .regular)
             lbl.textColor = .labelColor
             lbl.alignment = .right
-            let ly = topAligned ? y + 2 : y + (rowH - 17) / 2
-            lbl.frame = NSRect(x: horizontalPad, y: ly, width: labelColWidth, height: 17)
+            let ly = topAligned ? y + 3 : y + (rowH - 18) / 2
+            lbl.frame = NSRect(x: horizontalPad, y: ly, width: labelColWidth, height: 18)
             canvas.addSubview(lbl)
         }
 
@@ -1388,20 +1485,20 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         action: Selector
     ) -> CGFloat {
         let hasHint = hint != nil && !(hint?.isEmpty ?? true)
-        let blockH: CGFloat = hasHint ? 38 : 20
+        let blockH: CGFloat = hasHint ? 44 : 22
         let block = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: blockH))
 
         let check = NSButton(checkboxWithTitle: title, target: self, action: action)
         check.state = isOn ? .on : .off
-        check.font = NSFont.systemFont(ofSize: 13, weight: .regular)
-        check.frame = NSRect(x: 0, y: 0, width: controlColW, height: 20)
+        check.font = NSFont.systemFont(ofSize: 13.5, weight: .regular)
+        check.frame = NSRect(x: 0, y: 0, width: controlColW, height: 22)
         block.addSubview(check)
 
         if let hint, !hint.isEmpty {
             let sub = NSTextField(labelWithString: hint)
-            sub.font = NSFont.systemFont(ofSize: 11)
+            sub.font = NSFont.systemFont(ofSize: 12)
             sub.textColor = .secondaryLabelColor
-            sub.frame = NSRect(x: 20, y: 22, width: controlColW - 20, height: 15)
+            sub.frame = NSRect(x: 20, y: 25, width: controlColW - 20, height: 18)
             block.addSubview(sub)
         }
 
@@ -1417,26 +1514,26 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         to canvas: NSView,
         y: CGFloat
     ) -> CGFloat {
-        let block = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 58))
+        let block = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 68))
 
         let pill = makeStatusPill(text: statusText, healthy: healthy)
-        pill.frame.origin = NSPoint(x: 0, y: 2)
+        pill.frame.origin = NSPoint(x: 0, y: 3)
         block.addSubview(pill)
 
-        var bx: CGFloat = pill.frame.maxX + 10
+        var bx: CGFloat = pill.frame.maxX + 12
         for (title, act) in buttons {
             let btn = makeButton(title, action: act)
             btn.sizeToFit()
-            let bw = max(btn.frame.width + 12, 82)
-            btn.frame = NSRect(x: bx, y: 0, width: bw, height: 24)
+            let bw = max(btn.frame.width + 16, 94)
+            btn.frame = NSRect(x: bx, y: 0, width: bw, height: 28)
             block.addSubview(btn)
-            bx += bw + 8
+            bx += bw + 10
         }
 
         let desc = NSTextField(wrappingLabelWithString: hint)
-        desc.font = NSFont.systemFont(ofSize: 11)
+        desc.font = NSFont.systemFont(ofSize: 12)
         desc.textColor = .secondaryLabelColor
-        desc.frame = NSRect(x: 0, y: 30, width: controlColW, height: 28)
+        desc.frame = NSRect(x: 0, y: 36, width: controlColW, height: 32)
         block.addSubview(desc)
 
         return addTwoColumnRow(label: label, control: block, to: canvas, y: y, topAligned: true)
@@ -1451,11 +1548,11 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     ) -> CGFloat {
         let val = NSTextField(labelWithString: value)
         val.font = mono
-            ? NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-            : NSFont.systemFont(ofSize: 12.5, weight: .regular)
+            ? NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .regular)
+            : NSFont.systemFont(ofSize: 13, weight: .regular)
         val.textColor = .secondaryLabelColor
         val.lineBreakMode = .byTruncatingTail
-        val.frame = NSRect(x: 0, y: 0, width: controlColW, height: 17)
+        val.frame = NSRect(x: 0, y: 0, width: controlColW, height: 18)
         return addTwoColumnRow(label: label, control: val, to: canvas, y: y)
     }
 
@@ -1466,27 +1563,36 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func makeStatusPill(text: String, healthy: Bool) -> NSView {
-        let width: CGFloat = text.count >= 4 ? 64 : 52
-        let pill = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 20))
+        let width: CGFloat = text.count >= 4 ? 70 : 58
+        let pill = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 22))
         pill.wantsLayer = true
-        pill.layer?.cornerRadius = 10
+        pill.layer?.cornerRadius = 11
         let color = healthy ? NicheSettingsTheme.healthyGreen : NicheSettingsTheme.warningAmber
         pill.layer?.backgroundColor = color.withAlphaComponent(0.14).cgColor
 
         let lbl = NSTextField(labelWithString: text)
-        lbl.font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+        lbl.font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
         lbl.textColor = color
         lbl.alignment = .center
-        lbl.frame = NSRect(x: 0, y: 3, width: width, height: 14)
+        lbl.frame = NSRect(x: 0, y: 3, width: width, height: 15)
         pill.addSubview(lbl)
         return pill
+    }
+
+    private func makeSegmented(labels: [String], selected: Int, width: CGFloat, action: Selector) -> NSSegmentedControl {
+        let seg = NSSegmentedControl(labels: labels, trackingMode: .selectOne, target: self, action: action)
+        seg.controlSize = .regular
+        seg.font = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+        seg.selectedSegment = max(0, min(selected, labels.count - 1))
+        seg.frame = NSRect(x: 0, y: 0, width: width, height: 28)
+        return seg
     }
 
     private func makeButton(_ title: String, action: Selector) -> NSButton {
         let btn = NSButton(title: title, target: self, action: action)
         btn.bezelStyle = .rounded
-        btn.controlSize = .small
-        btn.font = NSFont.systemFont(ofSize: 12, weight: .regular)
+        btn.controlSize = .regular
+        btn.font = NSFont.systemFont(ofSize: 13, weight: .regular)
         return btn
     }
 
@@ -1498,7 +1604,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
     private func monoCaptureStatusText() -> String {
         if !LiveIconCapture.hasScreenRecordingPermission {
-            return "提示：原生单色图标需开启「屏幕录制」权限采集真实菜单栏图标（不做假灰度）"
+            return "提示：原生单色图标需开启「屏幕录制」权限采集真实顶栏图标（不做假灰度）"
         }
         let cached = engine.iconCapture.cachedNativeGlyphCount
         return cached > 0
@@ -1527,7 +1633,6 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         s.logoColorMode = modes[sender.selectedSegment]
         store.settings = s
         engine.hider.logoConfig = s.logoConfig
-        // Rebuild General pane smoothly so palette height adjusts cleanly without overlap
         selectPane(.general, animated: true)
         onSettingsChanged?()
     }
@@ -1711,7 +1816,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         alert.informativeText = "分组将在壁龛中以极简细线区隔，支持跨分组拖拽排序。"
         alert.addButton(withTitle: "创建")
         alert.addButton(withTitle: "取消")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 230, height: 24))
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 26))
         field.placeholderString = "例如：开发工具"
         alert.accessoryView = field
         if alert.runModal() == .alertFirstButtonReturn {
@@ -1728,7 +1833,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         alert.messageText = "重命名分组"
         alert.addButton(withTitle: "保存")
         alert.addButton(withTitle: "取消")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 230, height: 24))
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 26))
         field.stringValue = target.name
         alert.accessoryView = field
         if alert.runModal() == .alertFirstButtonReturn {
@@ -1838,19 +1943,19 @@ private final class GroupTableBridge: NSObject, NSTableViewDataSource, NSTableVi
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard row < store.groups.count else { return nil }
         let g = store.groups[row]
-        let cell = NSView(frame: NSRect(x: 0, y: 0, width: 410, height: 30))
+        let cell = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 34))
 
         let title = NSTextField(labelWithString: g.name)
-        title.font = NSFont.systemFont(ofSize: 13, weight: .regular)
+        title.font = NSFont.systemFont(ofSize: 13.5, weight: .regular)
         title.textColor = .labelColor
-        title.frame = NSRect(x: 10, y: 6, width: 280, height: 18)
+        title.frame = NSRect(x: 12, y: 8, width: 280, height: 18)
         cell.addSubview(title)
 
         let badge = NSTextField(labelWithString: "\(g.itemKeys.count) 项")
-        badge.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        badge.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         badge.textColor = .secondaryLabelColor
         badge.alignment = .right
-        badge.frame = NSRect(x: 326, y: 7, width: 64, height: 16)
+        badge.frame = NSRect(x: 334, y: 8, width: 68, height: 18)
         cell.addSubview(badge)
         return cell
     }
