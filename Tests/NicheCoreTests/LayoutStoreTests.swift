@@ -174,6 +174,22 @@ struct LayoutStoreTests {
         """.data(using: .utf8)!
         let decoded = try JSONDecoder().decode(NicheSettings.self, from: legacyJSON)
         #expect(decoded.glassTheme == .auto)
+        #expect(decoded.logoID == NicheLogoOption.defaultLogoID)
+        #expect(decoded.logoColorMode == .monochrome)
+        #expect(decoded.panelBorderEnabled == true)
+        #expect(decoded.panelShadowEnabled == true)
+
+        // Custom colored/gradient logo + chrome toggles round-trip cleanly
+        var custom = NicheSettings()
+        custom.logoID = "Niche-Wink"
+        custom.logoColorMode = .gradient
+        custom.logoPrimaryHex = "#F97316"
+        custom.logoSecondaryHex = "#EC4899"
+        custom.panelBorderEnabled = false
+        custom.panelShadowEnabled = true
+        let encoded = try JSONEncoder().encode(custom)
+        let roundTripped = try JSONDecoder().decode(NicheSettings.self, from: encoded)
+        #expect(roundTripped == custom)
 
         // Input Method (`com.apple.TextInputMenuAgent`) must be a first-class manageable item with friendly label
         let ime = MenuBarItem(

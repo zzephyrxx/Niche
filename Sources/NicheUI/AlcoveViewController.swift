@@ -378,8 +378,9 @@ public final class AlcoveViewController: NSViewController {
     public var onInternalDragStateChanged: ((Bool) -> Void)?
     public private(set) var isLocalMenuActive: Bool = false
 
-    // Minimalist header (title + Grid/List + Settings gear ONLY)
+    // Minimalist header (custom Niche SVG logo + title + Grid/List + Settings gear ONLY)
     private let rootContainer = FlippedView()
+    private let headerLogoView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "Niche")
     private let modeButton = MinimalHoverIconButton()
     private let settingsButton = MinimalHoverIconButton()
@@ -469,7 +470,10 @@ public final class AlcoveViewController: NSViewController {
     }
 
     private func setupChrome() {
-        // Title
+        // Custom SVG Logo mark + Title (optically baseline-aligned per cuvii-icons)
+        headerLogoView.imageScaling = .scaleProportionallyDown
+        rootContainer.addSubview(headerLogoView)
+
         titleLabel.font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
         titleLabel.textColor = NSColor.labelColor.withAlphaComponent(0.92)
         rootContainer.addSubview(titleLabel)
@@ -553,6 +557,14 @@ public final class AlcoveViewController: NSViewController {
     }
 
     private func updateHeaderIcons() {
+        let logoImg = NicheLogoRenderer.shared.image(
+            config: store.settings.logoConfig,
+            pointSize: NSSize(width: 16, height: 16),
+            forMenuBar: false
+        )
+        headerLogoView.image = logoImg
+        headerLogoView.contentTintColor = logoImg.isTemplate ? NSColor.labelColor.withAlphaComponent(0.88) : nil
+
         let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
         let showNames = store.settings.showAppNames
         modeButton.image = NSImage(
@@ -593,9 +605,10 @@ public final class AlcoveViewController: NSViewController {
             : max(226, padX * 2 + CGFloat(cols) * tileW + CGFloat(cols - 1) * gridGap + 8)
         let innerW = panelW - padX * 2
 
-        // Layout Header
-        let headerH: CGFloat = 36
-        titleLabel.frame = NSRect(x: padX, y: 11, width: 90, height: 18)
+        // Layout Header (cuvii optical alignment: 16pt logo + 6pt gap + title)
+        let headerH: CGFloat = 38
+        headerLogoView.frame = NSRect(x: padX, y: 12, width: 16, height: 16)
+        titleLabel.frame = NSRect(x: padX + 22, y: 11, width: 90, height: 18)
         let btnW: CGFloat = 26
         let btnH: CGFloat = 24
         let btnGap: CGFloat = 4
@@ -649,7 +662,7 @@ public final class AlcoveViewController: NSViewController {
             let header = makeSectionHeader(title: entry.group.name, count: entry.items.count, width: innerW)
             header.frame.origin = NSPoint(x: 4, y: gy)
             container.addSubview(header)
-            gy += 20
+            gy += 21
 
             if entry.items.isEmpty {
                 let emptyHint = makeEmptyWell(
@@ -677,34 +690,34 @@ public final class AlcoveViewController: NSViewController {
                 )
             }
 
-            container.frame = NSRect(x: padX - 4, y: groupStartY, width: innerW + 8, height: gy + 2)
-            y = groupStartY + container.frame.height + 2
+            container.frame = NSRect(x: padX - 4, y: groupStartY, width: innerW + 8, height: gy + 4)
+            y = groupStartY + container.frame.height + 6
         }
 
         // Optional Built-in System Input Source Bar
         if settings.showInputSourceModule && !engine.inputSources.sources.isEmpty {
-            y += 4
+            y += 2
             let sep = makeDivider(width: innerW)
             sep.frame.origin = NSPoint(x: padX, y: y)
             documentContentView.addSubview(sep)
-            y += 8
+            y += 10
 
             let header = makeSectionHeader(title: "系统项 · 输入法", count: engine.inputSources.sources.count, width: innerW)
             header.frame.origin = NSPoint(x: padX, y: y)
             documentContentView.addSubview(header)
-            y += 20
+            y += 21
 
-            y = populateInputSources(startY: y, padX: padX, innerW: innerW, showNames: showNames)
+            y = populateInputSources(startY: y, padX: padX, innerW: innerW, showNames: showNames) + 4
         }
 
         // Collapsible Main Menu Bar Items (also acts as a drop-to-release zone for tucked items!)
         if settings.showMainBarDrawerInAlcove {
             let visibleItems = engine.items.filter { !$0.isInHiddenZone && $0.isManageableItem }
-            y += 4
+            y += 2
             let sep = makeDivider(width: innerW)
             sep.frame.origin = NSPoint(x: padX, y: y)
             documentContentView.addSubview(sep)
-            y += 6
+            y += 8
 
             let mainStartY = y
             let mainBox = MainBarDropContainerView(frame: NSRect(x: padX - 4, y: mainStartY, width: innerW + 8, height: 30))
@@ -1057,7 +1070,7 @@ public final class AlcoveViewController: NSViewController {
 
     private func screenAXRect(forWindow win: NSWindow) -> CGRect? {
         guard let screen = win.screen ?? NSScreen.main else { return nil }
-        let f = win.frame
+        let f = (win as? AlcovePanel)?.visibleGlassFrameInScreen ?? win.frame
         return CGRect(x: f.minX, y: screen.frame.maxY - f.maxY, width: f.width, height: f.height)
     }
 

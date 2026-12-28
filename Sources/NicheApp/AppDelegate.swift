@@ -45,6 +45,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             triggerController.start()
             dragCoordinator.start()
             engine.reconcileOnLaunch()
+            // Quietly warm-capture native monochrome glyphs for visible menu bar apps
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                self?.engine.captureMissingVisibleGlyphsAsync()
+            }
         }
     }
 
@@ -106,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         triggerController = TriggerController(
             triggerFrameProvider: { [weak self] in self?.engine.hider.triggerFrameAppKit },
-            panelFrameProvider: { [weak self] in self?.panel.frame },
+            panelFrameProvider: { [weak self] in self?.panel.visibleGlassFrameInScreen },
             isPanelOpenProvider: { [weak self] in self?.panel.isVisible ?? false },
             isDragSuspendedProvider: { [weak self] in
                 guard let self else { return false }
@@ -125,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             isSyntheticDragActive: { [weak self] in self?.engine.legacyMover.isSyntheticDragActive ?? false },
             itemAtAXPoint: { [weak self] axPt in self?.engine.item(atAXPoint: axPt) },
             triggerFrameAppKit: { [weak self] in self?.engine.hider.triggerFrameAppKit },
-            panelFrameAppKit: { [weak self] in self?.panel.frame },
+            panelFrameAppKit: { [weak self] in self?.panel.visibleGlassFrameInScreen },
             dividerXProvider: { [weak self] in self?.engine.hider.triggerFrameAX?.minX }
         )
         dragCoordinator.onTopBarDragBegan = { [weak self] grabbed in
@@ -161,8 +165,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         triggerController.hoverEnabled = s.hoverTriggerEnabled
         triggerController.hoverOpenDelay = Double(s.hoverOpenDelayMs) / 1000.0
         triggerController.scrollGestureEnabled = s.scrollGestureEnabled
-        engine.hider.currentStyle = s.triggerIconStyle
+        engine.hider.logoConfig = s.logoConfig
         panel.applyGlassTheme(s.glassTheme)
+        panel.applyPanelChrome(borderEnabled: s.panelBorderEnabled, shadowEnabled: s.panelShadowEnabled)
     }
 
     private func toggleAlcove(reason: String) {
@@ -180,13 +185,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         engine.hider.updateTriggerAppearance(isOpen: true)
         engine.setStatus("\(reason)唤出 · \(String(format: "%.1f", engine.lastDiscoveryMs))ms")
         panel.applyGlassTheme(store.settings.glassTheme)
+        panel.applyPanelChrome(
+            borderEnabled: store.settings.panelBorderEnabled,
+            shadowEnabled: store.settings.panelShadowEnabled
+        )
         alcoveVC.reloadData()
         panel.showAnchored(
             below: engine.hider.triggerFrameAppKit,
             preferredSize: alcoveVC.preferredPanelSize
         )
 
-        // Silently extract crisp monochrome glyphs for any newly launched visible apps
+        // Silently extract authentic monochrome menu bar glyphs for visible apps
         engine.captureMissingVisibleGlyphsAsync()
     }
 
@@ -252,10 +261,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func runAutomatedSelfTestAndExit() {
         panel.applyGlassTheme(store.settings.glassTheme)
+        panel.applyPanelChrome(
+            borderEnabled: store.settings.panelBorderEnabled,
+            shadowEnabled: store.settings.panelShadowEnabled
+        )
         print("========== Niche v1.0 Native macOS 27 Self-Test ==========")
         print("OS: \(ProcessInfo.processInfo.operatingSystemVersionString)")
         print("Backend: \(engine.backend.backendName)")
-        print("Panel Material: \(panel.activeMaterialName) | hasShadow=\(panel.hasShadow) | isOpaque=\(panel.isOpaque)")
+        print("Panel Material: \(panel.activeMaterialName) | hasShadow=\(panel.hasShadow) | border=\(panel.panelBorderEnabled) | roundedShadow=\(panel.panelShadowEnabled)")
+        let logoList = NicheLogoRenderer.shared.availableLogos()
+        let renderedPeek = NicheLogoRenderer.shared.image(config: store.settings.logoConfig, pointSize: NSSize(width: 18, height: 18), forMenuBar: true)
+        let renderedGrad = NicheLogoRenderer.shared.image(
+            config: LogoAppearanceConfig(logoID: "Niche-Peek", colorMode: .gradient, primaryHex: "#3B82F6", secondaryHex: "#EC4899"),
+            pointSize: NSSize(width: 24, height: 24)
+        )
+        print("Custom SVG Logos: count=\(logoList.count) | active=\(store.settings.logoID) | mode=\(store.settings.logoColorMode.rawValue) | menuBarImg=\(renderedPeek.size) template=\(renderedPeek.isTemplate) | gradImg=\(renderedGrad.size) template=\(renderedGrad.isTemplate)")
         print("System Liquid Glass Summary: \(SystemGlassEnvironment.localizedSummary())")
         print("AX Trusted: \(AXDiscoveryService.isAccessibilityTrusted) | NativeHider Access: \(engine.nativeHider.hasAccess)")
         print("Strictly Single NSStatusItem (no spacer -> no » chevron): legacySpacerItem == nil -> \(engine.hider.legacySpacerItem == nil)")

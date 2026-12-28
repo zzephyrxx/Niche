@@ -16,8 +16,11 @@ if [[ ! -f "$BIN_PATH" ]]; then
 fi
 
 rm -rf "$APP_BUNDLE"
-mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/icons"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
+if [[ -d "$ROOT_DIR/icons" ]]; then
+    cp "$ROOT_DIR/icons/"*.svg "$APP_BUNDLE/Contents/Resources/icons/" 2>/dev/null || true
+fi
 
 cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

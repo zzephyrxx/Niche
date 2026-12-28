@@ -2,22 +2,20 @@ import AppKit
 import Foundation
 import NicheCore
 
-/// Manages Niche's single menu bar trigger icon.
+/// Manages Niche's single menu bar trigger icon powered by the user's custom SVG logo collection.
 ///
 /// - On **macOS 27+**: Creates STRICTLY ONE `NSStatusItem` (`triggerItem`) with ZERO spacer item,
 ///   so Niche NEVER forces macOS 27 into horizontal overflow and NEVER triggers the `»` double arrow.
-/// - On **macOS 15–26**: Optionally creates a zero-icon spacer for legacy Sequoia compatibility.
+/// - In `.monochrome` mode (default): renders a crisp template SVG (`isTemplate = true`) so macOS
+///   automatically displays the pure white version in dark menu bars and dark ink in light menu bars.
+/// - In `.solid` / `.gradient` mode: renders the crisp 2× Retina colored or gradient SVG directly!
 @MainActor
 public final class SingleIconHider {
     public let triggerItem: NSStatusItem
     public let legacySpacerItem: NSStatusItem?
 
     public private(set) var isHiddenZoneCollapsed: Bool = false
-    public var currentStyle: TriggerIconStyle = .nicheGrid {
-        didSet { updateTriggerAppearance(isOpen: isPanelOpen) }
-    }
-    /// Reserved slot for the future official Niche logo asset (template NSImage).
-    public var customLogoImage: NSImage? {
+    public var logoConfig: LogoAppearanceConfig = LogoAppearanceConfig() {
         didSet { updateTriggerAppearance(isOpen: isPanelOpen) }
     }
 
@@ -57,17 +55,13 @@ public final class SingleIconHider {
 
     public func updateTriggerAppearance(isOpen: Bool) {
         isPanelOpen = isOpen
-        if let logo = customLogoImage {
-            logo.isTemplate = true
-            triggerItem.button?.image = logo
-        } else {
-            let name = isOpen ? currentStyle.openSymbolName : currentStyle.closedSymbolName
-            let cfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
-            let img = NSImage(systemSymbolName: name, accessibilityDescription: "Niche")?
-                .withSymbolConfiguration(cfg)
-            img?.isTemplate = true
-            triggerItem.button?.image = img
-        }
+        let img = NicheLogoRenderer.shared.image(
+            config: logoConfig,
+            pointSize: NSSize(width: 18, height: 18),
+            forMenuBar: true
+        )
+        triggerItem.button?.image = img
+        triggerItem.button?.alphaValue = isOpen ? 0.82 : 1.0
         triggerItem.button?.toolTip = "Niche"
     }
 

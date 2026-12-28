@@ -8,8 +8,6 @@ import QuartzCore
 /// tracks the user's exact macOS Liquid Glass slider in real time.
 @MainActor
 public enum SystemGlassEnvironment {
-    /// Returns the system Liquid Glass tint intensity in `0.0...1.0` if configured by macOS 26/27
-    /// (`0.0` = Clear / maximal translucency, `1.0` = Tinted / higher frosted legibility).
     public static func currentSystemTintAmount() -> Double? {
         CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)
         guard let raw = CFPreferencesCopyAppValue("NSGlassTintAmount" as CFString, kCFPreferencesAnyApplication) else {
@@ -29,7 +27,6 @@ public enum SystemGlassEnvironment {
         NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
     }
 
-    /// Human-readable live summary shown in Settings -> Appearance.
     public static func localizedSummary() -> String {
         if reduceTransparency {
             return "已开启「降低透明度」· 自动切换高可读柔雾"
@@ -53,23 +50,124 @@ public enum SystemGlassEnvironment {
     }
 }
 
+/// Non-interactive optical hairline rim overlay rendered crisp over rounded Liquid Glass corners.
+@MainActor
+private final class PanelBorderOverlayView: NSView {
+    var borderEnabled: Bool = true {
+        didSet { updateBorder() }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.cornerRadius = 20
+        layer?.backgroundColor = NSColor.clear.cgColor
+        updateBorder()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateBorder()
+    }
+
+    func updateBorder() {
+        guard let layer else { return }
+        guard borderEnabled else {
+            layer.borderWidth = 0
+            layer.borderColor = NSColor.clear.cgColor
+            return
+        }
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        layer.borderWidth = 0.75
+        // Delicate specular optical edge matching macOS Liquid Glass craftsmanship
+        layer.borderColor = isDark
+            ? NSColor.white.withAlphaComponent(0.24).cgColor
+            : NSColor.black.withAlphaComponent(0.11).cgColor
+    }
+}
+
+/// Dedicated rounded CALayer shadow caster sitting cleanly behind `NSGlassEffectView` inside
+/// transparent window margins so `NSPanel.hasShadow` stays `false` (ZERO rectangular WindowServer box!)
+/// while delivering an authentic, optional, rounded macOS elevation shadow.
+@MainActor
+private final class RoundedShadowCasterView: NSView {
+    var shadowEnabled: Bool = true {
+        didSet { updateShadow() }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.cornerRadius = 20
+        layer?.masksToBounds = false
+        updateShadow()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        updateShadowPath()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateShadow()
+    }
+
+    func updateShadow() {
+        guard let layer else { return }
+        guard shadowEnabled else {
+            layer.shadowOpacity = 0
+            layer.backgroundColor = NSColor.clear.cgColor
+            return
+        }
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        // Almost-invisible fill purely to ensure CoreAnimation composites the rounded shadowPath reliably
+        layer.backgroundColor = NSColor.black.withAlphaComponent(0.004).cgColor
+        layer.shadowColor = NSColor.black.cgColor
+        layer.shadowOpacity = isDark ? 0.44 : 0.22
+        layer.shadowRadius = 15
+        layer.shadowOffset = CGSize(width: 0, height: -7)
+        updateShadowPath()
+    }
+
+    private func updateShadowPath() {
+        guard let layer, bounds.width > 4, bounds.height > 4 else { return }
+        layer.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 20, cornerHeight: 20, transform: nil)
+    }
+}
+
 /// Pure AppKit borderless floating panel rendered with native macOS 26/27 Interactive Liquid Glass
-/// (`NSGlassEffectView`) and graceful macOS 15 `NSVisualEffectView` fallback.
-///
-/// Crucial macOS 26/27 detail: `hasShadow` MUST be `false` when hosting `NSGlassEffectView`
-/// inside a borderless `NSPanel`, otherwise WindowServer draws a harsh rectangular shadow/frame
-/// outside the rounded glass corners (`NSGlassEffectView` renders its own native optical edge & shadow).
+/// (`NSGlassEffectView`), delicate optional hairline rim, and clean rounded shadow without any
+/// rectangular WindowServer outer frame.
 @MainActor
 public final class AlcovePanel: NSPanel {
     public private(set) var activeMaterialName: String = "NSVisualEffectView"
     public private(set) var currentGlassTheme: GlassThemeStyle = .auto
+    public private(set) var panelBorderEnabled: Bool = true
+    public private(set) var panelShadowEnabled: Bool = true
+
     public var isInternalDragActive: Bool = false
     public var shouldSuppressOutsideDismiss: (() -> Bool)?
     public var onDismissRequested: (() -> Void)?
 
+    // Transparent shadow-bleed margins around the visible glass surface (kept zero-cost inside the same window)
+    private let shadowPadX: CGFloat = 22
+    private let shadowPadTop: CGFloat = 10
+    private let shadowPadBottom: CGFloat = 26
+
     private var glassSurfaceView: AnyObject?
     private var legacyVisualEffectView: NSVisualEffectView?
     private var legacyTintOverlay: NSView?
+    private var shadowCasterView: RoundedShadowCasterView?
+    private var borderOverlayView: PanelBorderOverlayView?
 
     private var globalClickMonitor: Any?
     private var localKeyMonitor: Any?
@@ -78,7 +176,7 @@ public final class AlcovePanel: NSPanel {
 
     public init(contentViewController: NSViewController) {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 244, height: 340),
+            contentRect: NSRect(x: 0, y: 0, width: 288, height: 376),
             styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -88,6 +186,8 @@ public final class AlcovePanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
+        // ALWAYS false so WindowServer never paints a square outer border around rounded Liquid Glass!
+        hasShadow = false
         isMovable = false
         hidesOnDeactivate = false
         animationBehavior = .none
@@ -112,6 +212,23 @@ public final class AlcovePanel: NSPanel {
     public override var canBecomeKey: Bool { true }
     public override var canBecomeMain: Bool { false }
 
+    /// Exact visible rounded glass frame in AppKit screen coordinates (excluding transparent shadow bleed).
+    public var visibleGlassFrameInScreen: NSRect {
+        NSRect(
+            x: frame.minX + shadowPadX,
+            y: frame.minY + shadowPadBottom,
+            width: max(0, frame.width - shadowPadX * 2),
+            height: max(0, frame.height - shadowPadTop - shadowPadBottom)
+        )
+    }
+
+    public func applyPanelChrome(borderEnabled: Bool, shadowEnabled: Bool) {
+        panelBorderEnabled = borderEnabled
+        panelShadowEnabled = shadowEnabled
+        borderOverlayView?.borderEnabled = borderEnabled
+        shadowCasterView?.shadowEnabled = shadowEnabled
+    }
+
     /// Applies the user's chosen Liquid Glass theme — when `.auto`, dynamically syncs
     /// `NSGlassEffectView.style` and `tintColor` to macOS's live `NSGlassTintAmount` slider
     /// and Accessibility Reduce Transparency setting.
@@ -130,7 +247,6 @@ public final class AlcovePanel: NSPanel {
                     glass.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.72)
                     activeMaterialName = "NSGlassEffectView (Auto · Reduce Transparency)"
                 } else if let t = sysTint {
-                    // Continuously mirror macOS 26/27 system Liquid Glass intensity (0.0 Clear -> 1.0 Tinted)
                     if t < 0.25 {
                         glass.style = .clear
                         let alpha = t > 0.02 ? CGFloat(t * 0.14) : 0
@@ -189,14 +305,19 @@ public final class AlcovePanel: NSPanel {
     }
 
     private func makeSurface(embedding childView: NSView) -> NSView {
+        let wrapper = NSView()
+        wrapper.wantsLayer = true
+        wrapper.layer?.backgroundColor = NSColor.clear.cgColor
+        wrapper.layer?.masksToBounds = false
+
+        let caster = RoundedShadowCasterView()
+        caster.translatesAutoresizingMaskIntoConstraints = false
+        caster.shadowEnabled = panelShadowEnabled
+        self.shadowCasterView = caster
+        wrapper.addSubview(caster)
+
+        let surfaceHost: NSView
         if #available(macOS 26.0, *) {
-            // Disable rectangular NSPanel shadow so zero square outer border bleeds past rounded glass corners
-            self.hasShadow = false
-
-            let wrapper = NSView()
-            wrapper.wantsLayer = true
-            wrapper.layer?.backgroundColor = NSColor.clear.cgColor
-
             let glass = NSGlassEffectView()
             glass.style = .regular
             glass.cornerRadius = 20
@@ -209,17 +330,8 @@ public final class AlcovePanel: NSPanel {
             }
             glass.contentView = childView
             self.glassSurfaceView = glass
-
-            wrapper.addSubview(glass)
-            NSLayoutConstraint.activate([
-                glass.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor),
-                glass.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor),
-                glass.topAnchor.constraint(equalTo: wrapper.topAnchor),
-                glass.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor)
-            ])
-            return wrapper
+            surfaceHost = glass
         } else {
-            self.hasShadow = true
             let visual = NSVisualEffectView()
             visual.material = .popover
             visual.blendingMode = .behindWindow
@@ -227,8 +339,7 @@ public final class AlcovePanel: NSPanel {
             visual.wantsLayer = true
             visual.layer?.cornerRadius = 20
             visual.layer?.masksToBounds = true
-            visual.layer?.borderWidth = 0.5
-            visual.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
+            visual.translatesAutoresizingMaskIntoConstraints = false
 
             let tintOverlay = NSView()
             tintOverlay.wantsLayer = true
@@ -248,8 +359,34 @@ public final class AlcovePanel: NSPanel {
             self.legacyVisualEffectView = visual
             self.legacyTintOverlay = tintOverlay
             activeMaterialName = "NSVisualEffectView (.popover fallback)"
-            return visual
+            surfaceHost = visual
         }
+        wrapper.addSubview(surfaceHost)
+
+        let rim = PanelBorderOverlayView()
+        rim.translatesAutoresizingMaskIntoConstraints = false
+        rim.borderEnabled = panelBorderEnabled
+        self.borderOverlayView = rim
+        wrapper.addSubview(rim)
+
+        NSLayoutConstraint.activate([
+            surfaceHost.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: shadowPadX),
+            surfaceHost.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -shadowPadX),
+            surfaceHost.topAnchor.constraint(equalTo: wrapper.topAnchor, constant: shadowPadTop),
+            surfaceHost.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor, constant: -shadowPadBottom),
+
+            caster.leadingAnchor.constraint(equalTo: surfaceHost.leadingAnchor),
+            caster.trailingAnchor.constraint(equalTo: surfaceHost.trailingAnchor),
+            caster.topAnchor.constraint(equalTo: surfaceHost.topAnchor),
+            caster.bottomAnchor.constraint(equalTo: surfaceHost.bottomAnchor),
+
+            rim.leadingAnchor.constraint(equalTo: surfaceHost.leadingAnchor),
+            rim.trailingAnchor.constraint(equalTo: surfaceHost.trailingAnchor),
+            rim.topAnchor.constraint(equalTo: surfaceHost.topAnchor),
+            rim.bottomAnchor.constraint(equalTo: surfaceHost.bottomAnchor)
+        ])
+
+        return wrapper
     }
 
     private func installSystemGlassObservers() {
@@ -276,7 +413,6 @@ public final class AlcovePanel: NSPanel {
     }
 
     public func showAnchored(below triggerFrame: CGRect?, preferredSize: NSSize) {
-        // Re-sync live system Liquid Glass intensity right before every reveal (< 0.05 ms)
         applyGlassTheme(currentGlassTheme)
 
         let finalFrame = anchoredFrame(below: triggerFrame, preferredSize: preferredSize)
@@ -341,13 +477,21 @@ public final class AlcovePanel: NSPanel {
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let full = screen?.frame ?? visible
 
-        let width = preferredSize.width
-        let height = min(preferredSize.height, visible.height - 24)
+        let glassW = preferredSize.width
+        let glassH = min(preferredSize.height, visible.height - 28)
 
-        let anchorCenterX = triggerFrame?.midX ?? (full.maxX - width / 2 - 16)
-        let clampedX = min(max(anchorCenterX - width / 2, visible.minX + 10), visible.maxX - width - 10)
-        let topY = (triggerFrame?.minY ?? visible.maxY) - 6
-        return NSRect(x: clampedX, y: topY - height, width: width, height: height)
+        let anchorCenterX = triggerFrame?.midX ?? (full.maxX - glassW / 2 - 16)
+        let clampedGlassX = min(max(anchorCenterX - glassW / 2, visible.minX + 10), visible.maxX - glassW - 10)
+        let glassTopY = (triggerFrame?.minY ?? visible.maxY) - 6
+        let glassBottomY = glassTopY - glassH
+
+        // Expand outward by transparent shadow bleed while keeping visible glass perfectly anchored
+        return NSRect(
+            x: clampedGlassX - shadowPadX,
+            y: glassBottomY - shadowPadBottom,
+            width: glassW + shadowPadX * 2,
+            height: glassH + shadowPadTop + shadowPadBottom
+        )
     }
 
     private func screenContaining(_ rect: CGRect?) -> NSScreen? {
@@ -366,7 +510,7 @@ public final class AlcovePanel: NSPanel {
                     return
                 }
                 let loc = NSEvent.mouseLocation
-                if !self.frame.contains(loc) {
+                if !self.visibleGlassFrameInScreen.contains(loc) {
                     self.onDismissRequested?()
                 }
             }

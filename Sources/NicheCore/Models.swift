@@ -90,6 +90,68 @@ public struct NicheGroup: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// Built-in custom SVG logo metadata bundled in `icons/`.
+public struct NicheLogoOption: Identifiable, Hashable, Sendable {
+    public let id: String        // Filename without `.svg`, e.g. "Niche-Peek"
+    public let displayName: String
+
+    public init(id: String, displayName: String) {
+        self.id = id
+        self.displayName = displayName
+    }
+
+    public static let defaultLogoID = "Niche-Peek"
+
+    public static let builtIn: [NicheLogoOption] = [
+        NicheLogoOption(id: "Niche-Peek", displayName: "探头"),
+        NicheLogoOption(id: "Niche-Wink", displayName: "眨眼"),
+        NicheLogoOption(id: "Niche-Hello", displayName: "微笑"),
+        NicheLogoOption(id: "Niche-Oh", displayName: "惊讶"),
+        NicheLogoOption(id: "Niche-Doze", displayName: "轻憩"),
+        NicheLogoOption(id: "Niche-Grid", displayName: "方格"),
+        NicheLogoOption(id: "Niche-Stack", displayName: "叠层"),
+        NicheLogoOption(id: "Niche-Fold", displayName: "收折"),
+        NicheLogoOption(id: "Niche-Open", displayName: "下探"),
+        NicheLogoOption(id: "Niche-Dots", displayName: "双点"),
+        NicheLogoOption(id: "Niche-More", displayName: "三点"),
+        NicheLogoOption(id: "Niche-Trace", displayName: "极简线"),
+        NicheLogoOption(id: "Niche-Blank", displayName: "纯廓")
+    ]
+}
+
+public enum LogoColorMode: String, Codable, CaseIterable, Sendable {
+    case monochrome
+    case solid
+    case gradient
+
+    public var displayName: String {
+        switch self {
+        case .monochrome: return "单色（菜单栏白色）"
+        case .solid: return "自定义纯色"
+        case .gradient: return "自定义渐变色"
+        }
+    }
+}
+
+public struct LogoAppearanceConfig: Equatable, Sendable {
+    public let logoID: String
+    public let colorMode: LogoColorMode
+    public let primaryHex: String
+    public let secondaryHex: String
+
+    public init(
+        logoID: String = NicheLogoOption.defaultLogoID,
+        colorMode: LogoColorMode = .monochrome,
+        primaryHex: String = "#3B82F6",
+        secondaryHex: String = "#8B5CF6"
+    ) {
+        self.logoID = logoID
+        self.colorMode = colorMode
+        self.primaryHex = primaryHex
+        self.secondaryHex = secondaryHex
+    }
+}
+
 public enum TriggerIconStyle: String, Codable, CaseIterable, Sendable {
     case nicheGrid
     case drawer
@@ -182,8 +244,23 @@ public struct NicheSettings: Codable, Equatable, Sendable {
     public var liveIconCaptureEnabled: Bool
     public var iconRenderStyle: IconRenderStyle
     public var glassTheme: GlassThemeStyle
+    public var panelBorderEnabled: Bool
+    public var panelShadowEnabled: Bool
     public var launchAtLogin: Bool
     public var triggerIconStyle: TriggerIconStyle
+    public var logoID: String
+    public var logoColorMode: LogoColorMode
+    public var logoPrimaryHex: String
+    public var logoSecondaryHex: String
+
+    public var logoConfig: LogoAppearanceConfig {
+        LogoAppearanceConfig(
+            logoID: logoID,
+            colorMode: logoColorMode,
+            primaryHex: logoPrimaryHex,
+            secondaryHex: logoSecondaryHex
+        )
+    }
 
     public init(
         showAppNames: Bool = false,
@@ -197,8 +274,14 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         liveIconCaptureEnabled: Bool = false,
         iconRenderStyle: IconRenderStyle = .appColor,
         glassTheme: GlassThemeStyle = .auto,
+        panelBorderEnabled: Bool = true,
+        panelShadowEnabled: Bool = true,
         launchAtLogin: Bool = false,
-        triggerIconStyle: TriggerIconStyle = .nicheGrid
+        triggerIconStyle: TriggerIconStyle = .nicheGrid,
+        logoID: String = NicheLogoOption.defaultLogoID,
+        logoColorMode: LogoColorMode = .monochrome,
+        logoPrimaryHex: String = "#3B82F6",
+        logoSecondaryHex: String = "#8B5CF6"
     ) {
         self.showAppNames = showAppNames
         self.gridColumns = min(max(gridColumns, 3), 5)
@@ -211,8 +294,14 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         self.liveIconCaptureEnabled = liveIconCaptureEnabled
         self.iconRenderStyle = iconRenderStyle
         self.glassTheme = glassTheme
+        self.panelBorderEnabled = panelBorderEnabled
+        self.panelShadowEnabled = panelShadowEnabled
         self.launchAtLogin = launchAtLogin
         self.triggerIconStyle = triggerIconStyle
+        self.logoID = logoID
+        self.logoColorMode = logoColorMode
+        self.logoPrimaryHex = logoPrimaryHex
+        self.logoSecondaryHex = logoSecondaryHex
     }
 
     public init(from decoder: Decoder) throws {
@@ -228,8 +317,14 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         liveIconCaptureEnabled = try c.decodeIfPresent(Bool.self, forKey: .liveIconCaptureEnabled) ?? false
         iconRenderStyle = try c.decodeIfPresent(IconRenderStyle.self, forKey: .iconRenderStyle) ?? .appColor
         glassTheme = try c.decodeIfPresent(GlassThemeStyle.self, forKey: .glassTheme) ?? .auto
+        panelBorderEnabled = try c.decodeIfPresent(Bool.self, forKey: .panelBorderEnabled) ?? true
+        panelShadowEnabled = try c.decodeIfPresent(Bool.self, forKey: .panelShadowEnabled) ?? true
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
         triggerIconStyle = try c.decodeIfPresent(TriggerIconStyle.self, forKey: .triggerIconStyle) ?? .nicheGrid
+        logoID = try c.decodeIfPresent(String.self, forKey: .logoID) ?? NicheLogoOption.defaultLogoID
+        logoColorMode = try c.decodeIfPresent(LogoColorMode.self, forKey: .logoColorMode) ?? .monochrome
+        logoPrimaryHex = try c.decodeIfPresent(String.self, forKey: .logoPrimaryHex) ?? "#3B82F6"
+        logoSecondaryHex = try c.decodeIfPresent(String.self, forKey: .logoSecondaryHex) ?? "#8B5CF6"
     }
 }
 

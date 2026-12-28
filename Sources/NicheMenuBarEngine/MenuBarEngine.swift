@@ -54,6 +54,7 @@ public final class MenuBarEngine {
     public private(set) var lastStatusMessage: String = "拖入图标即隐藏收纳"
 
     private var temporaryRevealTasks: [String: DispatchWorkItem] = [:]
+    private var isBatchCapturingTuckedGlyphs = false
     public private(set) var isMirroredMenuActive: Bool = false
 
     public var onItemsUpdated: (([MenuBarItem]) -> Void)?
@@ -70,7 +71,7 @@ public final class MenuBarEngine {
         self.inputSources = InputSourceBridge()
         self.iconCapture = LiveIconCapture()
         self.hider = SingleIconHider(enableLegacySpacer: !backend.usesNativePerAppHiding)
-        self.hider.currentStyle = store.settings.triggerIconStyle
+        self.hider.logoConfig = store.settings.logoConfig
 
         syncNativeInputSourceIcons()
 
@@ -180,27 +181,100 @@ public final class MenuBarEngine {
         }
     }
 
-    public func recaptureAllMonochromeGlyphs() {
+    public func recaptureAllMonochromeGlyphs(onCompleted: (@MainActor (Int) -> Void)? = nil) {
         iconCapture.clearExtractedGlyphs()
-        captureMissingVisibleGlyphsAsync()
+        captureMissingVisibleGlyphsAsync(forceEvenInColorMode: true)
+        captureMissingTuckedGlyphsAsync(onCompleted: onCompleted)
     }
 
-    public func captureMissingVisibleGlyphsAsync() {
-        guard store.settings.iconRenderStyle == .monochrome,
-              LiveIconCapture.hasScreenRecordingPermission else {
-            return
+    /// Silently warm-captures authentic monochrome menu bar glyphs for currently visible top-bar apps
+    /// (zero flashing, zero mouse movement) so toggling monochrome mode later is instantaneous.
+    public func captureMissingVisibleGlyphsAsync(forceEvenInColorMode: Bool = false) {
+        guard LiveIconCapture.hasScreenRecordingPermission else { return }
+        if !forceEvenInColorMode && store.settings.iconRenderStyle != .monochrome {
+            // Still quietly warm-cache missing visible glyphs in the background (1 single display crop)
+            let anyMissingVisible = items.contains { !$0.isInHiddenZone && $0.isManageableItem && !iconCapture.hasExtractedGlyph(for: $0) }
+            guard anyMissingVisible else { return }
         }
         let currentItems = items
+        let avoidX = discovery.frontmostAppMenuMaxX()
         Task { @MainActor [weak self] in
             guard let self else { return }
             let count = await self.iconCapture.captureMonochromeGlyphs(
                 for: currentItems,
-                avoidMinX: 0,
-                onlyMissing: true
+                avoidMinX: avoidX,
+                onlyMissing: true,
+                includeHiddenFlaggedItems: false
             )
             if count > 0 {
                 self.onItemsUpdated?(self.items)
             }
+        }
+    }
+
+    /// One-shot authentic native menu bar icon capture for tucked apps that were already hidden
+    /// before their monochrome menu bar glyph was cached on disk.
+    /// Briefly unhides ONLY the missing tucked bundles (~220ms), grabs one composited menu bar frame,
+    /// extracts their real transparent template icons permanently to disk, and immediately re-hides them.
+    public func captureMissingTuckedGlyphsAsync(onCompleted: (@MainActor (Int) -> Void)? = nil) {
+        guard LiveIconCapture.hasScreenRecordingPermission, !isBatchCapturingTuckedGlyphs else {
+            onCompleted?(0)
+            return
+        }
+        let missingTucked = items.filter {
+            $0.isInHiddenZone && $0.isManageableItem && !$0.isInputMethodItem && !iconCapture.hasExtractedGlyph(for: $0)
+        }
+        guard !missingTucked.isEmpty else {
+            onCompleted?(0)
+            return
+        }
+        guard backend.usesNativePerAppHiding, nativeHider.hasAccess else {
+            onCompleted?(0)
+            return
+        }
+
+        isBatchCapturingTuckedGlyphs = true
+        let bundlesToReveal = Array(Set(missingTucked.map(\.key.bundleID)))
+        for bid in bundlesToReveal {
+            _ = nativeHider.setAllowed(true, forBundleID: bid)
+        }
+
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(260))
+            guard let self else { return }
+
+            var liveTargets: [MenuBarItem] = []
+            for item in missingTucked {
+                if let live = self.discovery.discoverSinglePID(
+                    item.pid,
+                    bundleID: item.key.bundleID,
+                    appName: item.appName,
+                    appPath: item.appPath
+                ), live.frame.width >= 14 {
+                    liveTargets.append(live)
+                }
+            }
+
+            let avoidX = self.discovery.frontmostAppMenuMaxX()
+            let count = await self.iconCapture.captureMonochromeGlyphs(
+                for: liveTargets,
+                avoidMinX: avoidX,
+                onlyMissing: false,
+                includeHiddenFlaggedItems: true
+            )
+
+            // Immediately re-hide every temporarily revealed tucked app
+            let stillTuckedBundles = Set(self.store.allTuckedKeys.map { $0.split(separator: "#").first.map(String.init) ?? $0 })
+            for bid in bundlesToReveal where stillTuckedBundles.contains(bid) {
+                _ = self.nativeHider.setAllowed(false, forBundleID: bid)
+            }
+            self.isBatchCapturingTuckedGlyphs = false
+
+            if count > 0 {
+                self.setStatus("已采集 \(count) 个原生菜单栏单色图标")
+                self.onItemsUpdated?(self.items)
+            }
+            onCompleted?(count)
         }
     }
 
@@ -225,21 +299,26 @@ public final class MenuBarEngine {
                 onNativePermissionRequired?()
                 return
             }
-            let ok = nativeHider.setAllowed(false, forBundleID: bundleID)
-            if ok {
-                store.tuckItem(key: item.id, intoGroupID: groupID)
-                if let idx = items.firstIndex(where: { $0.id == item.id }) {
-                    items[idx].isInHiddenZone = true
+
+            // If this visible item doesn't have its native monochrome glyph cached yet, capture it
+            // from the live menu bar strip right before hiding (~15ms, completely invisible!)
+            if LiveIconCapture.hasScreenRecordingPermission && !item.isInputMethodItem && !iconCapture.hasExtractedGlyph(for: item) && item.frame.width >= 14 {
+                let targetItem = item
+                let avoidX = discovery.frontmostAppMenuMaxX()
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    _ = await self.iconCapture.captureMonochromeGlyphs(
+                        for: [targetItem],
+                        avoidMinX: avoidX,
+                        onlyMissing: true,
+                        includeHiddenFlaggedItems: false
+                    )
+                    self.performNativeTuckNow(targetItem, intoGroupID: groupID)
                 }
-                setStatus("已收纳并隐藏「\(item.displayLabel)」")
-                onItemsUpdated?(items)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-                    self?.refresh(forceFullScan: false)
-                }
-            } else {
-                setStatus("隐藏失败，请检查「完全磁盘访问」权限")
-                onNativePermissionRequired?()
+                return
             }
+
+            performNativeTuckNow(item, intoGroupID: groupID)
             return
         }
 
@@ -260,6 +339,24 @@ public final class MenuBarEngine {
                     self?.refresh(forceFullScan: false)
                 }
             }
+        }
+    }
+
+    private func performNativeTuckNow(_ item: MenuBarItem, intoGroupID groupID: UUID?) {
+        let ok = nativeHider.setAllowed(false, forBundleID: item.key.bundleID)
+        if ok {
+            store.tuckItem(key: item.id, intoGroupID: groupID)
+            if let idx = items.firstIndex(where: { $0.id == item.id }) {
+                items[idx].isInHiddenZone = true
+            }
+            setStatus("已收纳并隐藏「\(item.displayLabel)」")
+            onItemsUpdated?(items)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                self?.refresh(forceFullScan: false)
+            }
+        } else {
+            setStatus("隐藏失败，请检查「完全磁盘访问」权限")
+            onNativePermissionRequired?()
         }
     }
 

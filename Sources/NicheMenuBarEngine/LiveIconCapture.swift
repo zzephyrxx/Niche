@@ -4,19 +4,19 @@ import Foundation
 import NicheCore
 import ScreenCaptureKit
 
-/// Monochrome-first menu bar icon provider:
-/// - **Monochrome Mode (Default)**: Extracts razor-sharp transparent-background template glyphs
-///   (`isTemplate = true`, auto Light/Dark adaptive) directly from visible menu bar items via
-///   ScreenCaptureKit (`layer == 24` Menubar window) and persists them to
-///   `~/Library/Caches/Niche/glyphs/` so hidden icons ALWAYS retain their true monochrome menu bar
-///   icon without colorful Dock-icon clutter or collapsed-frame corruption.
-/// - For any item not yet captured (or when Screen Recording is off), converts the parent `.app`
-///   icon into a clean desaturated monochrome fallback.
-/// - **App Color Mode (Optional)**: Renders crisp 2× Retina full-color parent `.app` icons.
+/// Dual-mode crisp Retina icon provider — ZERO grayscale app-logo desaturation!
+/// - **App Color Mode (Default)**: 2× Retina full-color `.app` icons (and native TIS icons for Input Method).
+/// - **Native Monochrome Mode**: Uses ONLY authentic native monochrome menu bar icons:
+///   1. Native TIS menu bar glyph for `com.apple.TextInputMenuAgent` (`menubarpinyin.pdf` / `pinyin.tiff` / `ABC`).
+///   2. Authentic transparent-background template glyphs (`isTemplate = true`) extracted from the real
+///      composited macOS menu bar strip via `ScreenCaptureKit` (`SCContentFilter(display:excludingWindows:)`),
+///      persisted to `~/Library/Caches/Niche/glyphs/`.
+///   3. Direct bundle template icon scan (`Contents/Resources/*status*`/`*menubar*`/`*template*`) as fallback.
+///   4. Never applies an ugly grayscale filter to colorful Dock app logos!
 @MainActor
 public final class LiveIconCapture {
     private var colorCache: [String: NSImage] = [:]
-    private var monochromeFallbackCache: [String: NSImage] = [:]
+    private var bundleTemplateCache: [String: NSImage?] = [:]
     private var templateGlyphCache: [String: NSImage] = [:]
     private var nativeInputColorIcon: NSImage?
     private var nativeInputMonochromeIcon: NSImage?
@@ -46,6 +46,10 @@ public final class LiveIconCapture {
         }
     }
 
+    public var cachedNativeGlyphCount: Int {
+        Set(templateGlyphCache.keys.map { $0.split(separator: "#").first.map(String.init) ?? $0 }).count
+    }
+
     /// Stores the REAL native macOS input source icons fetched via `InputSourceBridge`
     /// (`kTISPropertyBundleID` `.app` icon / `kTISPropertyIconImageURL` / `kTISPropertyIconRef`).
     public func updateNativeInputMethodIcons(colorIcon: NSImage?, monochromeIcon: NSImage?) {
@@ -71,19 +75,28 @@ public final class LiveIconCapture {
             sym.isTemplate = true
             return sym
         }
+
         switch style {
         case .monochrome:
+            // 1. Real captured native monochrome menu bar glyph
             if let glyph = templateGlyphCache[item.id] ?? templateGlyphCache[item.key.bundleID] {
                 return glyph
             }
-            return monochromeFallbackIcon(for: item)
+            // 2. Native monochrome status/menu bar asset inside the app bundle (if shipped loose)
+            if let bundleGlyph = bundleMenuBarTemplateIcon(for: item) {
+                return bundleGlyph
+            }
+            // 3. Never muddy the app icon with a fake grayscale filter — keep crisp app icon until captured
+            return colorAppIcon(for: item)
+
         case .appColor:
             return colorAppIcon(for: item)
         }
     }
 
     public func hasExtractedGlyph(for item: MenuBarItem) -> Bool {
-        templateGlyphCache[item.id] != nil || templateGlyphCache[item.key.bundleID] != nil
+        if item.isInputMethodItem { return true }
+        return templateGlyphCache[item.id] != nil || templateGlyphCache[item.key.bundleID] != nil
     }
 
     public func clearExtractedGlyphs() {
@@ -93,23 +106,30 @@ public final class LiveIconCapture {
         }
     }
 
-    /// Captures crisp background-stripped monochrome template glyphs (`isTemplate = true`) for all
-    /// currently visible top-bar items, avoiding LiveActivity/overflow overlaps, and caches to disk.
+    /// Captures crisp background-stripped authentic native monochrome template glyphs (`isTemplate = true`)
+    /// directly from the **composited Display menu bar strip** (CRITICAL on macOS 27: `layer == 24` Menubar
+    /// window only contains the empty translucent backdrop without status icons — the composited display
+    /// filter captures every real status bar icon cleanly!).
+    ///
+    /// - `includeHiddenFlaggedItems`: set `true` during a one-shot batch capture when hidden apps have been
+    ///   temporarily unhidden on the menu bar and carry fresh live `frame`s.
     @discardableResult
     public func captureMonochromeGlyphs(
         for items: [MenuBarItem],
         avoidMinX: CGFloat = 0,
-        onlyMissing: Bool = false
+        onlyMissing: Bool = false,
+        includeHiddenFlaggedItems: Bool = false
     ) async -> Int {
         guard Self.hasScreenRecordingPermission else { return 0 }
         guard let mainScreen = NSScreen.main else { return 0 }
 
         let eligible = items.filter { item in
-            guard !item.isInHiddenZone else { return false }
+            guard !item.isInputMethodItem else { return false }
+            if !includeHiddenFlaggedItems && item.isInHiddenZone { return false }
             if onlyMissing && hasExtractedGlyph(for: item) { return false }
             guard item.frame.width >= 14 && item.frame.height >= 12 else { return false }
             guard item.frame.minX >= max(avoidMinX, 0) else { return false }
-            // Skip super-wide live telemetry bars (e.g. 160pt network/CPU strings)
+            // Skip super-wide live telemetry bars (e.g. 160pt network/CPU text bars)
             return item.frame.width <= 72
         }
         guard !eligible.isEmpty else { return 0 }
@@ -117,28 +137,19 @@ public final class LiveIconCapture {
         let scale = mainScreen.backingScaleFactor
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            let cgBar: CGImage
-            if let barWin = content.windows.first(where: {
-                $0.windowLayer == 24 && $0.frame.width > 800 && $0.frame.height <= 44
-            }) {
-                let filter = SCContentFilter(desktopIndependentWindow: barWin)
-                let cfg = SCStreamConfiguration()
-                cfg.width = Int(barWin.frame.width * scale)
-                cfg.height = Int(barWin.frame.height * scale)
-                cfg.showsCursor = false
-                cgBar = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
-            } else if let display = content.displays.first(where: { $0.frame.intersects(mainScreen.frame) }) ?? content.displays.first {
-                let mbH = max(mainScreen.frame.height - mainScreen.visibleFrame.maxY, 28)
-                let filter = SCContentFilter(display: display, excludingWindows: [])
-                let cfg = SCStreamConfiguration()
-                cfg.sourceRect = CGRect(x: 0, y: 0, width: display.frame.width, height: mbH)
-                cfg.width = Int(display.frame.width * scale)
-                cfg.height = Int(mbH * scale)
-                cfg.showsCursor = false
-                cgBar = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
-            } else {
+            guard let display = content.displays.first(where: { $0.frame.intersects(mainScreen.frame) }) ?? content.displays.first else {
                 return 0
             }
+
+            let mbH = max(mainScreen.frame.height - mainScreen.visibleFrame.maxY, 34)
+            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let cfg = SCStreamConfiguration()
+            cfg.sourceRect = CGRect(x: 0, y: 0, width: display.frame.width, height: mbH)
+            cfg.width = Int(display.frame.width * scale)
+            cfg.height = Int(mbH * scale)
+            cfg.showsCursor = false
+
+            let cgBar = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
 
             var capturedCount = 0
             for item in eligible {
@@ -146,7 +157,7 @@ public final class LiveIconCapture {
                     let ptSize = Self.fittedGlyphPointSize(
                         pixelWidth: cgGlyph.width,
                         pixelHeight: cgGlyph.height,
-                        maxPointWidth: 24,
+                        maxPointWidth: 23,
                         maxPointHeight: 19
                     )
                     let templateImg = Self.makeTemplateNSImage(from: cgGlyph, pointSize: ptSize)
@@ -162,7 +173,51 @@ public final class LiveIconCapture {
         }
     }
 
-    // MARK: - Fallback Icons
+    // MARK: - App Bundle Loose Template Scanner (Zero Screen-Recording Fallback)
+
+    private func bundleMenuBarTemplateIcon(for item: MenuBarItem) -> NSImage? {
+        let bid = item.key.bundleID
+        if let cached = bundleTemplateCache[bid] {
+            return cached
+        }
+        guard let rawPath = item.appPath else {
+            bundleTemplateCache[bid] = nil
+            return nil
+        }
+        let appBundlePath = Self.resolveDisplayBundlePath(from: rawPath)
+        let resDir = URL(fileURLWithPath: appBundlePath).appendingPathComponent("Contents/Resources", isDirectory: true)
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: resDir,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else {
+            bundleTemplateCache[bid] = nil
+            return nil
+        }
+
+        let keywords = ["menubar", "statusbar", "statusicon", "status_icon", "tray", "template"]
+        let exts: Set<String> = ["pdf", "png", "tiff"]
+
+        let candidate = files.first { url in
+            let ext = url.pathExtension.lowercased()
+            guard exts.contains(ext) else { return false }
+            let lower = url.deletingPathExtension().lastPathComponent.lowercased()
+            return keywords.contains(where: { lower.contains($0) })
+        }
+
+        if let url = candidate, let loaded = NSImage(contentsOf: url) {
+            let size = NSSize(width: 20, height: 20)
+            let copy = Self.rasterizeRetina(loaded, pointSize: size, scale: 2.0)
+            copy.isTemplate = true
+            bundleTemplateCache[bid] = copy
+            return copy
+        }
+
+        bundleTemplateCache[bid] = nil
+        return nil
+    }
+
+    // MARK: - Color App Icons
 
     private func colorAppIcon(for item: MenuBarItem) -> NSImage {
         if let cached = colorCache[item.key.bundleID] {
@@ -174,26 +229,8 @@ public final class LiveIconCapture {
         return crisp
     }
 
-    private func monochromeFallbackIcon(for item: MenuBarItem) -> NSImage {
-        if let cached = monochromeFallbackCache[item.key.bundleID] {
-            return cached
-        }
-        if item.key.bundleID == "com.apple.TextInputMenuAgent" {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 17, weight: .medium)
-            let sym = NSImage(systemSymbolName: "globe", accessibilityDescription: "输入法")?
-                .withSymbolConfiguration(cfg) ?? NSImage()
-            sym.isTemplate = true
-            monochromeFallbackCache[item.key.bundleID] = sym
-            return sym
-        }
-        let color = colorAppIcon(for: item)
-        let mono = desaturateIcon(color) ?? color
-        monochromeFallbackCache[item.key.bundleID] = mono
-        return mono
-    }
-
     private func rawAppIcon(for item: MenuBarItem) -> NSImage {
-        if item.key.bundleID == "com.apple.TextInputMenuAgent" {
+        if item.isInputMethodItem {
             let cfg = NSImage.SymbolConfiguration(pointSize: 17, weight: .medium)
             return NSImage(systemSymbolName: "globe", accessibilityDescription: "输入法")?
                 .withSymbolConfiguration(cfg) ?? NSImage()
@@ -209,47 +246,10 @@ public final class LiveIconCapture {
             .withSymbolConfiguration(cfg) ?? NSImage()
     }
 
-    /// Zero-overhead CoreGraphics desaturation (~0 MB RAM vs ~22 MB for GPU CIContext).
-    private func desaturateIcon(_ source: NSImage) -> NSImage? {
-        guard let cgSource = source.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            return nil
-        }
-        let w = cgSource.width
-        let h = cgSource.height
-        guard w > 0, h > 0 else { return nil }
+    // MARK: - Background-Subtracted Native Monochrome Template Glyph Extraction
 
-        var rgba = [UInt8](repeating: 0, count: w * h * 4)
-        let cs = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
-            data: &rgba,
-            width: w,
-            height: h,
-            bitsPerComponent: 8,
-            bytesPerRow: w * 4,
-            space: cs,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            return nil
-        }
-        ctx.draw(cgSource, in: CGRect(x: 0, y: 0, width: w, height: h))
-
-        // Rec.709 luminance desaturation in place (premultiplied-safe)
-        for i in stride(from: 0, to: rgba.count, by: 4) {
-            let a = rgba[i + 3]
-            guard a > 0 else { continue }
-            let lum = UInt8(min(255.0, (0.2126 * Double(rgba[i]) + 0.7152 * Double(rgba[i + 1]) + 0.0722 * Double(rgba[i + 2])).rounded()))
-            rgba[i] = lum
-            rgba[i + 1] = lum
-            rgba[i + 2] = lum
-        }
-        guard let outCG = ctx.makeImage() else { return nil }
-        return NSImage(cgImage: outCG, size: NSSize(width: 22, height: 22))
-    }
-
-    // MARK: - Background-Subtracted Template Glyph Extraction
-
-    /// Extracts a pure monochrome alpha mask (`rgba = (0,0,0,alpha)`) from a menu bar icon crop by
-    /// estimating per-row local wallpaper background along left/right edges, then tightly cropping.
+    /// Extracts a pure monochrome alpha mask (`rgba = (0,0,0,alpha)`) from a real menu bar icon crop by
+    /// estimating per-row local wallpaper/bar background along left/right edges, then tightly cropping.
     nonisolated private static func extractMonochromeTemplateCGImage(
         from cgBar: CGImage,
         itemFrame: CGRect,
@@ -315,18 +315,21 @@ public final class LiveIconCapture {
                 }
             }
         }
-        guard maxDist > 36 else { return nil }
+        // Require a genuine icon foreground contrast over the menu bar background
+        guard maxDist > 42 else { return nil }
 
         let noiseFloor = max(16.0, maxDist * 0.14)
         let span = max(maxDist * 0.78 - noiseFloor, 28.0)
 
         var out = [UInt8](repeating: 0, count: w * h * 4)
         var minX = w, maxX = 0, minY = h, maxY = 0
+        var litPixels = 0
         for y in 0..<h {
             for x in 0..<w {
                 let norm = min(max((dists[y * w + x] - noiseFloor) / span, 0.0), 1.0)
                 let a = UInt8((norm * 255.0).rounded())
-                if a > 22 {
+                if a > 24 {
+                    litPixels += 1
                     if x < minX { minX = x }
                     if x > maxX { maxX = x }
                     if y < minY { minY = y }
@@ -340,7 +343,7 @@ public final class LiveIconCapture {
                 out[idx + 3] = a
             }
         }
-        guard maxX > minX + 4, maxY > minY + 4 else { return nil }
+        guard maxX > minX + 4, maxY > minY + 4, litPixels >= 18 else { return nil }
 
         guard let outCtx = CGContext(
             data: &out,
@@ -371,8 +374,10 @@ public final class LiveIconCapture {
         let w = max(CGFloat(pixelWidth), 1)
         let h = max(CGFloat(pixelHeight), 1)
         let scale = min(maxPointWidth / w, maxPointHeight / h)
-        return NSSize(width: (w * scale).rounded(.toNearestOrAwayFromZero),
-                      height: (h * scale).rounded(.toNearestOrAwayFromZero))
+        return NSSize(
+            width: (w * scale).rounded(.toNearestOrAwayFromZero),
+            height: (h * scale).rounded(.toNearestOrAwayFromZero)
+        )
     }
 
     private static func makeTemplateNSImage(from cgGlyph: CGImage, pointSize: NSSize) -> NSImage {
@@ -408,7 +413,7 @@ public final class LiveIconCapture {
             let ptSize = Self.fittedGlyphPointSize(
                 pixelWidth: cg.width,
                 pixelHeight: cg.height,
-                maxPointWidth: 24,
+                maxPointWidth: 23,
                 maxPointHeight: 19
             )
             let img = Self.makeTemplateNSImage(from: cg, pointSize: ptSize)
