@@ -55,6 +55,7 @@ public final class MenuBarEngine {
 
     private var temporaryRevealTasks: [String: DispatchWorkItem] = [:]
     private var isBatchCapturingTuckedGlyphs = false
+    private var lastFullScanTime: CFAbsoluteTime = 0
     public private(set) var isMirroredMenuActive: Bool = false
 
     public var onItemsUpdated: (([MenuBarItem]) -> Void)?
@@ -97,11 +98,19 @@ public final class MenuBarEngine {
     }
 
     public func refresh(forceFullScan: Bool = false) {
+        let now = CFAbsoluteTimeGetCurrent()
+        let hasVisibleInCurrent = items.contains { !$0.isInHiddenZone && $0.isManageableItem }
+        let shouldFullScan = forceFullScan || !hasVisibleInCurrent || (now - lastFullScanTime > 6.0)
+        if shouldFullScan {
+            lastFullScanTime = now
+        }
+
         let dividerX: CGFloat? = backend.usesNativePerAppHiding ? nil : hider.triggerFrameAX?.minX
-        let (axFound, ms) = discovery.discover(dividerX: dividerX, forceFullScan: forceFullScan)
+        let (axFound, ms) = discovery.discover(dividerX: dividerX, forceFullScan: shouldFullScan)
         lastDiscoveryMs = ms
 
-        // Build complete Single-Source-of-Truth item list merging AX-discovered items + running tucked apps
+        // Build complete Single-Source-of-Truth item list merging AX-discovered items + running tucked
+        // apps + macOS 27 ControlCenter allowed menu bar apps (so Main Menu Bar drawer NEVER shows 0!)
         let tuckedKeys = store.allTuckedKeys
         let tuckedBundleIDs = Set(tuckedKeys.map { $0.split(separator: "#").first.map(String.init) ?? $0 })
         let nativelyHiddenBundles = backend.usesNativePerAppHiding ? nativeHider.hiddenBundleIDs() : []
@@ -118,8 +127,6 @@ public final class MenuBarEngine {
             seenBundles.insert(item.key.bundleID)
         }
 
-        // Synthesize live entries for any tucked app currently running whose AXExtrasMenuBar is
-        // hidden by macOS 27 (`isAllowed = false` or system overflow) so Niche NEVER loses icons!
         let runningByBundle = Dictionary(
             NSWorkspace.shared.runningApplications.compactMap { app -> (String, NSRunningApplication)? in
                 guard let bid = app.bundleIdentifier, !bid.isEmpty else { return nil }
@@ -128,6 +135,8 @@ public final class MenuBarEngine {
             uniquingKeysWith: { first, _ in first }
         )
 
+        // 1. Synthesize live entries for any tucked app currently running whose AXExtrasMenuBar is
+        // hidden by macOS 27 (`isAllowed = false` or system overflow) so Niche NEVER loses icons!
         for key in tuckedKeys {
             let bid = key.split(separator: "#").first.map(String.init) ?? key
             guard !seenBundles.contains(bid), let running = runningByBundle[bid] else { continue }
@@ -148,6 +157,45 @@ public final class MenuBarEngine {
             )
             merged.append(synthesized)
             seenBundles.insert(bid)
+        }
+
+        // 2. Supplement visible Main Menu Bar apps from macOS 27 Control Center's trackedApplications
+        // so the "主菜单栏" drawer ALWAYS shows live menu bar apps even if AX missed a process or
+        // hasn't finished re-granting after an update!
+        if backend.usesNativePerAppHiding && nativeHider.hasAccess {
+            let selfBundle = Bundle.main.bundleIdentifier ?? "dev.niche.app"
+            let allowedBundles = nativeHider.allowedBundleIDs()
+            var supplemented: [MenuBarItem] = []
+
+            for bid in allowedBundles {
+                guard bid != selfBundle,
+                      !seenBundles.contains(bid),
+                      !allHiddenBundles.contains(bid),
+                      (!bid.hasPrefix("com.apple.") || bid == MenuBarItem.inputMethodBundleID),
+                      let running = runningByBundle[bid] else {
+                    continue
+                }
+                let path = running.bundleURL?.path
+                let isOutside = !bid.hasPrefix("com.apple.")
+                    && (path.map { !$0.hasPrefix("/Applications/") && !$0.hasPrefix("/System/") } ?? false)
+                let visibleItem = MenuBarItem(
+                    key: ItemKey(bundleID: bid, instanceIndex: 0),
+                    pid: running.processIdentifier,
+                    appName: bid == MenuBarItem.inputMethodBundleID ? "输入法" : (running.localizedName ?? bid),
+                    axTitle: "",
+                    axDescription: "",
+                    frame: .zero,
+                    actions: [],
+                    isSystemItem: bid.hasPrefix("com.apple."),
+                    isOutsideApplications: isOutside,
+                    appPath: path,
+                    isInHiddenZone: false
+                )
+                supplemented.append(visibleItem)
+                seenBundles.insert(bid)
+            }
+            supplemented.sort { $0.displayLabel.localizedCaseInsensitiveCompare($1.displayLabel) == .orderedAscending }
+            merged.append(contentsOf: supplemented)
         }
 
         items = merged
@@ -279,9 +327,13 @@ public final class MenuBarEngine {
     }
 
     public func item(atAXPoint point: CGPoint) -> MenuBarItem? {
-        items.first { item in
-            item.frame.width > 0 && item.frame.insetBy(dx: -4, dy: -4).contains(point)
+        if let live = discovery.hitTestMenuBarItem(atAXPoint: point, existingItems: items) {
+            return live
         }
+        // Retry once after a fast warm/full refresh in case menu bar icons shifted since last open
+        let hasCachedFrames = items.contains { $0.frame.width > 0 && !$0.isInHiddenZone }
+        refresh(forceFullScan: !hasCachedFrames)
+        return discovery.hitTestMenuBarItem(atAXPoint: point, existingItems: items)
     }
 
     // MARK: - Zero-Mouse Native Tuck & Release (macOS 27+)

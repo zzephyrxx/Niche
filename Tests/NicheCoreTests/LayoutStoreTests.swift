@@ -137,6 +137,8 @@ struct LayoutStoreTests {
         )
         #expect(ControlCenterPlistCodec.isAllowed(bundleID: "app.monitorcontrol.MonitorControl", inPlistData: restoredData) == true)
         #expect(!ControlCenterPlistCodec.hiddenBundleIDs(inPlistData: restoredData).contains("app.monitorcontrol.MonitorControl"))
+        #expect(ControlCenterPlistCodec.allowedBundleIDs(inPlistData: restoredData).contains("app.monitorcontrol.MonitorControl"))
+        #expect(!ControlCenterPlistCodec.allowedBundleIDs(inPlistData: restoredData).contains("kr.l2mgroup.WinDock"))
     }
 
     @Test("GlassThemeStyle backward-compatible decoding and Input Method manageability")

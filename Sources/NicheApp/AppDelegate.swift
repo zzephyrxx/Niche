@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var dragCoordinator: MenuBarDragCoordinator!
     private var settingsWC: SettingsWindowController?
     private var isTopBarDragActive = false
+    private var didAutoOpenForTopBarDrag = false
 
     init(runSelfTest: Bool) {
         self.runSelfTest = runSelfTest
@@ -138,7 +139,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dragCoordinator.onTopBarDragBegan = { [weak self] grabbed in
             guard let self else { return }
             self.isTopBarDragActive = true
-            self.openAlcove(reason: "顶栏拖入")
+            self.didAutoOpenForTopBarDrag = !self.panel.isVisible
+            if !self.panel.isVisible {
+                self.openAlcove(reason: "顶栏拖入")
+            }
             self.alcoveVC.showTopBarDropInBanner(for: grabbed)
         }
         dragCoordinator.onTopBarDragMoved = { [weak self] _, screenPt in
@@ -147,19 +151,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dragCoordinator.onTopBarDroppedIntoAlcove = { [weak self] grabbed, _ in
             guard let self else { return }
             self.isTopBarDragActive = false
+            self.didAutoOpenForTopBarDrag = false
             let targetGroup = self.alcoveVC.hideTopBarDropInBanner()
             self.engine.tuckItem(grabbed, intoGroupID: targetGroup)
         }
         dragCoordinator.onTopBarDroppedLeftOfNiche = { [weak self] grabbed in
             guard let self else { return }
             self.isTopBarDragActive = false
+            self.didAutoOpenForTopBarDrag = false
             let targetGroup = self.alcoveVC.hideTopBarDropInBanner()
             self.engine.tuckItem(grabbed, intoGroupID: targetGroup)
         }
         dragCoordinator.onTopBarDragCancelled = { [weak self] in
             guard let self else { return }
             self.isTopBarDragActive = false
+            let shouldClose = self.didAutoOpenForTopBarDrag
+            self.didAutoOpenForTopBarDrag = false
             _ = self.alcoveVC.hideTopBarDropInBanner()
+            if shouldClose {
+                self.closeAlcove()
+            }
         }
     }
 
@@ -294,7 +305,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let grouped = store.groupedLiveItems(from: engine.items)
         let displayedTuckedCount = grouped.reduce(0) { $0 + $1.items.count }
         print("[Discovery] Cold: \(coldCount) items in \(String(format: "%.2f", coldMs)) ms | Warm: \(warmCount) items in \(String(format: "%.2f", warmMs)) ms")
+        let visibleMainItems = engine.items.filter { !$0.isInHiddenZone && $0.isManageableItem }
         print("[Completeness] Saved tucked keys=\(store.allTuckedKeys.count) | Displayed in Niche alcove=\(displayedTuckedCount) -> \(grouped.flatMap(\.items).map(\.displayLabel))")
+        print("[MainBar Drawer] Visible manageable items=\(visibleMainItems.count) -> \(visibleMainItems.prefix(8).map(\.displayLabel))")
 
         // Verify all 4 distinct panel materials switch cleanly at runtime
         let originalTheme = store.settings.glassTheme

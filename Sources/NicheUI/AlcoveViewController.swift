@@ -515,8 +515,8 @@ public final class AlcoveViewController: NSViewController {
     public func showTopBarDropInBanner(for item: MenuBarItem) {
         topBarDropTargetItem = item
         isInternalReleaseActive = false
-        topDropLabel.stringValue = "↓ 松手收纳「\(item.displayLabel)」到壁龛"
-        topDropBanner.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.86).cgColor
+        topDropLabel.stringValue = "↓ 拖到此处松手，收纳「\(item.displayLabel)」到壁龛"
+        topDropBanner.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.90).cgColor
         topDropBanner.layer?.borderColor = NSColor.controlAccentColor.cgColor
         topDropLabel.textColor = .white
         rebuildBody()
@@ -524,9 +524,13 @@ public final class AlcoveViewController: NSViewController {
     }
 
     public func updateTopBarDragHover(at screenPoint: CGPoint) {
-        guard topBarDropTargetItem != nil else { return }
+        guard let dragged = topBarDropTargetItem else { return }
         let matched = hitTestGroupID(atScreenPoint: screenPoint)
         highlightGroup(matched)
+        let overPanel = (view.window as? AlcovePanel)?.visibleGlassFrameInScreen.insetBy(dx: -16, dy: -16).contains(screenPoint) ?? false
+        topDropLabel.stringValue = overPanel
+            ? "✓ 松手即可收纳「\(dragged.displayLabel)」到壁龛"
+            : "↓ 拖到此处松手，收纳「\(dragged.displayLabel)」到壁龛"
     }
 
     public func hideTopBarDropInBanner() -> UUID? {
@@ -829,22 +833,32 @@ public final class AlcoveViewController: NSViewController {
             mainBox.addSubview(toggleBtn)
             my += 22
 
-            if !mainBarCollapsed && !visibleItems.isEmpty {
-                my = populateItems(
-                    visibleItems,
-                    into: mainBox,
-                    startY: my,
-                    offsetX: 4,
-                    contentWidth: innerW,
-                    cols: cols,
-                    tileW: tileW,
-                    tileH: tileH,
-                    gap: gridGap,
-                    showNames: showNames,
-                    sourceGroupID: nil,
-                    isFromHiddenZone: false,
-                    iconStyle: iconStyle
-                )
+            if !mainBarCollapsed {
+                if !visibleItems.isEmpty {
+                    my = populateItems(
+                        visibleItems,
+                        into: mainBox,
+                        startY: my,
+                        offsetX: 4,
+                        contentWidth: innerW,
+                        cols: cols,
+                        tileW: tileW,
+                        tileH: tileH,
+                        gap: gridGap,
+                        showNames: showNames,
+                        sourceGroupID: nil,
+                        isFromHiddenZone: false,
+                        iconStyle: iconStyle
+                    )
+                } else {
+                    let hint = makeEmptyWell(
+                        text: "未检测到可见项，请确认设置 → 权限中的「辅助功能」已生效",
+                        width: innerW
+                    )
+                    hint.frame.origin = NSPoint(x: 4, y: my)
+                    mainBox.addSubview(hint)
+                    my += hint.frame.height + 4
+                }
             }
 
             mainBox.frame = NSRect(x: padX - 4, y: mainStartY, width: innerW + 8, height: my + 4)

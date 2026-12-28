@@ -80,13 +80,34 @@ public final class NativeControlCenterHider {
     }
 
     public func isBundleAllowed(_ bundleID: String) -> Bool? {
+        if let raw = liveTrackedApplicationsValue() {
+            return ControlCenterPlistCodec.isAllowed(bundleID: bundleID, inTrackedValue: raw)
+        }
         guard let data = readPlistData() else { return nil }
         return ControlCenterPlistCodec.isAllowed(bundleID: bundleID, inPlistData: data)
     }
 
     public func hiddenBundleIDs() -> Set<String> {
+        if let raw = liveTrackedApplicationsValue() {
+            return ControlCenterPlistCodec.hiddenBundleIDs(inTrackedValue: raw)
+        }
         guard let data = readPlistData() else { return [] }
         return ControlCenterPlistCodec.hiddenBundleIDs(inPlistData: data)
+    }
+
+    /// Returns bundle IDs tracked by macOS 27 Control Center as allowed (visible) on the main menu bar.
+    public func allowedBundleIDs() -> Set<String> {
+        if let raw = liveTrackedApplicationsValue() {
+            return ControlCenterPlistCodec.allowedBundleIDs(inTrackedValue: raw)
+        }
+        guard let data = readPlistData() else { return [] }
+        return ControlCenterPlistCodec.allowedBundleIDs(inPlistData: data)
+    }
+
+    private func liveTrackedApplicationsValue() -> Any? {
+        let domain = Self.controlCenterDomainPath as CFString
+        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        return CFPreferencesCopyValue("trackedApplications" as CFString, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
     }
 
     /// Toggles an app's native macOS 27 menu bar visibility (`isAllowed`) with ZERO mouse dragging

@@ -683,10 +683,10 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     public var onWindowClosed: (() -> Void)?
     public var onLaunchAtLoginToggled: ((Bool) -> Void)?
 
-    private let windowWidth: CGFloat = 700
-    private let labelColWidth: CGFloat = 154
-    private let colGap: CGFloat = 22
-    private let horizontalPad: CGFloat = 36
+    private let windowWidth: CGFloat = 628
+    private let labelColWidth: CGFloat = 104
+    private let colGap: CGFloat = 16
+    private let horizontalPad: CGFloat = 26
 
     private var activePane: SettingsPaneID = .general
     private var isLogoPickerExpanded: Bool = false
@@ -709,7 +709,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         self.engine = engine
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 700, height: 560),
+            contentRect: NSRect(x: 0, y: 0, width: 628, height: 540),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -1329,12 +1329,18 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         var y: CGFloat = 28
 
         let axOK = AXDiscoveryService.isAccessibilityTrusted
+        let axButtons: [(String, Selector)] = axOK
+            ? [("系统设置", #selector(openAXSettings))]
+            : [
+                ("前往授权", #selector(openAXSettings)),
+                ("已开启未生效？", #selector(repairStaleAXPermissionClicked))
+            ]
         y = addPermissionRow(
             label: "辅助功能：",
             statusText: axOK ? "已授权" : "需要授权",
             healthy: axOK,
-            hint: "用于发现顶栏图标与就地展开应用菜单。",
-            buttons: [(axOK ? "系统设置" : "前往授权", #selector(openAXSettings))],
+            hint: "用于发现顶栏图标、顶栏拖入自动弹框与就地展开菜单。",
+            buttons: axButtons,
             to: canvas,
             y: y
         ) + 18
@@ -1835,6 +1841,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         var s = store.settings
         s.showMainBarDrawerInAlcove = sender.state == .on
         store.settings = s
+        if s.showMainBarDrawerInAlcove {
+            engine.refresh(forceFullScan: true)
+        }
         onSettingsChanged?()
     }
 
@@ -1880,6 +1889,26 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
     @objc private func openAXSettings() {
         AXDiscoveryService.openAccessibilitySettings()
+    }
+
+    @objc private func repairStaleAXPermissionClicked() {
+        let alert = NSAlert()
+        alert.messageText = "重置 Niche 的「辅助功能」旧授权记录？"
+        alert.informativeText = "本地签名版本更新后，系统设置里旧开关可能仍显示开启却未放行新版本。重置后仅清除 Niche 自己的旧记录，再由系统重新确认当前版本。"
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "重置并重新授权")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            _ = await AXDiscoveryService.resetStaleAccessibilityEntry()
+            AXDiscoveryService.promptAccessibilityIfNeeded()
+            AXDiscoveryService.openAccessibilitySettings()
+            if self.activePane == .permissions {
+                self.selectPane(.permissions, animated: false)
+            }
+        }
     }
 
     @objc private func requestScopedPlistAccess() {

@@ -24,10 +24,15 @@ public enum ControlCenterPlistCodec {
 
     /// Returns all bundle IDs currently set to `isAllowed == false` in `trackedApplications`.
     public static func hiddenBundleIDs(inPlistData rootData: Data) -> Set<String> {
-        guard let root = try? PropertyListSerialization.propertyList(from: rootData, options: [], format: nil) as? [String: Any],
-              let entries = decodeTrackedArray(from: root["trackedApplications"]) else {
+        guard let root = try? PropertyListSerialization.propertyList(from: rootData, options: [], format: nil) as? [String: Any] else {
             return []
         }
+        return hiddenBundleIDs(inTrackedValue: root["trackedApplications"])
+    }
+
+    /// Returns all bundle IDs currently set to `isAllowed == false` from a raw `trackedApplications` value.
+    public static func hiddenBundleIDs(inTrackedValue rawValue: Any?) -> Set<String> {
+        guard let entries = decodeTrackedArray(from: rawValue) else { return [] }
         var result = Set<String>()
         var idx = 0
         while idx + 1 < entries.count {
@@ -41,6 +46,38 @@ public enum ControlCenterPlistCodec {
             idx += 2
         }
         return result
+    }
+
+    /// Returns all bundle IDs currently set to `isAllowed != false` (visible on the main menu bar)
+    /// in `trackedApplications`.
+    public static func allowedBundleIDs(inPlistData rootData: Data) -> Set<String> {
+        guard let root = try? PropertyListSerialization.propertyList(from: rootData, options: [], format: nil) as? [String: Any] else {
+            return []
+        }
+        return allowedBundleIDs(inTrackedValue: root["trackedApplications"])
+    }
+
+    /// Returns all bundle IDs currently allowed on the main menu bar from a raw `trackedApplications` value.
+    public static func allowedBundleIDs(inTrackedValue rawValue: Any?) -> Set<String> {
+        guard let entries = decodeTrackedArray(from: rawValue) else { return [] }
+        var result = Set<String>()
+        var idx = 0
+        while idx + 1 < entries.count {
+            if let keyDict = entries[idx] as? [String: Any],
+               let valDict = entries[idx + 1] as? [String: Any],
+               let bid = extractBundleID(fromKey: keyDict) ?? extractBundleID(fromValue: valDict),
+               (valDict["isAllowed"] as? Bool) != false {
+                result.insert(bid)
+            }
+            idx += 2
+        }
+        return result
+    }
+
+    /// Reads the `isAllowed` flag for a given `bundleID` directly from a raw `trackedApplications` value.
+    public static func isAllowed(bundleID: String, inTrackedValue rawValue: Any?) -> Bool? {
+        guard let entries = decodeTrackedArray(from: rawValue) else { return nil }
+        return findIsAllowed(bundleID: bundleID, in: entries)
     }
 
     /// Updates `isAllowed` for `bundleID` inside the `trackedApplications` value (accepting either raw
