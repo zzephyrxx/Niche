@@ -5,6 +5,8 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_CONFIG="${1:-release}"
 APP_NAME="Niche"
 APP_BUNDLE="$ROOT_DIR/build/${APP_NAME}.app"
+VERSION="${NICHE_VERSION:-1.0.0}"
+BUILD_NUMBER="${NICHE_BUILD_NUMBER:-1}"
 
 cd "$ROOT_DIR"
 swift build -c "$BUILD_CONFIG" --product "$APP_NAME"
@@ -22,7 +24,14 @@ if [[ -d "$ROOT_DIR/icons" ]]; then
     cp "$ROOT_DIR/icons/"*.svg "$APP_BUNDLE/Contents/Resources/icons/" 2>/dev/null || true
 fi
 
-cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
+# Generate crisp macOS AppIcon.icns directly from Niche-Peek.svg
+if [[ -f "$ROOT_DIR/icons/Niche-Peek.svg" && -f "$ROOT_DIR/Scripts/generate-app-icon.swift" ]]; then
+    swift "$ROOT_DIR/Scripts/generate-app-icon.swift" \
+        "$ROOT_DIR/icons/Niche-Peek.svg" \
+        "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+fi
+
+cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -33,6 +42,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
     <string>Niche</string>
     <key>CFBundleExecutable</key>
     <string>Niche</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>dev.niche.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -42,9 +53,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>${BUILD_NUMBER}</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
     <key>LSUIElement</key>

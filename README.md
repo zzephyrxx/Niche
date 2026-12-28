@@ -54,6 +54,9 @@ swift test
 # 编译并打包 Release 版 build/Niche.app
 ./Scripts/bundle-app.sh release
 
+# 打包为可分发的 macOS DMG 安装包（输出到 dist/Niche-1.0.0-macOS-arm64.dmg）
+./Scripts/build-dmg.sh
+
 # 启动 Niche
 open build/Niche.app
 ```
