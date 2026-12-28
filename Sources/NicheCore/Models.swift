@@ -122,7 +122,7 @@ public enum LogoColorMode: String, Codable, CaseIterable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .monochrome: return "单色（菜单栏白色）"
+        case .monochrome: return "单色"
         case .solid: return "自定义纯色"
         case .gradient: return "自定义渐变色"
         }
@@ -204,17 +204,17 @@ public enum GlassThemeStyle: String, Codable, CaseIterable, Sendable {
         switch self {
         case .auto: return "跟随系统"
         case .clear: return "清透玻璃"
-        case .regular: return "标准玻璃"
-        case .tinted: return "柔雾玻璃"
+        case .regular: return "磨砂玻璃"
+        case .tinted: return "柔雾微透"
         }
     }
 
     public var shortCaption: String {
         switch self {
-        case .auto: return "同步系统强度"
-        case .clear: return "高透折射"
-        case .regular: return "原生均衡"
-        case .tinted: return "高可读磨砂"
+        case .auto: return "原生交互液态玻璃"
+        case .clear: return "纯净光学折射"
+        case .regular: return "经典高斯通透"
+        case .tinted: return "高可读柔雾"
         }
     }
 

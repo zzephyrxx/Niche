@@ -292,6 +292,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         print("[Discovery] Cold: \(coldCount) items in \(String(format: "%.2f", coldMs)) ms | Warm: \(warmCount) items in \(String(format: "%.2f", warmMs)) ms")
         print("[Completeness] Saved tucked keys=\(store.allTuckedKeys.count) | Displayed in Niche alcove=\(displayedTuckedCount) -> \(grouped.flatMap(\.items).map(\.displayLabel))")
 
+        // Verify all 4 distinct panel materials switch cleanly at runtime
+        let originalTheme = store.settings.glassTheme
+        var materialSummary: [String] = []
+        for theme in GlassThemeStyle.allCases {
+            panel.applyGlassTheme(theme)
+            materialSummary.append("\(theme.displayName)=\(panel.activeMaterialName)")
+        }
+        panel.applyGlassTheme(originalTheme)
+        print("[Materials] " + materialSummary.joined(separator: " | "))
+        print("[Permissions] AX=\(AXDiscoveryService.isAccessibilityTrusted) | NativeHider=\(engine.nativeHider.hasAccess) | ScreenRecording=\(LiveIconCapture.hasScreenRecordingPermission)")
+
         // Render both Grid and List Pure AppKit Liquid Glass views
         alcoveVC.reloadData()
         panel.showAnchored(below: engine.hider.triggerFrameAppKit, preferredSize: alcoveVC.preferredPanelSize)

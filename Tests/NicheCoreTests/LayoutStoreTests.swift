@@ -80,20 +80,6 @@ struct LayoutStoreTests {
         #expect(store.groups[0].itemKeys.contains("app.two#0"))
     }
 
-    @Test("JSON export and import round-trip")
-    func exportImportJSONRoundTrip() throws {
-        let (dir, url) = try makeTempStorage()
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        let store1 = LayoutStore(storageURL: url)
-        store1.tuckItem(key: "io.github.clash#0")
-        let data = try store1.exportJSONData()
-
-        let store2 = LayoutStore(storageURL: dir.appendingPathComponent("imported.json"))
-        try store2.importJSONData(data)
-        #expect(store2.document == store1.document)
-    }
-
     @Test("Syncing live hidden items preserves offline apps")
     func syncHiddenItemsPreservesOfflineApps() throws {
         let (dir, url) = try makeTempStorage()
@@ -191,6 +177,8 @@ struct LayoutStoreTests {
         let roundTripped = try JSONDecoder().decode(NicheSettings.self, from: encoded)
         #expect(roundTripped == custom)
         #expect(NicheLogoOption.builtIn.count == 9)
+        #expect(LogoColorMode.monochrome.displayName == "单色")
+        #expect(GlassThemeStyle.allCases.map(\.displayName) == ["跟随系统", "清透玻璃", "磨砂玻璃", "柔雾微透"])
 
         // Input Method (`com.apple.TextInputMenuAgent`) must be a first-class manageable item with friendly label
         let ime = MenuBarItem(

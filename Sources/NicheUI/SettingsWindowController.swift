@@ -2,7 +2,6 @@ import AppKit
 import NicheCore
 import NicheMenuBarEngine
 import QuartzCore
-import UniformTypeIdentifiers
 
 private enum SettingsPaneID: String, CaseIterable {
     case general
@@ -336,23 +335,32 @@ private final class AlcoveLivePreviewStage: NSView {
 
         let cols = max(3, min(settings.gridColumns, 5))
         let panelW: CGFloat = settings.showAppNames ? 196 : CGFloat(cols) * 35 + 30
-        let panelH: CGFloat = settings.showAppNames ? 128 : (cols == 5 ? 98 : 122)
+        let panelH: CGFloat = settings.showAppNames ? 124 : (cols == 5 ? 96 : 118)
+        let availH = b.height - barH
         let panelRect = NSRect(
             x: (b.width - panelW) / 2,
-            y: b.height - barH - 8 - panelH,
+            y: max(12, (availH - panelH) / 2),
             width: panelW,
             height: panelH
         )
 
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let glassAlpha: CGFloat
+        let specularRimAlpha: CGFloat
         switch settings.glassTheme {
-        case .clear: glassAlpha = isDark ? 0.24 : 0.22
-        case .regular: glassAlpha = isDark ? 0.46 : 0.48
-        case .tinted: glassAlpha = isDark ? 0.72 : 0.78
+        case .clear:
+            glassAlpha = isDark ? 0.16 : 0.14
+            specularRimAlpha = 0.65
         case .auto:
             let t = CGFloat(SystemGlassEnvironment.currentSystemTintAmount() ?? 0.5)
-            glassAlpha = (isDark ? 0.26 : 0.24) + t * 0.48
+            glassAlpha = (isDark ? 0.24 : 0.22) + t * 0.44
+            specularRimAlpha = 0.52
+        case .regular:
+            glassAlpha = isDark ? 0.50 : 0.56
+            specularRimAlpha = 0.28
+        case .tinted:
+            glassAlpha = isDark ? 0.80 : 0.86
+            specularRimAlpha = 0.18
         }
 
         let panelPath = NSBezierPath(roundedRect: panelRect, xRadius: 15, yRadius: 15)
@@ -368,8 +376,8 @@ private final class AlcoveLivePreviewStage: NSView {
             ctx.clip(using: .evenOdd)
             ctx.setShadow(
                 offset: CGSize(width: 0, height: -6),
-                blur: 14,
-                color: CGColor(red: 0, green: 0, blue: 0, alpha: isDark ? 0.42 : 0.24)
+                blur: 16,
+                color: CGColor(red: 0, green: 0, blue: 0, alpha: isDark ? 0.52 : 0.34)
             )
             ctx.addPath(cgPanel)
             ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
@@ -383,16 +391,26 @@ private final class AlcoveLivePreviewStage: NSView {
         fillBase.setFill()
         panelPath.fill()
 
+        // Subtle luminous sheen for native Liquid Glass modes (.auto / .clear)
+        if settings.glassTheme == .clear || settings.glassTheme == .auto {
+            if let sheen = NSGradient(
+                starting: NSColor.white.withAlphaComponent(settings.glassTheme == .clear ? 0.24 : 0.16),
+                ending: NSColor.white.withAlphaComponent(0.0)
+            ) {
+                sheen.draw(in: panelPath, angle: -90)
+            }
+        }
+
         if settings.panelBorderEnabled {
-            let rimColor = (isDark || glassAlpha < 0.40)
-                ? NSColor.white.withAlphaComponent(0.50)
+            let rimColor = (isDark || glassAlpha < 0.45)
+                ? NSColor.white.withAlphaComponent(specularRimAlpha)
                 : NSColor.black.withAlphaComponent(0.16)
             rimColor.setStroke()
             panelPath.lineWidth = 0.75
             panelPath.stroke()
         }
 
-        let textInk: NSColor = (isDark || glassAlpha < 0.36)
+        let textInk: NSColor = (isDark || glassAlpha < 0.40)
             ? NSColor.white.withAlphaComponent(0.92)
             : NSColor(srgbRed: 0.12, green: 0.14, blue: 0.18, alpha: 0.92)
 
@@ -441,15 +459,6 @@ private final class AlcoveLivePreviewStage: NSView {
                 drawIcon(img, in: NSRect(x: ix, y: iy, width: 23, height: 23), ink: textInk)
             }
         }
-
-        let rimTag = settings.panelBorderEnabled ? "细边框" : "无边框"
-        let shdTag = settings.panelShadowEnabled ? "柔和阴影" : "无阴影"
-        let note = "实时效果 · \(settings.glassTheme.displayName) · \(rimTag) · \(shdTag)" as NSString
-        let noteAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11, weight: .medium),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.88)
-        ]
-        note.draw(at: NSPoint(x: 14, y: 10), withAttributes: noteAttrs)
     }
 
     private func drawIcon(_ img: NSImage, in rect: NSRect, ink: NSColor) {
@@ -468,7 +477,7 @@ private final class AlcoveLivePreviewStage: NSView {
     }
 }
 
-// MARK: - Selectable Custom SVG Logo Tile
+// MARK: - Selectable Custom SVG Logo Tile (Icon-Only, Clean & Minimal)
 
 @MainActor
 private final class CustomLogoTileView: NSView {
@@ -478,7 +487,6 @@ private final class CustomLogoTileView: NSView {
     var onSelect: ((String) -> Void)?
 
     private let iconView = NSImageView()
-    private let nameLabel = NSTextField(labelWithString: "")
 
     init(option: NicheLogoOption, selected: Bool, colorConfig: LogoAppearanceConfig, frame: NSRect) {
         self.option = option
@@ -488,18 +496,17 @@ private final class CustomLogoTileView: NSView {
 
         wantsLayer = true
         layer?.cornerRadius = 10
-        toolTip = option.id
+        toolTip = "\(option.displayName)（\(option.id)）"
 
         iconView.imageScaling = .scaleProportionallyDown
-        iconView.frame = NSRect(x: (frame.width - 24) / 2, y: frame.height - 34, width: 24, height: 24)
+        let iconSide: CGFloat = 24
+        iconView.frame = NSRect(
+            x: (frame.width - iconSide) / 2,
+            y: (frame.height - iconSide) / 2,
+            width: iconSide,
+            height: iconSide
+        )
         addSubview(iconView)
-
-        nameLabel.stringValue = option.displayName
-        nameLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-        nameLabel.alignment = .center
-        nameLabel.lineBreakMode = .byTruncatingTail
-        nameLabel.frame = NSRect(x: 4, y: 7, width: frame.width - 8, height: 15)
-        addSubview(nameLabel)
 
         refreshLogoImage()
         updateVisual()
@@ -525,7 +532,7 @@ private final class CustomLogoTileView: NSView {
             primaryHex: colorConfig.primaryHex,
             secondaryHex: colorConfig.secondaryHex
         )
-        let img = NicheLogoRenderer.shared.image(config: previewCfg, pointSize: NSSize(width: 22, height: 22))
+        let img = NicheLogoRenderer.shared.image(config: previewCfg, pointSize: NSSize(width: 24, height: 24))
         iconView.image = img
         updateVisual()
     }
@@ -534,17 +541,15 @@ private final class CustomLogoTileView: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isMono = self.colorConfig.colorMode == .monochrome
             if self.isSelected {
-                self.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.11).cgColor
+                self.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.12).cgColor
                 self.layer?.borderColor = NSColor.controlAccentColor.cgColor
                 self.layer?.borderWidth = 1.5
                 self.iconView.contentTintColor = isMono ? .controlAccentColor : nil
-                self.nameLabel.textColor = .controlAccentColor
             } else {
                 self.layer?.backgroundColor = NicheSettingsTheme.elevatedSurface.cgColor
                 self.layer?.borderColor = NicheSettingsTheme.subtleBorder.cgColor
                 self.layer?.borderWidth = 0.5
-                self.iconView.contentTintColor = isMono ? NSColor.labelColor.withAlphaComponent(0.82) : nil
-                self.nameLabel.textColor = .secondaryLabelColor
+                self.iconView.contentTintColor = isMono ? NSColor.labelColor.withAlphaComponent(0.84) : nil
             }
         }
     }
@@ -554,13 +559,13 @@ private final class CustomLogoTileView: NSView {
 @MainActor
 private final class LogoExpandToggleTile: NSView {
     private let iconView = NSImageView()
-    private let label = NSTextField(labelWithString: "")
     var onToggle: (() -> Void)?
 
     init(expanded: Bool, hiddenCount: Int, frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layer?.cornerRadius = 10
+        toolTip = expanded ? "收起更多图标" : "展开其余 \(hiddenCount) 个图标"
 
         let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
         iconView.image = NSImage(
@@ -569,15 +574,13 @@ private final class LogoExpandToggleTile: NSView {
         )?.withSymbolConfiguration(cfg)
         iconView.imageScaling = .scaleProportionallyDown
         iconView.contentTintColor = .secondaryLabelColor
-        iconView.frame = NSRect(x: (frame.width - 20) / 2, y: frame.height - 32, width: 20, height: 20)
+        iconView.frame = NSRect(
+            x: (frame.width - 22) / 2,
+            y: (frame.height - 22) / 2,
+            width: 22,
+            height: 22
+        )
         addSubview(iconView)
-
-        label.stringValue = expanded ? "收起" : "更多 +\(hiddenCount)"
-        label.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-        label.textColor = .secondaryLabelColor
-        label.alignment = .center
-        label.frame = NSRect(x: 4, y: 7, width: frame.width - 8, height: 15)
-        addSubview(label)
 
         applyColors()
     }
@@ -723,6 +726,26 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         onWindowClosed?()
     }
 
+    private var lastPermissionSnapshot: (ax: Bool, fda: Bool, sr: Bool)?
+
+    public func windowDidBecomeKey(_ notification: Notification) {
+        // Automatically re-check live permissions when returning from macOS System Settings
+        guard activePane == .permissions || activePane == .appearance else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let sr = await LiveIconCapture.verifyScreenRecordingLive(allowScreenCaptureKitProbe: false)
+            let snap = (AXDiscoveryService.isAccessibilityTrusted, self.engine.nativeHider.hasAccess, sr)
+            if self.activePane == .permissions {
+                let changed = self.lastPermissionSnapshot.map { $0 != snap } ?? true
+                if changed {
+                    self.selectPane(.permissions, animated: false)
+                }
+            } else if self.activePane == .appearance {
+                self.monoCaptureHintLabel?.stringValue = self.monoCaptureStatusText()
+            }
+        }
+    }
+
     // MARK: - NSToolbarDelegate
 
     public func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -820,19 +843,19 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         menuBarPreview = preview
         y = addTwoColumnRow(label: "顶栏效果：", control: preview, to: canvas, y: y, topAligned: true) + 20
 
-        // Compact 3-Logo Picker + Expand/Collapse Drawer ("只展示三个，其他的收纳起来")
+        // Compact 3-Logo Picker + Expand/Collapse Drawer (icon-only tiles)
         let allLogos = NicheLogoRenderer.shared.availableLogos()
         let pickerView = buildCompactOrExpandedLogoPicker(allLogos: allLogos, settings: s)
-        y = addTwoColumnRow(label: "菜单栏 Logo：", control: pickerView, to: canvas, y: y, topAligned: true) + 20
+        y = addTwoColumnRow(label: "图标样式：", control: pickerView, to: canvas, y: y, topAligned: true) + 20
 
-        // Logo Coloring Mode (taller .regular segmented control)
+        // Logo Coloring Mode
         let colorSeg = makeSegmented(
-            labels: ["单色（默认白色）", "自定义纯色", "自定义渐变色"],
+            labels: ["单色", "自定义纯色", "自定义渐变色"],
             selected: LogoColorMode.allCases.firstIndex(of: s.logoColorMode) ?? 0,
-            width: 348,
+            width: 304,
             action: #selector(logoColorModeChanged(_:))
         )
-        y = addTwoColumnRow(label: "图标上色：", control: colorSeg, to: canvas, y: y) + 12
+        y = addTwoColumnRow(label: "图标颜色：", control: colorSeg, to: canvas, y: y) + 12
 
         let paletteH: CGFloat = s.logoColorMode == .monochrome ? 20 : 38
         let paletteHost = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: paletteH))
@@ -903,7 +926,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     private func buildCompactOrExpandedLogoPicker(allLogos: [NicheLogoOption], settings: NicheSettings) -> NSView {
         logoTiles.removeAll()
         let gap: CGFloat = 10
-        let tileH: CGFloat = 62
+        let tileH: CGFloat = 48
 
         if !isLogoPickerExpanded {
             // Pick top 3 (always ensuring the user's currently selected logo is visible among the 3!)
@@ -1101,14 +1124,14 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         let stage = AlcoveLivePreviewStage(
             settings: s,
             sampleItems: liveSamples,
-            frame: NSRect(x: 0, y: 0, width: controlColW, height: 178)
+            frame: NSRect(x: 0, y: 0, width: controlColW, height: 164)
         )
         alcovePreview = stage
         y = addTwoColumnRow(label: "效果实例：", control: stage, to: canvas, y: y, topAligned: true) + 22
 
         y = addSectionDivider(to: canvas, y: y) + 20
 
-        // Liquid Glass Material
+        // Surface Material
         let glassBlock = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 54))
         let glassSeg = makeSegmented(
             labels: GlassThemeStyle.allCases.map(\.displayName),
@@ -1124,7 +1147,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         syncNote.frame = NSRect(x: 2, y: 34, width: controlColW - 4, height: 18)
         glassBlock.addSubview(syncNote)
         glassSyncLabel = syncNote
-        y = addTwoColumnRow(label: "液态玻璃材质：", control: glassBlock, to: canvas, y: y, topAligned: true) + 18
+        y = addTwoColumnRow(label: "材质：", control: glassBlock, to: canvas, y: y, topAligned: true) + 18
 
         // Panel Rim & Clean Rounded Shadow
         let chromeRow = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 24))
@@ -1280,30 +1303,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         delBtn.frame = NSRect(x: 204, y: 164, width: 68, height: 28)
         groupCard.addSubview(delBtn)
 
-        y = addTwoColumnRow(label: "壁龛分组：", control: groupCard, to: canvas, y: y, topAligned: true) + 22
-
-        y = addSectionDivider(to: canvas, y: y) + 20
-
-        let backupRow = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 56))
-        let expBtn = makeButton("导出 JSON…", action: #selector(exportJSONClicked))
-        expBtn.frame = NSRect(x: 0, y: 0, width: 108, height: 28)
-        let impBtn = makeButton("导入 JSON…", action: #selector(importJSONClicked))
-        impBtn.frame = NSRect(x: 118, y: 0, width: 108, height: 28)
-        let rstBtn = makeButton("恢复默认", action: #selector(resetClicked))
-        rstBtn.frame = NSRect(x: 236, y: 0, width: 92, height: 28)
-        backupRow.addSubview(expBtn)
-        backupRow.addSubview(impBtn)
-        backupRow.addSubview(rstBtn)
-        let backupHint = NSTextField(labelWithString: "配置文件原子写入 ~/Library/Application Support/Niche/layout.json")
-        backupHint.font = NSFont.systemFont(ofSize: 12)
-        backupHint.textColor = .secondaryLabelColor
-        backupHint.frame = NSRect(x: 2, y: 36, width: controlColW - 4, height: 18)
-        backupRow.addSubview(backupHint)
-        y = addTwoColumnRow(label: "配置备份：", control: backupRow, to: canvas, y: y, topAligned: true) + 18
-
-        let kbBtn = makeButton("打开系统键盘设置…", action: #selector(openInputSettingsClicked))
-        kbBtn.frame = NSRect(x: 0, y: 0, width: 158, height: 28)
-        y = addTwoColumnRow(label: "系统输入法：", control: kbBtn, to: canvas, y: y) + 30
+        y = addTwoColumnRow(label: "壁龛分组：", control: groupCard, to: canvas, y: y, topAligned: true) + 30
 
         canvas.frame = NSRect(x: 0, y: 0, width: windowWidth, height: y)
         return canvas
@@ -1341,12 +1341,19 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         ) + 20
 
         let srOK = LiveIconCapture.hasScreenRecordingPermission
+        lastPermissionSnapshot = (axOK, fdaOK, srOK)
+        let srButtons: [(String, Selector)] = srOK
+            ? [("系统设置", #selector(openSRSettings))]
+            : [
+                ("检测 / 授权", #selector(verifyOrOpenSRSettings)),
+                ("已开启未生效？", #selector(repairStaleSRPermissionClicked))
+            ]
         y = addPermissionRow(
             label: "屏幕录制：",
-            statusText: srOK ? "已授权" : "按需开启",
+            statusText: srOK ? "已授权" : "未生效",
             healthy: srOK,
-            hint: "用于采集各应用真实的「原生单色菜单栏图标」；仅使用彩色原色图标模式时可关闭。",
-            buttons: [("系统设置", #selector(openSRSettings))],
+            hint: "用于采集应用真实的「原生单色菜单栏图标」（仅用彩色图标时可不开启）；更新应用后若系统开关已开但未生效，可点右侧重新授权。",
+            buttons: srButtons,
             to: canvas,
             y: y
         ) + 22
@@ -1514,7 +1521,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         to canvas: NSView,
         y: CGFloat
     ) -> CGFloat {
-        let block = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 68))
+        let block = FlippedGroupView(frame: NSRect(x: 0, y: 0, width: controlColW, height: 74))
 
         let pill = makeStatusPill(text: statusText, healthy: healthy)
         pill.frame.origin = NSPoint(x: 0, y: 3)
@@ -1533,7 +1540,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         let desc = NSTextField(wrappingLabelWithString: hint)
         desc.font = NSFont.systemFont(ofSize: 12)
         desc.textColor = .secondaryLabelColor
-        desc.frame = NSRect(x: 0, y: 36, width: controlColW, height: 32)
+        desc.frame = NSRect(x: 0, y: 36, width: controlColW, height: 36)
         block.addSubview(desc)
 
         return addTwoColumnRow(label: label, control: block, to: canvas, y: y, topAligned: true)
@@ -1597,9 +1604,16 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func glassNoteText(for theme: GlassThemeStyle) -> String {
-        theme == .auto
-            ? "\(SystemGlassEnvironment.localizedSummary()) · 自动随系统强度联动"
-            : "已固定「\(theme.displayName)」· \(SystemGlassEnvironment.localizedSummary())"
+        switch theme {
+        case .auto:
+            return "\(SystemGlassEnvironment.localizedSummary()) · 原生交互液态玻璃"
+        case .clear:
+            return "纯净光学折射液态玻璃 · 极高通透质感"
+        case .regular:
+            return "经典高斯磨砂玻璃 · 通透与清晰度均衡"
+        case .tinted:
+            return "高可读柔雾质感 · 任意壁纸下依然清晰易读"
+        }
     }
 
     private func monoCaptureStatusText() -> String {
@@ -1850,35 +1864,6 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         onSettingsChanged?()
     }
 
-    @objc private func openInputSettingsClicked() {
-        InputSourceBridge.openKeyboardInputSettings()
-    }
-
-    @objc private func exportJSONClicked() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "niche-layout.json"
-        if panel.runModal() == .OK, let url = panel.url, let data = try? store.exportJSONData() {
-            try? data.write(to: url, options: .atomic)
-        }
-    }
-
-    @objc private func importJSONClicked() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        if panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf: url) {
-            try? store.importJSONData(data)
-            groupTable?.reloadData()
-            onSettingsChanged?()
-        }
-    }
-
-    @objc private func resetClicked() {
-        store.resetToDefault()
-        groupTable?.reloadData()
-        onSettingsChanged?()
-    }
-
     @objc private func openAXSettings() {
         AXDiscoveryService.openAccessibilitySettings()
     }
@@ -1897,6 +1882,42 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
     @objc private func openSRSettings() {
         LiveIconCapture.openScreenRecordingSettings()
+    }
+
+    @objc private func verifyOrOpenSRSettings() {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let granted = await LiveIconCapture.verifyScreenRecordingLive(allowScreenCaptureKitProbe: true)
+            if granted {
+                self.engine.captureMissingVisibleGlyphsAsync(forceEvenInColorMode: true)
+                if self.activePane == .permissions {
+                    self.selectPane(.permissions, animated: false)
+                }
+            } else {
+                LiveIconCapture.requestScreenRecordingPermission()
+                LiveIconCapture.openScreenRecordingSettings()
+            }
+        }
+    }
+
+    @objc private func repairStaleSRPermissionClicked() {
+        let alert = NSAlert()
+        alert.messageText = "重置 Niche 的「屏幕录制」旧授权记录？"
+        alert.informativeText = "本地签名版本更新后，macOS 可能仍显示旧开关为开启状态，却未对新版本放行。点击重置后仅会清除 Niche 自己的旧记录，随后由系统重新向你确认授权。"
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "重置并重新授权")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            _ = await LiveIconCapture.resetStaleScreenRecordingEntry()
+            LiveIconCapture.requestScreenRecordingPermission()
+            LiveIconCapture.openScreenRecordingSettings()
+            if self.activePane == .permissions {
+                self.selectPane(.permissions, animated: false)
+            }
+        }
     }
 
     @objc private func revealConfigInFinder() {

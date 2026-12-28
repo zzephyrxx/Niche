@@ -32,8 +32,95 @@ public final class LiveIconCapture {
         preloadDiskGlyphs()
     }
 
+    private static var liveVerifiedGranted: Bool?
+
+    /// Accurate Screen Recording permission check combining CoreGraphics preflight,
+    /// zero-prompt `CGWindowListCopyWindowInfo` cross-process window-name visibility
+    /// (which immediately reflects grants made while Niche is running, unlike cached
+    /// `CGPreflightScreenCaptureAccess()`), and verified `ScreenCaptureKit` results.
     public static var hasScreenRecordingPermission: Bool {
-        CGPreflightScreenCaptureAccess()
+        if CGPreflightScreenCaptureAccess() {
+            liveVerifiedGranted = true
+            return true
+        }
+        if liveVerifiedGranted == true {
+            return true
+        }
+        if hasLiveWindowNameAccess() {
+            liveVerifiedGranted = true
+            return true
+        }
+        return false
+    }
+
+    /// Zero-prompt live TCC check: macOS only exposes `kCGWindowName` for windows belonging
+    /// to other applications when Screen Recording permission is currently active for this binary.
+    private static func hasLiveWindowNameAccess() -> Bool {
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        let opts: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] else {
+            return false
+        }
+        for info in list {
+            guard let pid = info[kCGWindowOwnerPID as String] as? Int32, pid != myPID else { continue }
+            let owner = info[kCGWindowOwnerName as String] as? String ?? ""
+            if owner == "Window Server" || owner == "Dock" || owner == "Control Center" {
+                continue
+            }
+            if let name = info[kCGWindowName as String] as? String, !name.isEmpty {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Re-verifies Screen Recording status live against `ScreenCaptureKit` (called when the user
+    /// opens Permissions settings, returns from System Settings, or explicitly clicks re-check).
+    @discardableResult
+    public static func verifyScreenRecordingLive(allowScreenCaptureKitProbe: Bool = false) async -> Bool {
+        if CGPreflightScreenCaptureAccess() || hasLiveWindowNameAccess() {
+            liveVerifiedGranted = true
+            return true
+        }
+        guard allowScreenCaptureKitProbe else {
+            liveVerifiedGranted = false
+            return false
+        }
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            let ok = !content.displays.isEmpty
+            liveVerifiedGranted = ok
+            return ok
+        } catch {
+            liveVerifiedGranted = false
+            return false
+        }
+    }
+
+    /// Resets ONLY Niche's own stale ad-hoc `ScreenCapture` TCC entry via Apple's documented
+    /// `/usr/bin/tccutil reset ScreenCapture dev.niche.app` — strictly invoked only after explicit
+    /// user confirmation when System Settings displays the old switch ON for an earlier build.
+    public static func resetStaleScreenRecordingEntry() async -> Bool {
+        guard let bundleID = Bundle.main.bundleIdentifier, bundleID == "dev.niche.app" else {
+            return false
+        }
+        liveVerifiedGranted = false
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+                proc.arguments = ["reset", "ScreenCapture", bundleID]
+                proc.standardOutput = FileHandle.nullDevice
+                proc.standardError = FileHandle.nullDevice
+                do {
+                    try proc.run()
+                    proc.waitUntilExit()
+                    continuation.resume(returning: proc.terminationStatus == 0)
+                } catch {
+                    continuation.resume(returning: false)
+                }
+            }
+        }
     }
 
     public static func requestScreenRecordingPermission() {
@@ -137,6 +224,7 @@ public final class LiveIconCapture {
         let scale = mainScreen.backingScaleFactor
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            Self.liveVerifiedGranted = !content.displays.isEmpty
             guard let display = content.displays.first(where: { $0.frame.intersects(mainScreen.frame) }) ?? content.displays.first else {
                 return 0
             }

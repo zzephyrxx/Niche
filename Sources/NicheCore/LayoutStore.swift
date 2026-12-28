@@ -126,23 +126,6 @@ public final class LayoutStore {
         persistAndNotify()
     }
 
-    public func resetToDefault() {
-        document = NicheLayoutDocument()
-        persistAndNotify()
-    }
-
-    public func exportJSONData() throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(document)
-    }
-
-    public func importJSONData(_ data: Data) throws {
-        let decoded = try JSONDecoder().decode(NicheLayoutDocument.self, from: data)
-        document = decoded.groups.isEmpty ? NicheLayoutDocument(settings: decoded.settings) : decoded
-        persistAndNotify()
-    }
-
     /// Resolves live running items belonging to each group, preserving saved order.
     /// Treats `group.itemKeys` as the single source of truth so tucked apps NEVER disappear
     /// from Niche even when macOS 27 hides their `AXExtrasMenuBar` entry.
