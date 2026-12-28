@@ -3,8 +3,8 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-// Renders Niche's macOS App Icon (.iconset -> AppIcon.icns) directly from `icons/Niche-Peek.svg`
-// onto a macOS-standard continuous squircle with crisp vector fidelity across 16px–1024px.
+// Renders Niche's macOS App Icon (.iconset -> AppIcon.icns) in Variant A ("瓷白墨影"):
+// Crisp porcelain white squircle (#FFFFFF -> #EFF1F5) + deep charcoal Niche-Peek vector mark (#1C1D21 -> #121316).
 
 guard CommandLine.arguments.count >= 3 else {
     fputs("Usage: generate-app-icon.swift <input-svg> <output-icns>\n", stderr)
@@ -154,68 +154,55 @@ func renderIconPNG(pixels: Int) -> Data? {
     ctx.interpolationQuality = .high
 
     let s = CGFloat(pixels)
-    // macOS standard icon safe canvas (~81% inset squircle)
     let inset = s * 0.095
     let squircleRect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
     let cornerR = squircleRect.width * 0.225
     let squircle = CGPath(roundedRect: squircleRect, cornerWidth: cornerR, cornerHeight: cornerR, transform: nil)
 
-    // Subtle soft drop shadow beneath icon tile
+    // Soft macOS Dock elevation shadow
     ctx.saveGState()
     ctx.setShadow(
         offset: CGSize(width: 0, height: -s * 0.018),
-        blur: s * 0.038,
-        color: CGColor(red: 0.05, green: 0.08, blue: 0.20, alpha: 0.30)
+        blur: s * 0.042,
+        color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.20)
     )
     ctx.addPath(squircle)
-    ctx.setFillColor(CGColor(red: 0.14, green: 0.24, blue: 0.56, alpha: 1))
+    ctx.setFillColor(CGColor(red: 0.937, green: 0.945, blue: 0.961, alpha: 1.0))
     ctx.fillPath()
     ctx.restoreGState()
 
-    // Refined obsidian-indigo-sapphire gradient surface
+    // Variant A ("瓷白墨影"): Crisp porcelain white vertical light gradient (#FFFFFF -> #EFF1F5)
     ctx.saveGState()
     ctx.addPath(squircle)
     ctx.clip()
-    let cTop = CGColor(red: 0.22, green: 0.45, blue: 0.96, alpha: 1.0)
-    let cMid = CGColor(red: 0.28, green: 0.34, blue: 0.88, alpha: 1.0)
-    let cBot = CGColor(red: 0.16, green: 0.20, blue: 0.48, alpha: 1.0)
-    if let grad = CGGradient(colorsSpace: cs, colors: [cBot, cMid, cTop] as CFArray, locations: [0.0, 0.52, 1.0]) {
+    let bgTop = CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+    let bgBot = CGColor(red: 0.937, green: 0.945, blue: 0.961, alpha: 1.0)
+    if let grad = CGGradient(colorsSpace: cs, colors: [bgBot, bgTop] as CFArray, locations: [0.0, 1.0]) {
         ctx.drawLinearGradient(
             grad,
-            start: CGPoint(x: squircleRect.minX, y: squircleRect.minY),
-            end: CGPoint(x: squircleRect.maxX, y: squircleRect.maxY),
+            start: CGPoint(x: squircleRect.midX, y: squircleRect.minY),
+            end: CGPoint(x: squircleRect.midX, y: squircleRect.maxY),
             options: []
         )
     }
 
-    // Soft glass highlight sheen along top edge
-    let sheenCenter = CGPoint(x: squircleRect.midX, y: squircleRect.maxY + squircleRect.height * 0.12)
-    if let sheen = CGGradient(
-        colorsSpace: cs,
-        colors: [CGColor(red: 1, green: 1, blue: 1, alpha: 0.28), CGColor(red: 1, green: 1, blue: 1, alpha: 0.0)] as CFArray,
-        locations: [0.0, 1.0]
-    ) {
-        ctx.drawRadialGradient(
-            sheen,
-            startCenter: sheenCenter,
-            startRadius: 0,
-            endCenter: sheenCenter,
-            endRadius: squircleRect.width * 0.85,
-            options: []
-        )
-    }
-    ctx.restoreGState()
-
-    // Delicate inner specular rim stroke
-    ctx.saveGState()
+    // Crisp inner specular rim highlight
     ctx.addPath(squircle)
-    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.24))
-    ctx.setLineWidth(max(1.0, s * 0.008))
+    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.88))
+    ctx.setLineWidth(max(1.0, s * 0.014))
     ctx.strokePath()
     ctx.restoreGState()
 
-    // Render Niche-Peek SVG mark crisp pure white centered inside the squircle
-    let glyphBox = squircleRect.insetBy(dx: squircleRect.width * 0.175, dy: squircleRect.height * 0.175)
+    // Subtle hairline outer contour for crisp legibility on light backgrounds
+    ctx.saveGState()
+    ctx.addPath(squircle)
+    ctx.setStrokeColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.09))
+    ctx.setLineWidth(max(0.75, s * 0.005))
+    ctx.strokePath()
+    ctx.restoreGState()
+
+    // Render Niche-Peek SVG mark in deep charcoal ink (#1C1D21 -> #121316)
+    let glyphBox = squircleRect.insetBy(dx: squircleRect.width * 0.18, dy: squircleRect.height * 0.18)
     let fitScale = min(glyphBox.width / max(inkBounds.width, 1), glyphBox.height / max(inkBounds.height, 1))
     let drawW = inkBounds.width * fitScale
     let drawH = inkBounds.height * fitScale
@@ -223,19 +210,30 @@ func renderIconPNG(pixels: Int) -> Data? {
     let oy = glyphBox.midY - drawH / 2
 
     ctx.saveGState()
-    ctx.setShadow(
-        offset: CGSize(width: 0, height: -s * 0.012),
-        blur: s * 0.028,
-        color: CGColor(red: 0.04, green: 0.07, blue: 0.24, alpha: 0.32)
-    )
+    ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+    ctx.saveGState()
     ctx.translateBy(x: ox, y: oy + drawH)
     ctx.scaleBy(x: fitScale, y: -fitScale)
     ctx.translateBy(x: -inkBounds.minX, y: -inkBounds.minY)
-    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.98))
+    ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
     for cmd in parserDelegate.commands {
         ctx.addPath(cmd.path)
         ctx.fillPath(using: cmd.evenOdd ? .evenOdd : .winding)
     }
+    ctx.restoreGState()
+
+    ctx.setBlendMode(.sourceIn)
+    let inkTop = CGColor(red: 0.110, green: 0.114, blue: 0.129, alpha: 1.0)
+    let inkBot = CGColor(red: 0.071, green: 0.075, blue: 0.086, alpha: 1.0)
+    if let inkGrad = CGGradient(colorsSpace: cs, colors: [inkBot, inkTop] as CFArray, locations: [0.0, 1.0]) {
+        ctx.drawLinearGradient(
+            inkGrad,
+            start: CGPoint(x: glyphBox.midX, y: glyphBox.minY),
+            end: CGPoint(x: glyphBox.midX, y: glyphBox.maxY),
+            options: []
+        )
+    }
+    ctx.endTransparencyLayer()
     ctx.restoreGState()
 
     guard let cg = ctx.makeImage() else { return nil }
@@ -281,4 +279,4 @@ guard proc.terminationStatus == 0 else {
     fputs("iconutil failed with status \(proc.terminationStatus)\n", stderr)
     exit(proc.terminationStatus)
 }
-print("Generated AppIcon.icns -> \(outURL.path)")
+print("Generated AppIcon.icns (Variant A · Porcelain White) -> \(outURL.path)")

@@ -12,7 +12,7 @@ SHA_FILE="${FINAL_DMG}.sha256"
 
 cd "$ROOT_DIR"
 
-echo "==> 1. Building fresh Release bundle (${APP_NAME}.app)..."
+echo "==> 1. Building fresh Release bundle (${APP_NAME}.app with Variant A AppIcon)..."
 NICHE_VERSION="$VERSION" "$ROOT_DIR/Scripts/bundle-app.sh" release
 
 APP_BUNDLE="$ROOT_DIR/build/${APP_NAME}.app"
@@ -21,7 +21,7 @@ if [[ ! -d "$APP_BUNDLE" ]]; then
     exit 1
 fi
 
-echo "==> 2. Preparing DMG staging folder..."
+echo "==> 2. Preparing DMG staging folder & Retina cover artwork..."
 STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/niche-dmg-stage.XXXXXX")"
 RW_DMG="$(mktemp -u "${TMPDIR:-/tmp}/niche-rw.XXXXXX.dmg")"
 MOUNT_POINT=""
@@ -36,8 +36,14 @@ trap cleanup EXIT
 
 cp -R "$APP_BUNDLE" "$STAGING_DIR/${APP_NAME}.app"
 ln -s /Applications "$STAGING_DIR/Applications"
+mkdir -p "$STAGING_DIR/.background"
 
-# Clean extended attributes so Finder displays clean icons
+swift "$ROOT_DIR/Scripts/generate-dmg-cover.swift" \
+    "$ROOT_DIR/icons/Niche-Peek.svg" \
+    "$STAGING_DIR/.background/background.tiff"
+
+# Hide .background directory on macOS Finder
+chflags hidden "$STAGING_DIR/.background" 2>/dev/null || true
 xattr -cr "$STAGING_DIR/${APP_NAME}.app" 2>/dev/null || true
 
 mkdir -p "$DIST_DIR"
@@ -52,8 +58,7 @@ hdiutil create \
     -fs HFS+ \
     "$RW_DMG" >/dev/null
 
-# Mount writable DMG to set custom Volume icon & clean drag-to-Applications Finder layout
-echo "==> 4. Styling DMG window layout..."
+echo "==> 4. Baking deterministic .DS_Store layout & custom Volume icon..."
 ATTACH_OUT="$(hdiutil attach -readwrite -noverify -noautoopen "$RW_DMG")"
 MOUNT_POINT="$(echo "$ATTACH_OUT" | awk -F'\t' '/\/Volumes\// {print $NF; exit}')"
 
@@ -61,33 +66,44 @@ if [[ -n "$MOUNT_POINT" && -d "$MOUNT_POINT" ]]; then
     # Set DMG volume icon to Niche AppIcon.icns
     if [[ -f "$APP_BUNDLE/Contents/Resources/AppIcon.icns" ]]; then
         cp "$APP_BUNDLE/Contents/Resources/AppIcon.icns" "$MOUNT_POINT/.VolumeIcon.icns"
+        chflags hidden "$MOUNT_POINT/.VolumeIcon.icns" 2>/dev/null || true
         SetFile -c icnC "$MOUNT_POINT/.VolumeIcon.icns" 2>/dev/null || true
         SetFile -a C "$MOUNT_POINT" 2>/dev/null || true
     fi
+    chflags hidden "$MOUNT_POINT/.background" 2>/dev/null || true
 
-    # Best-effort Finder window geometry (skipped gracefully in headless sessions)
-    osascript >/dev/null 2>&1 <<APPLESCRIPT || true
+    # Write exact binary .DS_Store (window bounds, background TIFF alias, 96pt icons, exact coordinates)
+    if command -v uv >/dev/null 2>&1; then
+        uv run --with ds-store --with mac-alias \
+            python3 "$ROOT_DIR/Scripts/write-dmg-dsstore.py" \
+            "$MOUNT_POINT" ".background/background.tiff" "${APP_NAME}.app"
+    elif python3 -c "import ds_store, mac_alias" 2>/dev/null; then
+        python3 "$ROOT_DIR/Scripts/write-dmg-dsstore.py" \
+            "$MOUNT_POINT" ".background/background.tiff" "${APP_NAME}.app"
+    else
+        echo "Warning: uv/ds_store not found; falling back to Finder AppleScript" >&2
+        osascript >/dev/null 2>&1 <<APPLESCRIPT || true
 tell application "Finder"
     tell disk "$APP_NAME"
         open
         set current view of container window to icon view
         set toolbar visible of container window to false
         set statusbar visible of container window to false
-        set the bounds of container window to {360, 220, 920, 560}
+        set the bounds of container window to {340, 220, 1000, 648}
         set viewOptions to the icon view options of container window
         set arrangement of viewOptions to not arranged
         set icon size of viewOptions to 96
-        set position of item "${APP_NAME}.app" of container window to {165, 155}
-        set position of item "Applications" of container window to {395, 155}
-        close
-        open
-        update without registering applications
-        delay 0.5
+        set background picture of viewOptions to file ".background:background.tiff"
+        set position of item "${APP_NAME}.app" of container window to {188, 210}
+        set position of item "Applications" of container window to {472, 210}
         close
     end tell
 end tell
 APPLESCRIPT
+    fi
 
+    # Prevent Spotlight / fsevents clutter inside mounted read-only DMG
+    rm -rf "$MOUNT_POINT/.fseventsd" "$MOUNT_POINT/.Trashes" 2>/dev/null || true
     sync
     hdiutil detach "$MOUNT_POINT" -quiet
     MOUNT_POINT=""
