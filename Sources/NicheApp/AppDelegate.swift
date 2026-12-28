@@ -1,0 +1,305 @@
+import AppKit
+import Foundation
+import NicheCore
+import NicheMenuBarEngine
+import NicheUI
+import ServiceManagement
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let runSelfTest: Bool
+
+    private var store: LayoutStore!
+    private var engine: MenuBarEngine!
+    private var alcoveVC: AlcoveViewController!
+    private var panel: AlcovePanel!
+    private var triggerController: TriggerController!
+    private var dragCoordinator: MenuBarDragCoordinator!
+    private var settingsWC: SettingsWindowController?
+    private var isTopBarDragActive = false
+
+    init(runSelfTest: Bool) {
+        self.runSelfTest = runSelfTest
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+
+        store = LayoutStore()
+        engine = MenuBarEngine(store: store)
+        alcoveVC = AlcoveViewController(engine: engine, store: store)
+        panel = AlcovePanel(contentViewController: alcoveVC)
+
+        wireCallbacks()
+
+        if runSelfTest {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.runAutomatedSelfTestAndExit()
+            }
+        } else {
+            if !AXDiscoveryService.isAccessibilityTrusted {
+                AXDiscoveryService.promptAccessibilityIfNeeded()
+            }
+            applyTriggerSettings()
+            triggerController.start()
+            dragCoordinator.start()
+            engine.reconcileOnLaunch()
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        engine?.restoreAllOnTerminate()
+        triggerController?.stop()
+        dragCoordinator?.stop()
+    }
+
+    private func wireCallbacks() {
+        engine.hider.onTriggerClicked = { [weak self] in
+            self?.toggleAlcove(reason: "点击")
+        }
+        engine.hider.onTriggerRightClicked = { [weak self] in
+            self?.showTriggerContextMenu()
+        }
+        engine.onItemsUpdated = { [weak self] _ in
+            guard let self, self.panel.isVisible else { return }
+            self.alcoveVC.reloadData()
+        }
+        engine.onStatusMessage = { [weak self] msg in
+            self?.alcoveVC.updateFooter(status: msg)
+        }
+        engine.inputSources.onSourcesChanged = { [weak self] _ in
+            guard let self else { return }
+            self.engine.syncNativeInputSourceIcons()
+            if self.panel.isVisible {
+                self.alcoveVC.reloadData()
+            }
+        }
+
+        panel.onDismissRequested = { [weak self] in
+            self?.closeAlcove()
+        }
+        panel.shouldSuppressOutsideDismiss = { [weak self] in
+            guard let self else { return false }
+            return self.engine.legacyMover.isSyntheticDragActive
+                || self.isTopBarDragActive
+                || self.engine.isMirroredMenuActive
+                || self.alcoveVC.isLocalMenuActive
+        }
+
+        alcoveVC.onRequestDismiss = { [weak self] in
+            self?.closeAlcove()
+        }
+        alcoveVC.onRequestResize = { [weak self] in
+            guard let self else { return }
+            self.panel.updateSizeAnchored(
+                below: self.engine.hider.triggerFrameAppKit,
+                preferredSize: self.alcoveVC.preferredPanelSize
+            )
+        }
+        alcoveVC.onRequestOpenSettings = { [weak self] in
+            self?.openSettingsWindow()
+        }
+        alcoveVC.onInternalDragStateChanged = { [weak self] dragging in
+            self?.panel.isInternalDragActive = dragging
+        }
+
+        triggerController = TriggerController(
+            triggerFrameProvider: { [weak self] in self?.engine.hider.triggerFrameAppKit },
+            panelFrameProvider: { [weak self] in self?.panel.frame },
+            isPanelOpenProvider: { [weak self] in self?.panel.isVisible ?? false },
+            isDragSuspendedProvider: { [weak self] in
+                guard let self else { return false }
+                return self.panel.isInternalDragActive || self.isTopBarDragActive
+            },
+            onOpenRequested: { [weak self] src in self?.openAlcove(reason: src) },
+            onCloseRequested: { [weak self] _ in self?.closeAlcove() }
+        )
+
+        engine.onNativePermissionRequired = { [weak self] in
+            guard let self else { return }
+            self.alcoveVC.reloadData()
+        }
+
+        dragCoordinator = MenuBarDragCoordinator(
+            isSyntheticDragActive: { [weak self] in self?.engine.legacyMover.isSyntheticDragActive ?? false },
+            itemAtAXPoint: { [weak self] axPt in self?.engine.item(atAXPoint: axPt) },
+            triggerFrameAppKit: { [weak self] in self?.engine.hider.triggerFrameAppKit },
+            panelFrameAppKit: { [weak self] in self?.panel.frame },
+            dividerXProvider: { [weak self] in self?.engine.hider.triggerFrameAX?.minX }
+        )
+        dragCoordinator.onTopBarDragBegan = { [weak self] grabbed in
+            guard let self else { return }
+            self.isTopBarDragActive = true
+            self.openAlcove(reason: "顶栏拖入")
+            self.alcoveVC.showTopBarDropInBanner(for: grabbed)
+        }
+        dragCoordinator.onTopBarDragMoved = { [weak self] _, screenPt in
+            self?.alcoveVC.updateTopBarDragHover(at: screenPt)
+        }
+        dragCoordinator.onTopBarDroppedIntoAlcove = { [weak self] grabbed, _ in
+            guard let self else { return }
+            self.isTopBarDragActive = false
+            let targetGroup = self.alcoveVC.hideTopBarDropInBanner()
+            self.engine.tuckItem(grabbed, intoGroupID: targetGroup)
+        }
+        dragCoordinator.onTopBarDroppedLeftOfNiche = { [weak self] grabbed in
+            guard let self else { return }
+            self.isTopBarDragActive = false
+            let targetGroup = self.alcoveVC.hideTopBarDropInBanner()
+            self.engine.tuckItem(grabbed, intoGroupID: targetGroup)
+        }
+        dragCoordinator.onTopBarDragCancelled = { [weak self] in
+            guard let self else { return }
+            self.isTopBarDragActive = false
+            _ = self.alcoveVC.hideTopBarDropInBanner()
+        }
+    }
+
+    private func applyTriggerSettings() {
+        let s = store.settings
+        triggerController.hoverEnabled = s.hoverTriggerEnabled
+        triggerController.hoverOpenDelay = Double(s.hoverOpenDelayMs) / 1000.0
+        triggerController.scrollGestureEnabled = s.scrollGestureEnabled
+        engine.hider.currentStyle = s.triggerIconStyle
+        panel.applyGlassTheme(s.glassTheme)
+    }
+
+    private func toggleAlcove(reason: String) {
+        if panel.isVisible {
+            closeAlcove()
+        } else {
+            openAlcove(reason: reason)
+        }
+    }
+
+    private func openAlcove(reason: String) {
+        engine.refresh(forceFullScan: false)
+        engine.inputSources.refresh()
+        engine.syncNativeInputSourceIcons()
+        engine.hider.updateTriggerAppearance(isOpen: true)
+        engine.setStatus("\(reason)唤出 · \(String(format: "%.1f", engine.lastDiscoveryMs))ms")
+        panel.applyGlassTheme(store.settings.glassTheme)
+        alcoveVC.reloadData()
+        panel.showAnchored(
+            below: engine.hider.triggerFrameAppKit,
+            preferredSize: alcoveVC.preferredPanelSize
+        )
+
+        // Silently extract crisp monochrome glyphs for any newly launched visible apps
+        engine.captureMissingVisibleGlyphsAsync()
+    }
+
+    private func closeAlcove() {
+        engine.hider.updateTriggerAppearance(isOpen: false)
+        panel.hideAnimated()
+    }
+
+    private func showTriggerContextMenu() {
+        let menu = NSMenu()
+        menu.addItem(withTitle: panel.isVisible ? "收起壁龛" : "展开 Niche 壁龛", action: #selector(menuToggleAlcove), keyEquivalent: "")
+        menu.addItem(withTitle: "偏好设置…", action: #selector(menuOpenSettings), keyEquivalent: ",")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "退出 Niche", action: #selector(menuQuit), keyEquivalent: "q")
+        for item in menu.items {
+            item.target = self
+        }
+        engine.hider.triggerItem.menu = menu
+        engine.hider.triggerItem.button?.performClick(nil)
+        engine.hider.triggerItem.menu = nil
+    }
+
+    @objc private func menuToggleAlcove() { toggleAlcove(reason: "菜单") }
+    @objc private func menuOpenSettings() { openSettingsWindow() }
+    @objc private func menuQuit() { NSApp.terminate(nil) }
+
+    private func openSettingsWindow() {
+        closeAlcove()
+        if settingsWC == nil {
+            let wc = SettingsWindowController(store: store, engine: engine)
+            wc.onSettingsChanged = { [weak self] in
+                guard let self else { return }
+                self.applyTriggerSettings()
+                self.alcoveVC.reloadData()
+            }
+            wc.onLaunchAtLoginToggled = { [weak self] enabled in
+                self?.applyLaunchAtLogin(enabled)
+            }
+            wc.onWindowClosed = { [weak self] in
+                // Release Settings window on close so idle RAM stays minimal
+                self?.settingsWC = nil
+            }
+            settingsWC = wc
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWC?.showWindow(nil)
+        settingsWC?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func applyLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            // Registration requires running from a signed .app bundle; ignore in raw CLI runs
+        }
+    }
+
+    // MARK: - Production v1.0 Self-Test
+
+    private func runAutomatedSelfTestAndExit() {
+        panel.applyGlassTheme(store.settings.glassTheme)
+        print("========== Niche v1.0 Native macOS 27 Self-Test ==========")
+        print("OS: \(ProcessInfo.processInfo.operatingSystemVersionString)")
+        print("Backend: \(engine.backend.backendName)")
+        print("Panel Material: \(panel.activeMaterialName) | hasShadow=\(panel.hasShadow) | isOpaque=\(panel.isOpaque)")
+        print("System Liquid Glass Summary: \(SystemGlassEnvironment.localizedSummary())")
+        print("AX Trusted: \(AXDiscoveryService.isAccessibilityTrusted) | NativeHider Access: \(engine.nativeHider.hasAccess)")
+        print("Strictly Single NSStatusItem (no spacer -> no » chevron): legacySpacerItem == nil -> \(engine.hider.legacySpacerItem == nil)")
+        print(String(format: "[Memory] Idle Launch: %.2f MB", MemoryTelemetry.physicalFootprintMB()))
+
+        engine.refresh(forceFullScan: true)
+        let coldMs = engine.lastDiscoveryMs
+        let coldCount = engine.items.count
+        engine.refresh(forceFullScan: false)
+        let warmMs = engine.lastDiscoveryMs
+        let warmCount = engine.items.count
+        let grouped = store.groupedLiveItems(from: engine.items)
+        let displayedTuckedCount = grouped.reduce(0) { $0 + $1.items.count }
+        print("[Discovery] Cold: \(coldCount) items in \(String(format: "%.2f", coldMs)) ms | Warm: \(warmCount) items in \(String(format: "%.2f", warmMs)) ms")
+        print("[Completeness] Saved tucked keys=\(store.allTuckedKeys.count) | Displayed in Niche alcove=\(displayedTuckedCount) -> \(grouped.flatMap(\.items).map(\.displayLabel))")
+
+        // Render both Grid and List Pure AppKit Liquid Glass views
+        alcoveVC.reloadData()
+        panel.showAnchored(below: engine.hider.triggerFrameAppKit, preferredSize: alcoveVC.preferredPanelSize)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.30))
+        print("[UI] Grid panel frame: \(panel.frame) visible=\(panel.isVisible)")
+        print(String(format: "[Memory] Grid Open (Pure AppKit + Liquid Glass): %.2f MB", MemoryTelemetry.physicalFootprintMB()))
+
+        var s = store.settings
+        s.showAppNames = true
+        store.settings = s
+        alcoveVC.reloadData()
+        panel.updateSizeAnchored(below: engine.hider.triggerFrameAppKit, preferredSize: alcoveVC.preferredPanelSize, animated: false)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        print("[UI] List panel frame: \(panel.frame) visible=\(panel.isVisible)")
+        print(String(format: "[Memory] List Open (Pure AppKit + Liquid Glass): %.2f MB", MemoryTelemetry.physicalFootprintMB()))
+
+        // Restore showAppNames back to default false
+        s.showAppNames = false
+        store.settings = s
+        panel.hideAnimated()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        print(String(format: "[Memory] Dismissed: %.2f MB", MemoryTelemetry.physicalFootprintMB()))
+
+        print("[Input Sources] Count=\(engine.inputSources.sources.count): \(engine.inputSources.sources.map { "\($0.shortBadge):\($0.localizedName)\($0.isSelected ? "*" : "")" })")
+        let nativeColorImg = engine.inputSources.activeNativeIcon(preferAppIcon: true, pointSize: 30)
+        let nativeMenuImg = engine.inputSources.activeNativeIcon(preferAppIcon: false, pointSize: 22)
+        print("[Input Icon] Native color=\(nativeColorImg != nil) (size=\(nativeColorImg?.size ?? .zero), template=\(nativeColorImg?.isTemplate ?? false)) | Native menu=\(nativeMenuImg != nil) (size=\(nativeMenuImg?.size ?? .zero), template=\(nativeMenuImg?.isTemplate ?? false))")
+        print("==============================================")
+        NSApp.terminate(nil)
+    }
+}

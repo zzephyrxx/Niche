@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+BUILD_CONFIG="${1:-release}"
+APP_NAME="Niche"
+APP_BUNDLE="$ROOT_DIR/build/${APP_NAME}.app"
+
+cd "$ROOT_DIR"
+swift build -c "$BUILD_CONFIG" --product "$APP_NAME"
+
+BIN_DIR="$(swift build -c "$BUILD_CONFIG" --show-bin-path)"
+BIN_PATH="$BIN_DIR/${APP_NAME}"
+if [[ ! -f "$BIN_PATH" ]]; then
+    BIN_PATH="$ROOT_DIR/.build/${BUILD_CONFIG}/${APP_NAME}"
+fi
+
+rm -rf "$APP_BUNDLE"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
+
+cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>zh_CN</string>
+    <key>CFBundleDisplayName</key>
+    <string>Niche</string>
+    <key>CFBundleExecutable</key>
+    <string>Niche</string>
+    <key>CFBundleIdentifier</key>
+    <string>dev.niche.app</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Niche</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>15.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSSupportsAutomaticGraphicsSwitching</key>
+    <true/>
+</dict>
+</plist>
+PLIST
+
+codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
+echo "Bundled: $APP_BUNDLE"
