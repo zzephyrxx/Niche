@@ -2,255 +2,268 @@
   'use strict';
 
   const FALLBACK_RELEASE = {
-    version: 'v0.1.0',
-    dmgUrl: 'https://github.com/zzephyrxx/Niche/releases/download/v0.1.0/Niche-0.1.0-macOS-arm64.dmg',
+    version: 'v0.1.1',
+    dmgUrl: 'https://github.com/zzephyrxx/Niche/releases/download/v0.1.1/Niche-0.1.1-macOS-arm64.dmg',
     sizeText: '2.3 MB',
-    sha256: '9195e6786e7b94ac13264d564773659fe7d50bf610481d57aa7843e25383c849'
+    sha256: 'd21d744914ac35765743ebce8b76d5a8e6ccf89f74737e36a8402cab21d69195'
   };
 
-  const I18N = {
-    en: {
-      pageTitle: 'Niche — A quiet alcove for your macOS menu bar',
-      pageDesc: 'Ultra-lightweight, pure AppKit macOS menu bar alcove utility with native Liquid Glass for macOS 15 Sequoia – macOS 27 Golden Gate.',
-      skip: 'Skip to content',
-      'nav.overview': 'Overview',
-      'nav.compare': 'Compare',
-      'nav.features': 'Craft',
-      'nav.privacy': 'Privacy',
-      'nav.faq': 'FAQ',
-      'nav.download': 'Download',
-      'hero.title': 'A quiet alcove for your macOS menu bar.',
-      'hero.lead': 'Keep a single restrained icon at the top of your screen. Pure AppKit, native Liquid Glass, and ~20 MB resident memory for macOS 15–27.',
-      'hero.cta': 'Download for macOS',
-      'hero.gatekeeperLink': 'First-launch guide',
-      'hero.metaPlatform': 'Apple Silicon · macOS 15–27 · Free & MIT',
-      'demo.file': 'File',
-      'demo.edit': 'Edit',
-      'demo.view': 'View',
-      'demo.window': 'Window',
-      'demo.alcoveTitle': 'Alcove',
-      'demo.alcoveHint': 'Click any icon to mirror its menu',
-      'demo.appInput': 'Input',
-      'demo.appProxy': 'Proxy',
-      'demo.appCapture': 'Capture',
-      'demo.appDisplay': 'Display',
-      'demo.appClipboard': 'Clipboard',
-      'demo.appAudio': 'Audio',
-      'demo.reopenHint': 'Click the Niche icon in the menu bar to open the alcove',
-      'controls.glass': 'Liquid Glass',
-      'controls.glassSystem': 'System',
-      'controls.glassClear': 'Clear',
-      'controls.glassStandard': 'Standard',
-      'controls.glassFrosted': 'Frosted',
-      'controls.glyph': 'Menu Bar Glyph',
-      'compare.title': 'Clear the notch. Keep the calm.',
-      'compare.subtitle': "Background utilities don't need to crowd your camera housing all day. Toggle below to see how Niche reclaims your top bar.",
-      'compare.before': 'Before Niche · 12 Icons',
-      'compare.after': 'With Niche · 1 Icon',
-      'compare.captionBefore': 'Background tools pile up against the MacBook notch, clipping icons and stealing focus every time you glance up.',
-      'compare.captionAfter': 'Only one Niche icon stays visible. Every tucked utility remains one click away below the menu bar — no divider arrows, no notch clipping.',
-      'features.title': 'Built native from the first line of Swift.',
-      'features.subtitle': 'No Electron shell, no simulated cursor hijacking, no visual noise. Just pure AppKit designed around how macOS actually works.',
-      'features.f1Title': 'Native zero-simulation hiding',
-      'features.f1Body': 'On macOS 27+, Niche updates native per-app menu bar visibility directly — tucked icons disappear cleanly with zero simulated mouse drags and no extra divider glyphs. Automatically falls back to compatibility mode on macOS 15–26.',
-      'features.f2Title': 'In-place menu mirroring',
-      'features.f2Body': "Left, right, and Control clicks forward straight to tucked items. Standard menus open directly below the alcove icon; ⌥ + Right-click opens Niche's own grouping menu.",
-      'features.f3Title': 'First-class input methods',
-      'features.f3Body': 'Reads native system and third-party TISInputSource icons directly without custom redraws — click your input source inside the alcove to switch on the spot.',
-      'features.f4Title': 'Two-way ⌘+Drag & groups',
-      'features.f4Body': 'Hold ⌘ and drag from the top menu bar straight into the alcove to tuck, or drag out to restore. Organize into lightweight groups with atomic JSON persistence.',
-      'features.f5Title': 'Pure AppKit · ~20 MB · Built-in auto-updater',
-      'features.f5Body': 'Zero third-party UI runtimes. The release DMG weighs ~2.3 MB, Settings frees memory the instant you close it, and a Pure-Foundation GitHub Release updater verifies SHA-256 checksums before atomic self-replacement.',
-      'download.title': 'Download Niche',
-      'download.subtitle': 'Free, open-source under the MIT License, distributed directly via GitHub Releases.',
-      'download.latestTag': 'Latest Release',
-      'download.button': 'Download DMG',
-      'download.notes': 'Release Notes & All Versions',
-      'gk.title': 'Seeing "Niche is damaged / Move to Trash"?',
-      'gk.desc': 'Niche is currently distributed as a free open-source build without a paid Apple Developer ID notarization certificate. After dragging <strong>Niche.app</strong> into <strong>Applications</strong>, run this single command in Terminal to clear the macOS download quarantine flag:',
-      'gk.copy': 'Copy',
-      'gk.copied': 'Copied',
-      'gk.fallbackLabel': 'If Terminal asks for elevated permissions (click to copy):',
-      'privacy.title': 'Private by architecture.',
-      'privacy.subtitle': '100% local-first with zero analytics, zero telemetry, and zero background uploads. The only optional network request is checking GitHub Releases for updates.',
-      'privacy.colPerm': 'Permission',
-      'privacy.colReq': 'Requirement',
-      'privacy.colWhy': 'Why Niche needs it',
-      'privacy.required': 'Required',
-      'privacy.optional': 'Optional',
-      'privacy.p1Name': 'Accessibility',
-      'privacy.p1Desc': 'Discovers menu bar items, mirrors standard dropdown menus, and forwards clicks to hidden apps. Never logs keystrokes.',
-      'privacy.p2Name': 'Native Hide Access (macOS 27+)',
-      'privacy.p2Desc': 'Updates per-app menu bar visibility settings cleanly without simulated mouse drags. Supports single-file authorization.',
-      'privacy.p3Name': 'Screen Recording',
-      'privacy.p3Desc': 'Samples backdrop luminance behind Clear Glass to keep labels legible. Processed strictly in memory — never saved or uploaded.',
-      'faq.title': 'Frequently asked questions',
-      'faq.q1': 'Why does macOS say "Niche is damaged and can\'t be opened"?',
-      'faq.a1': 'Apple\'s Gatekeeper quarantines apps downloaded from the web unless signed with a paid Apple Developer ID certificate. Niche is completely open-source and ad-hoc signed, so running <code>xattr -cr /Applications/Niche.app</code> once removes the quarantine attribute safely.',
-      'faq.q2': 'What is the difference between macOS 15–26 and macOS 27+?',
-      'faq.a2': 'On macOS 27 Golden Gate and newer, Niche integrates with native per-app menu bar visibility settings to hide apps silently without extra dividers. On macOS 15 Sequoia and macOS 26, Niche automatically falls back to compatibility mode while preserving the full Liquid Glass alcove experience.',
-      'faq.q3': 'Clicks stopped responding after updating — how do I fix it?',
-      'faq.a3': 'Because ad-hoc signed builds change code signature hashes between versions, macOS may pause Accessibility permission after an update. Open <strong>Niche Settings → Permissions</strong> and re-toggle Accessibility for the updated binary.',
-      'faq.q4': 'Does Niche work on Intel Macs?',
-      'faq.a4': 'The pre-built v0.1.0 DMG targets Apple Silicon (<code>arm64</code>). Intel (<code>x86_64</code>) users on macOS 15+ can compile directly from source in seconds with Swift 6 via <code>./Scripts/build-dmg.sh</code>. Universal binaries are on the roadmap.',
-      'faq.q5': 'How does the built-in auto-updater work?',
-      'faq.a5': 'Niche includes a lightweight Pure-Foundation updater that checks GitHub Releases, verifies the downloaded DMG against its published SHA-256 checksum, swaps the bundle atomically, and rolls back automatically if anything fails. You can disable automatic checks anytime in Settings → About.',
-      'footer.license': 'MIT License',
-      'footer.releases': 'Releases',
-      'footer.bug': 'Report a Bug',
-      'footer.feature': 'Feature Request'
-    },
-    zh: {
-      pageTitle: 'Niche — 给菜单栏应用，一方安静克制的壁龛',
-      pageDesc: '极致轻量、纯原生 AppKit 打造的 macOS 菜单栏收纳与液态玻璃隐藏工具（支持 macOS 15 Sequoia – macOS 27 Golden Gate）。',
-      skip: '跳至正文',
-      'nav.overview': '交互预览',
-      'nav.compare': '效果对比',
-      'nav.features': '核心特性',
-      'nav.privacy': '隐私与权限',
-      'nav.faq': '常见问题',
-      'nav.download': '下载',
-      'hero.title': '给常驻后台的菜单栏应用，<br>一方安静克制的壁龛。',
-      'hero.lead': '顶部菜单栏仅留唯一 Niche 图标。纯原生 AppKit、系统级液态玻璃、日常常驻约 20 MB 内存，支持 macOS 15–27。',
-      'hero.cta': '下载 macOS 版',
-      'hero.gatekeeperLink': '首次打开指引',
-      'hero.metaPlatform': 'Apple Silicon · macOS 15–27 · 免费开源 MIT',
-      'demo.file': '文件',
-      'demo.edit': '编辑',
-      'demo.view': '显示',
-      'demo.window': '窗口',
-      'demo.alcoveTitle': '壁龛',
-      'demo.alcoveHint': '点击任意图标体验就地菜单镜像',
-      'demo.appInput': '输入法',
-      'demo.appProxy': '代理',
-      'demo.appCapture': '截图',
-      'demo.appDisplay': '亮度',
-      'demo.appClipboard': '剪贴板',
-      'demo.appAudio': '音频',
-      'demo.reopenHint': '点击顶部菜单栏中的 Niche 图标重新展开壁龛',
-      'controls.glass': '液态玻璃材质',
-      'controls.glassSystem': '跟随系统',
-      'controls.glassClear': '清透',
-      'controls.glassStandard': '标准',
-      'controls.glassFrosted': '柔雾',
-      'controls.glyph': '顶栏图标样式',
-      'compare.title': '把刘海还给留白，把安静还给桌面。',
-      'compare.subtitle': '常驻后台的小工具无需整天挤占顶部菜单栏。切换下方视图，直观感受收纳前后的区别。',
-      'compare.before': '收纳前 · 12 个图标',
-      'compare.after': '使用 Niche · 仅 1 个图标',
-      'compare.captionBefore': '后台工具不断向右堆积并撞上 MacBook 刘海，图标被裁切，每次抬头都被零碎视觉打扰。',
-      'compare.captionAfter': '顶部仅保留唯一一个 Niche 图标。所有被收纳的应用都安静藏在下方壁龛中，无多余分隔箭头、彻底告别刘海裁切。',
-      'features.title': '从第一行 Swift 起，纯粹原生。',
-      'features.subtitle': '无 Electron 外壳、无模拟鼠标劫持、无冗余视觉噪声。围绕 macOS 原生机制克制打磨。',
-      'features.f1Title': '零鼠标模拟原生隐藏',
-      'features.f1Body': '在 macOS 27+ 上直接接入原生按应用菜单栏可见性配置，收纳即由系统无感隐藏，零鼠标模拟、无需额外 » 分隔符；macOS 15–26 自动回退兼容模式。',
-      'features.f2Title': '图标下方就地菜单镜像',
-      'features.f2Body': '左键、右键与 Control 点按直接转发给原菜单栏图标，标准菜单在图标下方就地展开；⌥ + 右键打开 Niche 专属分组管理菜单。',
-      'features.f3Title': '原生输入法一等支持',
-      'features.f3Body': '直接读取系统与第三方输入法的 TISInputSource 原生图标（零自绘），在壁龛内一点即可就地切换中英文输入源。',
-      'features.f4Title': '直觉化 ⌘ 双向拖拽与分组',
-      'features.f4Body': '按住 ⌘ 从顶栏直接拖入壁龛隐藏，拖出即可放回顶栏。支持自由排序、轻量自定义分组与原子化 JSON 持久化。',
-      'features.f5Title': '纯 AppKit · 约 20 MB · 内置自动更新',
-      'features.f5Body': '零第三方 UI 框架负担，DMG 安装包仅约 2.3 MB，关闭设置窗即刻释放内存；内置纯 Foundation 自动更新器，支持 SHA-256 校验与原子替换回滚。',
-      'download.title': '下载 Niche',
-      'download.subtitle': '基于 MIT 协议免费开源，安装包通过 GitHub Releases 直接分发。',
-      'download.latestTag': '最新版本',
-      'download.button': '下载 DMG 安装包',
-      'download.notes': '查看更新日志与全部版本',
-      'gk.title': '首次打开提示「已损坏，应移到废纸篓」？',
-      'gk.desc': '由于本项目为免费开源分发，暂未购买付费 Apple Developer ID 公证证书，macOS 会为浏览器下载的镜像添加隔离属性。将 <strong>Niche.app</strong> 拖入 <strong>应用程序（Applications）</strong> 后，在终端执行以下一行命令即可正常打开：',
-      'gk.copy': '一键复制',
-      'gk.copied': '已复制',
-      'gk.fallbackLabel': '如终端提示权限不足，可点击复制管理员命令：',
-      'privacy.title': '从架构起，本地优先。',
-      'privacy.subtitle': '100% 本地运行，无任何统计、埋点或数据上传。应用唯一可能发起的网络请求仅用于检查 GitHub Releases 更新，可随时关闭。',
-      'privacy.colPerm': '系统权限',
-      'privacy.colReq': '是否必需',
-      'privacy.colWhy': '用途说明',
-      'privacy.required': '必需',
-      'privacy.optional': '可选',
-      'privacy.p1Name': '辅助功能（Accessibility）',
-      'privacy.p1Desc': '用于发现菜单栏状态项、镜像标准下拉菜单并转发点击操作，绝不记录任何键盘输入。',
-      'privacy.p2Name': '原生隐藏权限（macOS 27+）',
-      'privacy.p2Desc': '读写按应用菜单栏可见性配置，实现零鼠标模拟的无感隐藏，支持单文件授权。',
-      'privacy.p3Name': '屏幕录制（Screen Recording）',
-      'privacy.p3Desc': '仅用于实时采样清透玻璃背后的画面亮度以自适应文字对比度，画面仅在内存中处理，绝不保存或上传。',
-      'faq.title': '常见问题',
-      'faq.q1': '为什么 macOS 会提示「Niche 已损坏，无法打开，应移到废纸篓」？',
-      'faq.a1': 'macOS Gatekeeper 会对未经过付费 Apple Developer ID 公证的网络下载应用标记隔离属性。Niche 为开源免费项目并采用本地临时签名，在终端执行一次 <code>xattr -cr /Applications/Niche.app</code> 即可安全解除隔离。',
-      'faq.q2': 'macOS 15–26 和 macOS 27+ 的体验有什么区别？',
-      'faq.a2': '在 macOS 27 Golden Gate 及更高版本上，Niche 直接调用系统原生按应用隐藏配置，无需额外分隔图标；在 macOS 15 Sequoia 与 macOS 26 上会自动启用兼容模式，同样享有完整的液态玻璃壁龛体验。',
-      'faq.q3': '更新版本后点击壁龛里的图标没有响应怎么办？',
-      'faq.a3': '由于临时签名构建在更新后代码哈希会发生变化，系统可能会暂停旧版本的辅助功能授权。打开 <strong>Niche 设置 → 权限</strong> 重新勾选一次「辅助功能」即可恢复。',
-      'faq.q4': '支持 Intel 芯片的 Mac 吗？',
-      'faq.a4': '当前预编译的 v0.1.0 安装包面向 Apple Silicon（<code>arm64</code>）。Intel（<code>x86_64</code>）用户在 macOS 15+ 上可使用 Swift 6 运行 <code>./Scripts/build-dmg.sh</code> 直接从源码秒级构建；Universal 通用安装包已在路线图中。',
-      'faq.q5': '内置自动更新是如何工作的？',
-      'faq.a5': 'Niche 内置纯 Foundation 编写的轻量更新器，自动检查 GitHub Releases、校验下载包的 SHA-256 摘要，并执行原子替换重启（异常时自动回滚）。你也可以在「设置 → 关于」中随时关闭自动检查。',
-      'footer.license': 'MIT 开源协议',
-      'footer.releases': '版本发布',
-      'footer.bug': '反馈问题',
-      'footer.feature': '功能建议'
-    }
-  };
+  const NICHE_GLYPHS = [
+    { file: 'Niche-Peek.svg', en: 'Peek', zh: '探头' },
+    { file: 'Niche-Grid.svg', en: 'Grid', zh: '方格' },
+    { file: 'Niche-Open.svg', en: 'Open', zh: '下探' },
+    { file: 'Niche-Stack.svg', en: 'Stack', zh: '叠层' },
+    { file: 'Niche-Fold.svg', en: 'Fold', zh: '收折' },
+    { file: 'Niche-Dots.svg', en: 'Dots', zh: '双点' },
+    { file: 'Niche-More.svg', en: 'More', zh: '三点' },
+    { file: 'Niche-Trace.svg', en: 'Trace', zh: '极简线' },
+    { file: 'Niche-Blank.svg', en: 'Blank', zh: '纯廓' }
+  ];
 
-  // Interactive mirrored menus per demo app
-  const DEMO_MENUS = {
-    input: {
+  // Authentic simulated macOS menu bar utilities inside Niche
+  const SIM_APPS = [
+    {
+      id: 'input',
+      en: 'Input Method',
+      zh: '输入法',
+      shortBar: '拼',
+      bg: 'linear-gradient(160deg, #2d313c 0%, #14161c 100%)',
+      glyphType: 'text',
+      glyph: '拼',
       stateKey: 'inputMode',
-      options: [
+      menu: [
         { id: 'pinyin', badge: '拼', en: 'Pinyin — Simplified', zh: '简体拼音' },
         { id: 'abc', badge: 'A', en: 'ABC', zh: 'ABC 英文' },
         { id: 'jp', badge: 'あ', en: 'Hiragana', zh: '日文平假名' }
       ]
     },
-    proxy: {
+    {
+      id: 'proxy',
+      en: 'Clash Verge',
+      zh: 'Clash 代理',
+      shortBar: '◎',
+      bg: 'linear-gradient(160deg, #2b86f6 0%, #1659c7 100%)',
+      svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M2 12h20M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
       stateKey: 'proxyMode',
-      options: [
-        { id: 'rule', en: 'Rule Mode', zh: '规则分流模式' },
-        { id: 'global', en: 'Global Proxy', zh: '全局代理模式' },
-        { id: 'direct', en: 'Direct Connection', zh: '直连模式' }
+      menu: [
+        { id: 'rule', en: 'Rule Mode', zh: '规则分流' },
+        { id: 'global', en: 'Global Proxy', zh: '全局代理' },
+        { id: 'direct', en: 'Direct', zh: '直连模式' }
       ]
     },
-    capture: {
+    {
+      id: 'capture',
+      en: 'CleanShot',
+      zh: '截图工具',
+      shortBar: '⊞',
+      bg: 'linear-gradient(160deg, #ee6b57 0%, #c73c39 100%)',
+      svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>',
       stateKey: 'captureMode',
-      options: [
+      menu: [
         { id: 'area', en: 'Capture Area  ⇧⌘4', zh: '区域截图  ⇧⌘4' },
         { id: 'scroll', en: 'Scrolling Capture', zh: '滚动长截图' },
-        { id: 'pin', en: 'Pin to Screen', zh: '贴图到桌面' }
+        { id: 'pin', en: 'Pin Screenshot', zh: '贴图到桌面' }
       ]
     },
-    display: {
+    {
+      id: 'display',
+      en: 'MonitorControl',
+      zh: '显示器亮度',
+      shortBar: '☀',
+      bg: 'linear-gradient(160deg, #f3aa3c 0%, #d77508 100%)',
+      svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
       stateKey: 'displayMode',
-      options: [
-        { id: '100', en: 'Studio Display · 100%', zh: '外接显示器 · 100%' },
-        { id: '75', en: 'Studio Display · 75%', zh: '外接显示器 · 75%' },
-        { id: '50', en: 'Studio Display · 50%', zh: '外接显示器 · 50%' }
+      menu: [
+        { id: '100', en: 'Studio Display · 100%', zh: '外接屏 · 100%' },
+        { id: '75', en: 'Studio Display · 75%', zh: '外接屏 · 75%' },
+        { id: '50', en: 'Studio Display · 50%', zh: '外接屏 · 50%' }
       ]
     },
-    clipboard: {
+    {
+      id: 'clipboard',
+      en: 'Paste',
+      zh: '剪贴板',
+      shortBar: '⎘',
+      bg: 'linear-gradient(160deg, #34b580 0%, #1c8559 100%)',
+      svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>',
       stateKey: 'clipMode',
-      options: [
+      menu: [
         { id: 'cmd', en: 'xattr -cr /Applications/Niche.app', zh: 'xattr -cr /Applications/Niche.app' },
-        { id: 'url', en: 'github.com/zzephyrxx/Niche', zh: 'github.com/zzephyrxx/Niche' },
-        { id: 'clear', en: 'Clear History', zh: '清空剪贴板历史' }
+        { id: 'repo', en: 'github.com/zzephyrxx/Niche', zh: 'github.com/zzephyrxx/Niche' },
+        { id: 'clear', en: 'Clear History', zh: '清空历史' }
       ]
     },
-    audio: {
+    {
+      id: 'audio',
+      en: 'SoundSource',
+      zh: '音频切换',
+      shortBar: '♫',
+      bg: 'linear-gradient(160deg, #656e7e 0%, #3b414d 100%)',
+      svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>',
       stateKey: 'audioMode',
-      options: [
+      menu: [
         { id: 'airpods', en: 'AirPods Pro', zh: 'AirPods Pro' },
         { id: 'speakers', en: 'MacBook Pro Speakers', zh: 'MacBook Pro 扬声器' },
         { id: 'studio', en: 'Studio Display Audio', zh: 'Studio Display 音频' }
       ]
+    }
+  ];
+
+  const I18N = {
+    en: {
+      pageTitle: 'Niche — A quiet alcove for your macOS menu bar',
+      pageDesc: 'A quiet, restrained alcove for your always-on macOS menu bar apps. Pure AppKit, ~20 MB RAM, macOS 15–27.',
+      skip: 'Skip to content',
+      'nav.features': 'Features',
+      'nav.faq': 'FAQs',
+      'nav.changelog': 'Releases',
+      'nav.download': 'Download for Mac',
+      'hero.ribbon': 'Hide the clutter. Keep the calm.',
+      'hero.h1': 'A quiet alcove.<br />Now for your <mark class="hero-mark"><svg class="mark-apple" viewBox="0 0 170 170" fill="currentColor" aria-hidden="true"><path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.13-1.9-14.34-6.08-3.69-3.03-7.61-7.82-11.77-14.37-5.93-9.26-10.72-19.99-14.37-32.19-3.65-12.2-5.48-23.81-5.48-34.82 0-12.92 3.24-23.77 9.72-32.54 6.48-8.77 14.54-13.28 24.18-13.52 4.74 0 10.33 1.48 16.79 4.44 6.45 2.96 10.6 4.47 12.44 4.53 1.45 0 6.08-1.76 13.89-5.28 7.81-3.52 14.42-5 19.83-4.44 14.66 1.18 25.67 6.95 33.03 17.32-13.11 7.95-19.56 19.08-19.35 33.39.2 11.15 4.24 20.43 12.11 27.84 5.56 5.26 12.11 8.42 19.65 9.48-1.57 4.79-3.36 9.39-5.38 13.79zM119.22 31.01c0 8.59-3.14 16.6-9.41 24.02-7.56 8.85-16.71 13.97-26.64 13.17-.13-1.05-.21-2.16-.21-3.34 0-8.24 3.59-17.07 10.77-25.24 3.43-3.94 7.79-7.21 13.09-9.82 5.3-2.61 10.32-4.05 15.05-4.3.2 1.88.35 3.72.35 5.51z"/></svg>Mac</mark>',
+      'hero.cta': 'Download for Mac',
+      'hero.openSource': 'Open Source',
+      'demo.file': 'File',
+      'demo.edit': 'Edit',
+      'demo.view': 'View',
+      'demo.go': 'Go',
+      'demo.window': 'Window',
+      'demo.ready': 'Ready',
+      'demo.toggleClutter': 'Show Cluttered Bar',
+      'demo.toggleTidy': 'Tuck into Niche',
+      'demo.psst': "Psst… it's interactive! Click Niche, toggle Grid/List, open Settings, or click any tucked icon.",
+      'sim.tabAppearance': 'Appearance',
+      'sim.tabOrganize': 'Organize',
+      'sim.tabPerms': 'Permissions',
+      'feat.1t': 'Zero-simulation hiding',
+      'feat.1d': 'Native per-app menu bar visibility on macOS 27+ with automatic macOS 15–26 fallback.',
+      'feat.2t': 'One quiet icon',
+      'feat.2d': 'No extra divider arrows, no notch clipping — reclaim the breathing room at the top.',
+      'feat.3t': 'In-place menus',
+      'feat.3d': 'Standard menus expand right under the clicked icon; ⌥+Right-click manages groups.',
+      'feat.4t': 'First-class input',
+      'feat.4d': 'Reads native TISInputSource glyphs directly — click once to switch input methods.',
+      'feat.5t': '⌘+Drag & groups',
+      'feat.5d': 'Hold ⌘ to drag icons straight from the top bar into the alcove, or drag out to restore.',
+      'feat.6t': '9 built-in glyphs',
+      'feat.6d': 'Pick from 9 minimalist vector emblems for your menu bar, plus Grid or List view.',
+      'feat.7t': 'Verified updates',
+      'feat.7d': 'Pure-Foundation GitHub Release updater with SHA-256 checksums and automatic rollback.',
+      'feat.8t': '~20 MB <span class="drawn-wrap">native app<svg class="drawn-ring" viewBox="0 0 160 54" fill="none" aria-hidden="true"><path d="M12 31 C 10 11, 68 5, 118 9 C 154 12, 158 34, 134 44 C 98 54, 24 51, 9 36 C 4 30, 14 20, 32 16" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg></span>',
+      'feat.8d': '100% Pure AppKit & Swift 6. Zero Electron, zero telemetry, ~2.3 MB installer.',
+      'dmg.ribbon': 'Hide the clutter. Keep the calm.',
+      'dmg.welcome': 'Welcome to Niche',
+      'dmg.sub': 'Drag Niche into Applications and let your menu bar breathe again',
+      'dmg.footer': 'A quiet, restrained alcove for your always-on menu bar apps',
+      'download.button': 'Download DMG',
+      'gk.title': 'Seeing "Niche is damaged / Move to Trash"?',
+      'gk.desc': 'Because Niche is free and unsigned (no paid Apple Developer ID), macOS quarantines downloads. After dragging to <strong>Applications</strong>, run once in Terminal:',
+      'gk.copy': 'Copy',
+      'gk.copied': 'Copied',
+      'gk.fallback': 'Permission denied? Click to copy sudo command',
+      'privacy.title': 'Private by architecture.',
+      'privacy.subtitle': '100% local-first. Zero telemetry, zero analytics, zero cloud uploads.',
+      'privacy.p1Name': 'Accessibility',
+      'privacy.p1Desc': 'Discovers menu bar items, mirrors menus, and forwards clicks. Never logs keystrokes.',
+      'privacy.p2Name': 'Native Hide (macOS 27+)',
+      'privacy.p2Desc': 'Updates per-app menu bar visibility cleanly with zero simulated mouse drags.',
+      'privacy.p3Name': 'Screen Recording',
+      'privacy.p3Desc': 'Samples backdrop luminance for label legibility strictly in RAM — never saved or uploaded.',
+      'privacy.required': 'Required',
+      'privacy.optional': 'Optional',
+      'faq.title': 'FAQs',
+      'faq.q1': 'Why does macOS say "damaged / move to Trash"?',
+      'faq.a1': 'Apple Gatekeeper flags unsigned open-source downloads. Running <code>xattr -cr /Applications/Niche.app</code> once safely clears the quarantine attribute.',
+      'faq.q2': 'macOS 15–26 vs macOS 27+?',
+      'faq.a2': 'macOS 27+ uses native per-app visibility hiding with zero divider glyphs; macOS 15–26 switches automatically to compatibility mode.',
+      'faq.q3': 'Clicks stopped working after an update?',
+      'faq.a3': 'Ad-hoc signatures change across versions. Re-toggle <strong>Accessibility</strong> once in <strong>Niche Settings → Permissions</strong>.',
+      'faq.q4': 'Does Niche work on Intel Macs?',
+      'faq.a4': 'Pre-built DMGs target Apple Silicon (<code>arm64</code>). Intel users can build locally in seconds with Swift 6 via <code>./Scripts/build-dmg.sh</code>.',
+      'footer.req': 'macOS 15 Sequoia or later · MIT License'
+    },
+    zh: {
+      pageTitle: 'Niche — 给菜单栏应用，一方安静克制的壁龛',
+      pageDesc: '极致轻量、纯原生 AppKit 打造的 macOS 菜单栏收纳与隐藏工具（支持 macOS 15 Sequoia – macOS 27 Golden Gate）。',
+      skip: '跳至正文',
+      'nav.features': '核心特性',
+      'nav.faq': '常见问题',
+      'nav.changelog': '版本发布',
+      'nav.download': '下载 Mac 版',
+      'hero.ribbon': '藏起杂乱，保留从容。',
+      'hero.h1': '安静克制的壁龛，<br />献给你的 <mark class="hero-mark"><svg class="mark-apple" viewBox="0 0 170 170" fill="currentColor" aria-hidden="true"><path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.13-1.9-14.34-6.08-3.69-3.03-7.61-7.82-11.77-14.37-5.93-9.26-10.72-19.99-14.37-32.19-3.65-12.2-5.48-23.81-5.48-34.82 0-12.92 3.24-23.77 9.72-32.54 6.48-8.77 14.54-13.28 24.18-13.52 4.74 0 10.33 1.48 16.79 4.44 6.45 2.96 10.6 4.47 12.44 4.53 1.45 0 6.08-1.76 13.89-5.28 7.81-3.52 14.42-5 19.83-4.44 14.66 1.18 25.67 6.95 33.03 17.32-13.11 7.95-19.56 19.08-19.35 33.39.2 11.15 4.24 20.43 12.11 27.84 5.56 5.26 12.11 8.42 19.65 9.48-1.57 4.79-3.36 9.39-5.38 13.79zM119.22 31.01c0 8.59-3.14 16.6-9.41 24.02-7.56 8.85-16.71 13.97-26.64 13.17-.13-1.05-.21-2.16-.21-3.34 0-8.24 3.59-17.07 10.77-25.24 3.43-3.94 7.79-7.21 13.09-9.82 5.3-2.61 10.32-4.05 15.05-4.3.2 1.88.35 3.72.35 5.51z"/></svg>Mac</mark>',
+      'hero.cta': '下载 Mac 版',
+      'hero.openSource': '免费开源',
+      'demo.file': '文件',
+      'demo.edit': '编辑',
+      'demo.view': '显示',
+      'demo.go': '前往',
+      'demo.window': '窗口',
+      'demo.ready': '就绪',
+      'demo.toggleClutter': '对比收纳前顶栏',
+      'demo.toggleTidy': '一键收纳进 Niche',
+      'demo.psst': '试试看，它是可交互的！点击顶栏 Niche 图标、切换网格/列表、打开偏好设置或点击任意应用。',
+      'sim.tabAppearance': '外观图标',
+      'sim.tabOrganize': '收纳整理',
+      'sim.tabPerms': '系统权限',
+      'feat.1t': '零模拟原生隐藏',
+      'feat.1d': 'macOS 27+ 接入系统原生按应用隐藏配置，macOS 15–26 自动回退兼容模式。',
+      'feat.2t': '顶栏唯一图标',
+      'feat.2d': '无需多余 » 分隔符，彻底告别 MacBook 刘海屏裁切，让顶栏重回呼吸感。',
+      'feat.3t': '就地菜单镜像',
+      'feat.3d': '左/右键直接转发原应用并在图标下方展开菜单；⌥+右键管理分组。',
+      'feat.4t': '原生输入法支持',
+      'feat.4d': '直读系统 TISInputSource 原生图标，在壁龛内轻点即可就地切换输入法。',
+      'feat.5t': '⌘ 拖拽与分组',
+      'feat.5d': '按住 ⌘ 从顶栏直接拖入壁龛隐藏，拖出即可放回主菜单栏。',
+      'feat.6t': '9 款内置顶栏标',
+      'feat.6d': '内置 9 款极简矢量顶栏图标，支持自由切换图标网格与名称列表视图。',
+      'feat.7t': 'SHA-256 自动更新',
+      'feat.7d': '纯 Foundation 更新器直连 GitHub Releases，校验摘要并支持原子替换回滚。',
+      'feat.8t': '约 20 MB <span class="drawn-wrap">纯原生应用<svg class="drawn-ring" viewBox="0 0 160 54" fill="none" aria-hidden="true"><path d="M12 31 C 10 11, 68 5, 118 9 C 154 12, 158 34, 134 44 C 98 54, 24 51, 9 36 C 4 30, 14 20, 32 16" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg></span>',
+      'feat.8d': '100% 纯 AppKit + Swift 6 构建，无 Electron、无埋点，安装包仅约 2.3 MB。',
+      'dmg.ribbon': '藏起杂乱，保留从容。',
+      'dmg.welcome': '欢迎使用 Niche',
+      'dmg.sub': '拖动左侧图标到 Applications，让菜单栏重回呼吸感',
+      'dmg.footer': '给常驻后台的菜单栏应用，一方安静克制的壁龛',
+      'download.button': '下载 DMG 安装包',
+      'gk.title': '首次打开提示「已损坏，应移到废纸篓」？',
+      'gk.desc': '因开源免费分发暂未购买付费 Apple Developer ID 公证证书，macOS 会为下载镜像添加隔离标记。拖入 <strong>Applications（应用程序）</strong> 后在终端运行一次即可：',
+      'gk.copy': '一键复制',
+      'gk.copied': '已复制',
+      'gk.fallback': '如提示权限不足，点击复制管理员命令',
+      'privacy.title': '从架构起，本地优先。',
+      'privacy.subtitle': '100% 本机运行，无任何统计、埋点或数据上传。',
+      'privacy.p1Name': '辅助功能（Accessibility）',
+      'privacy.p1Desc': '用于发现菜单栏项、镜像下拉菜单与转发点击，绝不记录键盘输入。',
+      'privacy.p2Name': '原生隐藏（macOS 27+）',
+      'privacy.p2Desc': '直接更新按应用菜单栏可见性配置，零鼠标模拟无感隐藏。',
+      'privacy.p3Name': '屏幕录制（Screen Recording）',
+      'privacy.p3Desc': '仅在内存中实时采样背景亮度以自适应文字清晰度，绝不保存或上传。',
+      'privacy.required': '必需',
+      'privacy.optional': '可选',
+      'faq.title': '常见问题',
+      'faq.q1': '为什么提示「已损坏，无法打开，应移到废纸篓」？',
+      'faq.a1': 'macOS Gatekeeper 会拦截未公证的网络下载应用。在终端执行一次 <code>xattr -cr /Applications/Niche.app</code> 即可安全解除隔离。',
+      'faq.q2': 'macOS 15–26 和 macOS 27+ 有什么区别？',
+      'faq.a2': 'macOS 27+ 使用原生按应用隐藏配置，无需额外分隔图标；macOS 15–26 自动回退至兼容模式。',
+      'faq.q3': '更新版本后点击壁龛图标无响应怎么办？',
+      'faq.a3': '临时签名更新后代码哈希变化，在 <strong>Niche 设置 → 权限</strong> 重新勾选一次「辅助功能」即可恢复。',
+      'faq.q4': '支持 Intel 芯片的 Mac 吗？',
+      'faq.a4': '预编译 DMG 面向 Apple Silicon（<code>arm64</code>）。Intel 用户可用 Swift 6 运行 <code>./Scripts/build-dmg.sh</code> 从源码秒级构建。',
+      'footer.req': '支持 macOS 15 Sequoia 及更高版本 · MIT 开源协议'
     }
   };
 
   const state = {
     lang: document.documentElement.getAttribute('lang') === 'zh-CN' ? 'zh' : 'en',
     theme: document.documentElement.getAttribute('data-theme') || 'light',
-    alcoveOpen: true,
+    panelOpen: true,
+    viewMode: 'grid', // 'grid' | 'list'
+    settingsOpen: false,
+    settingsTab: 'appearance',
+    activeGlyph: 'Niche-Peek.svg',
     activeMenuApp: null,
-    compare: 'after',
+    tuckedIds: new Set(SIM_APPS.map((a) => a.id)),
     demoValues: {
       inputMode: 'pinyin',
       proxyMode: 'rule',
@@ -278,7 +291,7 @@
     $$('[data-i18n]').forEach((el) => {
       const key = el.getAttribute('data-i18n');
       const val = t(key);
-      if (key === 'hero.title' || key.startsWith('gk.desc') || key.startsWith('faq.a')) {
+      if (key === 'hero.h1' || key === 'feat.8t' || key === 'gk.desc' || key.startsWith('faq.a')) {
         el.innerHTML = val;
       } else {
         el.textContent = val;
@@ -289,140 +302,314 @@
       btn.setAttribute('aria-pressed', String(btn.dataset.langChoice === state.lang));
     });
 
-    updateCompareCaption();
+    renderSimulatedDesktop();
+    if (state.settingsOpen) renderSimSettingsTab();
     updateClock();
-    alignAlcoveArrow();
-    if (state.activeMenuApp) {
-      renderMirroredMenu(state.activeMenuApp);
-    }
-
-    try {
-      localStorage.setItem('niche-lang', state.lang);
-    } catch (e) {}
+    try { localStorage.setItem('niche-lang', state.lang); } catch (e) {}
   }
 
   function applyTheme(theme) {
     state.theme = theme === 'dark' ? 'dark' : 'light';
     document.documentElement.setAttribute('data-theme', state.theme);
-    try {
-      localStorage.setItem('niche-theme', state.theme);
-    } catch (e) {}
+    try { localStorage.setItem('niche-theme', state.theme); } catch (e) {}
   }
 
-  function alignAlcoveArrow() {
+  function alignArrow() {
     const trigger = $('#nicheTrigger');
-    const panel = $('#alcovePanel');
+    const panel = $('#nichePanel');
     if (!trigger || !panel) return;
-    const triggerRect = trigger.getBoundingClientRect();
-    const panelRect = panel.getBoundingClientRect();
-    if (panelRect.width <= 0) return;
-    const centerX = triggerRect.left + triggerRect.width / 2 - panelRect.left;
-    const clamped = Math.max(24, Math.min(panelRect.width - 24, centerX));
+    const tRect = trigger.getBoundingClientRect();
+    const pRect = panel.getBoundingClientRect();
+    if (pRect.width <= 0) return;
+    // Anchor is right-aligned; compute against final target width so Grid<->List transitions never lag
+    const targetW = window.innerWidth > 680 ? (state.viewMode === 'list' ? 272 : 344) : pRect.width;
+    const finalLeft = pRect.right - targetW;
+    const center = tRect.left + tRect.width / 2 - finalLeft;
+    const clamped = Math.max(26, Math.min(targetW - 26, center));
     panel.style.setProperty('--arrow-left', `${clamped.toFixed(1)}px`);
   }
 
   function updateClock() {
-    const clock = $('#menubarClock');
-    if (!clock) return;
+    const el = $('#menubarClock');
+    if (!el) return;
     const now = new Date();
-    const hours = String(now.getHours()).padStart(2, '0');
-    const mins = String(now.getMinutes()).padStart(2, '0');
-    const daysEn = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const daysZh = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-    const day = state.lang === 'zh' ? daysZh[now.getDay()] : daysEn[now.getDay()];
-    clock.textContent = `${day} ${hours}:${mins}`;
-    requestAnimationFrame(alignAlcoveArrow);
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const dEn = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const dZh = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    el.textContent = `${state.lang === 'zh' ? dZh[now.getDay()] : dEn[now.getDay()]} ${hh}:${mm}`;
+    requestAnimationFrame(alignArrow);
   }
 
-  // Interactive Hero Alcove & Mirrored Menus
-  function setAlcoveOpen(open) {
-    state.alcoveOpen = open;
-    const panel = $('#alcovePanel');
+  function setPanelOpen(open) {
+    state.panelOpen = open;
+    const panel = $('#nichePanel');
     const trigger = $('#nicheTrigger');
-    const hint = $('#stageClosedHint');
     if (!panel || !trigger) return;
-
     panel.classList.toggle('is-open', open);
-    trigger.classList.toggle('is-active', open);
+    trigger.classList.toggle('is-open', open);
     trigger.setAttribute('aria-expanded', String(open));
-    if (hint) hint.hidden = open;
-
-    if (!open) {
-      closeMirroredMenu();
-    }
+    if (!open) closeMirroredMenu();
+    requestAnimationFrame(alignArrow);
   }
 
   function closeMirroredMenu() {
     state.activeMenuApp = null;
-    const menu = $('#mirroredMenu');
-    if (menu) {
-      menu.hidden = true;
-      menu.innerHTML = '';
+    const m = $('#mirroredMenu');
+    if (m) {
+      m.hidden = true;
+      m.innerHTML = '';
     }
-    $$('.alcove-tile').forEach((btn) => btn.classList.remove('is-selected'));
+    $$('.np-tile').forEach((el) => el.classList.remove('is-selected'));
   }
 
-  function renderMirroredMenu(appId) {
-    const spec = DEMO_MENUS[appId];
+  function setGlyph(file) {
+    state.activeGlyph = file;
+    const url = `url('assets/icons/${file}')`;
+    const mb = $('#menubarGlyph');
+    const hd = $('#panelHeaderGlyph');
+    if (mb) mb.style.setProperty('--glyph-url', url);
+    if (hd) hd.style.setProperty('--glyph-url', url);
+  }
+
+  function renderSimulatedDesktop() {
+    const tucked = SIM_APPS.filter((a) => state.tuckedIds.has(a.id));
+    const untucked = SIM_APPS.filter((a) => !state.tuckedIds.has(a.id));
+
+    // 1. Live untucked apps on top macOS menu bar
+    const liveWrap = $('#mbLiveApps');
+    if (liveWrap) {
+      liveWrap.innerHTML = '';
+      untucked.forEach((app) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mb-app-status-btn';
+        btn.title = state.lang === 'zh' ? `点击将「${app.zh}」收纳回 Niche` : `Click to tuck ${app.en} into Niche`;
+        btn.textContent = app.id === 'input' ? app.glyph : app.shortBar;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.tuckedIds.add(app.id);
+          renderSimulatedDesktop();
+          setFooterStatus(state.lang === 'zh' ? `已收纳「${app.zh}」` : `Tucked ${app.en}`);
+          if (state.settingsOpen && state.settingsTab === 'organize') renderSimSettingsTab();
+        });
+        liveWrap.appendChild(btn);
+      });
+    }
+
+    // 2. Update clutter toggle pill in Dock
+    const toggleBtn = $('#barModeToggleBtn');
+    if (toggleBtn) {
+      const span = toggleBtn.querySelector('span');
+      const allTucked = untucked.length === 0;
+      if (span) span.textContent = allTucked ? t('demo.toggleClutter') : t('demo.toggleTidy');
+    }
+
+    // 3. Update Niche panel count & grid/list body
+    const countEl = $('#npCount');
+    if (countEl) {
+      if (state.lang === 'zh') {
+        countEl.textContent = tucked.length > 0 ? `${tucked.length} 项` : '空置';
+      } else {
+        countEl.textContent = tucked.length === 1 ? '1 item' : `${tucked.length} items`;
+      }
+    }
+
+    const panel = $('#nichePanel');
+    const body = $('#npBody');
+    if (!panel || !body) return;
+    panel.setAttribute('data-view', state.viewMode);
+
+    body.innerHTML = '';
+    if (tucked.length === 0) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'grid-column: 1 / -1; text-align:center; padding: 10px 0; font-size: 12px; opacity: 0.62;';
+      empty.textContent = state.lang === 'zh' ? '点击顶栏图标即可收纳进来' : 'Click any top-bar icon to tuck it here';
+      body.appendChild(empty);
+    } else {
+      tucked.forEach((app) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'np-tile';
+        btn.dataset.app = app.id;
+        btn.setAttribute('role', 'listitem');
+
+        const icon = document.createElement('span');
+        icon.className = 'np-tile-icon';
+        icon.style.background = app.bg;
+        if (app.glyphType === 'text') {
+          icon.textContent = app.glyph;
+        } else {
+          icon.innerHTML = app.svg;
+        }
+
+        const name = document.createElement('span');
+        name.className = 'np-tile-name';
+        name.textContent = state.lang === 'zh' ? app.zh : app.en;
+
+        btn.append(icon, name);
+
+        btn.addEventListener('mouseenter', () => {
+          setFooterStatus(state.lang === 'zh' ? app.zh : app.en);
+        });
+        btn.addEventListener('mouseleave', () => {
+          if (!state.activeMenuApp) setFooterStatus(t('demo.ready'));
+        });
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (state.activeMenuApp === app.id) {
+            closeMirroredMenu();
+          } else {
+            openMirroredMenu(app, btn);
+          }
+        });
+        body.appendChild(btn);
+      });
+    }
+
+    requestAnimationFrame(alignArrow);
+  }
+
+  function setFooterStatus(text) {
+    const el = $('#npFooterStatus');
+    if (el) el.textContent = text;
+  }
+
+  function openMirroredMenu(app, tileEl) {
     const menu = $('#mirroredMenu');
-    const tile = $(`.alcove-tile[data-app="${appId}"]`);
-    const panel = $('#alcovePanel');
-    if (!spec || !menu || !tile || !panel) return;
+    const panel = $('#nichePanel');
+    if (!menu || !panel) return;
 
-    state.activeMenuApp = appId;
-    $$('.alcove-tile').forEach((btn) => btn.classList.toggle('is-selected', btn === tile));
+    state.activeMenuApp = app.id;
+    $$('.np-tile').forEach((el) => el.classList.toggle('is-selected', el === tileEl));
 
-    const currentVal = state.demoValues[spec.stateKey];
     menu.innerHTML = '';
+    const curVal = state.demoValues[app.stateKey];
 
-    spec.options.forEach((opt) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'mirror-item';
-      btn.setAttribute('role', 'menuitem');
+    app.menu.forEach((opt) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'mirror-item';
+      row.setAttribute('role', 'menuitem');
 
-      const label = document.createElement('span');
-      label.textContent = state.lang === 'zh' ? opt.zh : opt.en;
+      const lbl = document.createElement('span');
+      lbl.textContent = state.lang === 'zh' ? opt.zh : opt.en;
+      const chk = document.createElement('span');
+      chk.textContent = opt.id === curVal ? '✓' : '';
 
-      const check = document.createElement('span');
-      check.className = 'mirror-check';
-      check.textContent = opt.id === currentVal ? '✓' : '';
-
-      btn.append(label, check);
-      btn.addEventListener('click', (e) => {
+      row.append(lbl, chk);
+      row.addEventListener('click', (e) => {
         e.stopPropagation();
-        state.demoValues[spec.stateKey] = opt.id;
-        if (appId === 'input' && opt.badge) {
-          const badge = $('#inputIconBadge');
-          if (badge) badge.textContent = opt.badge;
+        state.demoValues[app.stateKey] = opt.id;
+        if (app.id === 'input' && opt.badge) {
+          app.glyph = opt.badge;
+          renderSimulatedDesktop();
         }
-        const statusEl = $('#alcoveStatusText');
-        if (statusEl) {
-          statusEl.textContent = state.lang === 'zh' ? `已切换：${opt.zh}` : `Switched: ${opt.en}`;
-        }
+        setFooterStatus(state.lang === 'zh' ? `已切换：${opt.zh}` : `Switched: ${opt.en}`);
         closeMirroredMenu();
       });
-      menu.appendChild(btn);
+      menu.appendChild(row);
     });
 
-    // Align mirrored dropdown neatly beneath clicked icon
-    const tileRect = tile.getBoundingClientRect();
-    const panelRect = panel.getBoundingClientRect();
-    const leftOffset = Math.max(8, Math.min(panelRect.width - 208, tileRect.left - panelRect.left - 12));
-    menu.style.left = `${leftOffset}px`;
+    // Divider + "Release back to top menu bar" action (real Niche management action!)
+    const sep = document.createElement('div');
+    sep.className = 'mirror-sep';
+    menu.appendChild(sep);
+
+    const releaseBtn = document.createElement('button');
+    releaseBtn.type = 'button';
+    releaseBtn.className = 'mirror-item';
+    releaseBtn.textContent = state.lang === 'zh' ? '放回顶部主菜单栏' : 'Restore to Menu Bar';
+    releaseBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.tuckedIds.delete(app.id);
+      closeMirroredMenu();
+      renderSimulatedDesktop();
+      setFooterStatus(state.lang === 'zh' ? `已放回「${app.zh}」` : `Restored ${app.en}`);
+      if (state.settingsOpen && state.settingsTab === 'organize') renderSimSettingsTab();
+    });
+    menu.appendChild(releaseBtn);
+
+    const tRect = tileEl.getBoundingClientRect();
+    const pRect = panel.getBoundingClientRect();
+    const left = Math.max(8, Math.min(pRect.width - 208, tRect.left - pRect.left - 8));
+    menu.style.left = `${left}px`;
     menu.hidden = false;
   }
 
-  function updateCompareCaption() {
-    const caption = $('#compareCaption');
-    if (!caption) return;
-    const key = state.compare === 'before' ? 'compare.captionBefore' : 'compare.captionAfter';
-    caption.setAttribute('data-i18n', key);
-    caption.textContent = t(key);
+  // Simulated 1:1 Niche Settings Window
+  function renderSimSettingsTab() {
+    const content = $('#simWinContent');
+    if (!content) return;
+
+    $$('.sim-tab').forEach((tab) => {
+      tab.classList.toggle('is-active', tab.dataset.simTab === state.settingsTab);
+    });
+
+    if (state.settingsTab === 'appearance') {
+      const title = state.lang === 'zh' ? '顶部菜单栏图标（实时生效）' : 'Menu Bar Emblem (Live)';
+      content.innerHTML = `<h4 class="sim-section-title">${title}</h4><div class="sim-glyph-grid" id="simGlyphGrid"></div>`;
+      const grid = $('#simGlyphGrid', content);
+      NICHE_GLYPHS.forEach((g) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `sim-glyph-card${state.activeGlyph === g.file ? ' is-active' : ''}`;
+        btn.innerHTML = `<span class="glyph-mask" style="--glyph-url: url('assets/icons/${g.file}')"></span><span>${state.lang === 'zh' ? g.zh : g.en}</span>`;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setGlyph(g.file);
+          renderSimSettingsTab();
+        });
+        grid.appendChild(btn);
+      });
+    } else if (state.settingsTab === 'organize') {
+      const title = state.lang === 'zh' ? '顶栏与壁龛收纳管理' : 'Tucked & Menu Bar Items';
+      content.innerHTML = `<h4 class="sim-section-title">${title}</h4><div class="sim-org-list" id="simOrgList"></div>`;
+      const list = $('#simOrgList', content);
+      SIM_APPS.forEach((app) => {
+        const isTucked = state.tuckedIds.has(app.id);
+        const row = document.createElement('div');
+        row.className = 'sim-org-row';
+        row.innerHTML = `<span>${state.lang === 'zh' ? app.zh : app.en}</span>`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sim-org-btn';
+        btn.textContent = isTucked
+          ? (state.lang === 'zh' ? '放回顶栏' : 'Restore')
+          : (state.lang === 'zh' ? '收纳进壁龛' : 'Tuck');
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (isTucked) state.tuckedIds.delete(app.id);
+          else state.tuckedIds.add(app.id);
+          renderSimulatedDesktop();
+          renderSimSettingsTab();
+        });
+        row.appendChild(btn);
+        list.appendChild(row);
+      });
+    } else {
+      const title = state.lang === 'zh' ? '系统权限状态' : 'System Permissions';
+      const granted = state.lang === 'zh' ? '已授权' : 'Granted';
+      const rows = [
+        [state.lang === 'zh' ? '辅助功能' : 'Accessibility', granted],
+        [state.lang === 'zh' ? '原生隐藏 (macOS 27+)' : 'Native Hide (macOS 27+)', granted],
+        [state.lang === 'zh' ? '屏幕录制（可选）' : 'Screen Recording (Optional)', granted]
+      ];
+      content.innerHTML = `<h4 class="sim-section-title">${title}</h4><div class="sim-org-list">${rows
+        .map(([k, v]) => `<div class="sim-org-row"><span>${k}</span><span style="color:#29b866;font-weight:700;font-size:11.5px;">● ${v}</span></div>`)
+        .join('')}</div>`;
+    }
   }
 
-  // Copy to clipboard helper with accessible confirmation
-  async function copyText(text, triggerBtn) {
+  function setSettingsOpen(open) {
+    state.settingsOpen = open;
+    const win = $('#simSettings');
+    if (win) win.hidden = !open;
+    if (open) renderSimSettingsTab();
+  }
+
+  // Clipboard helper
+  async function copyText(text, btn) {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(text);
@@ -436,199 +623,209 @@
         document.execCommand('copy');
         ta.remove();
       }
-
       const live = $('#copyLiveStatus');
       if (live) live.textContent = t('gk.copied');
-
-      if (triggerBtn && triggerBtn.classList.contains('copy-btn')) {
-        const span = triggerBtn.querySelector('span');
-        triggerBtn.classList.add('is-copied');
-        if (span) span.textContent = t('gk.copied');
-        clearTimeout(triggerBtn._copyTimer);
-        triggerBtn._copyTimer = setTimeout(() => {
-          triggerBtn.classList.remove('is-copied');
-          if (span) span.textContent = t('gk.copy');
-        }, 1800);
-      } else if (triggerBtn) {
-        const originalBorder = triggerBtn.style.borderColor;
-        triggerBtn.style.borderColor = 'var(--accent)';
-        clearTimeout(triggerBtn._copyTimer);
-        triggerBtn._copyTimer = setTimeout(() => {
-          triggerBtn.style.borderColor = originalBorder;
-        }, 1200);
+      if (btn && btn.classList.contains('copy-pill')) {
+        const sp = btn.querySelector('span');
+        if (sp) sp.textContent = t('gk.copied');
+        clearTimeout(btn._tm);
+        btn._tm = setTimeout(() => { if (sp) sp.textContent = t('gk.copy'); }, 1700);
+      } else if (btn) {
+        const orig = btn.textContent;
+        btn.textContent = `✓ ${t('gk.copied')}`;
+        clearTimeout(btn._tm);
+        btn._tm = setTimeout(() => { btn.textContent = orig; }, 1600);
       }
     } catch (e) {}
   }
 
-  // Live GitHub Latest Release Hydration (cached in sessionStorage for 10 min)
+  // Live GitHub Latest Release Hydration
   function applyReleaseData(data) {
     if (!data) return;
     $$('.release-version-text').forEach((el) => { el.textContent = data.version; });
     $$('.release-size-text').forEach((el) => { el.textContent = data.sizeText; });
-
-    const heroBtn = $('#heroDownloadBtn');
-    const cardBtn = $('#cardDownloadBtn');
-    if (heroBtn && data.dmgUrl) heroBtn.href = data.dmgUrl;
-    if (cardBtn && data.dmgUrl) cardBtn.href = data.dmgUrl;
-
+    ['#heroDownloadBtn', '#cardDownloadBtn', '#footerDownloadBtn'].forEach((id) => {
+      const a = $(id);
+      if (a && data.dmgUrl) a.href = data.dmgUrl;
+    });
     const shaEl = $('#releaseSha');
     if (shaEl && data.sha256) shaEl.textContent = data.sha256;
   }
 
   async function hydrateLatestRelease() {
     applyReleaseData(FALLBACK_RELEASE);
-
-    const CACHE_KEY = 'niche-latest-release-v1';
+    const KEY = 'niche-latest-release-v2';
     try {
-      const cachedRaw = sessionStorage.getItem(CACHE_KEY);
-      if (cachedRaw) {
-        const cached = JSON.parse(cachedRaw);
-        if (Date.now() - cached.ts < 10 * 60 * 1000 && cached.data) {
-          applyReleaseData(cached.data);
+      const raw = sessionStorage.getItem(KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Date.now() - parsed.ts < 10 * 60 * 1000 && parsed.data) {
+          applyReleaseData(parsed.data);
           return;
         }
       }
     } catch (e) {}
 
     try {
-      const resp = await fetch('https://api.github.com/repos/zzephyrxx/Niche/releases/latest', {
+      const res = await fetch('https://api.github.com/repos/zzephyrxx/Niche/releases/latest', {
         headers: { Accept: 'application/vnd.github+json' }
       });
-      if (!resp.ok) return;
-      const json = await resp.json();
+      if (!res.ok) return;
+      const json = await res.json();
       const assets = Array.isArray(json.assets) ? json.assets : [];
       const dmg = assets.find((a) => /\.dmg$/i.test(a.name || '')) || assets[0];
       if (!dmg) return;
 
-      const sizeMB = dmg.size ? `${(dmg.size / (1024 * 1024)).toFixed(1)} MB` : FALLBACK_RELEASE.sizeText;
-      let sha = FALLBACK_RELEASE.sha256;
-      if (typeof dmg.digest === 'string' && dmg.digest.startsWith('sha256:')) {
-        sha = dmg.digest.slice(7);
-      }
+      const sizeText = dmg.size ? `${(dmg.size / (1024 * 1024)).toFixed(1)} MB` : FALLBACK_RELEASE.sizeText;
+      const sha256 = (typeof dmg.digest === 'string' && dmg.digest.startsWith('sha256:'))
+        ? dmg.digest.slice(7)
+        : FALLBACK_RELEASE.sha256;
 
       const data = {
         version: json.tag_name || FALLBACK_RELEASE.version,
         dmgUrl: dmg.browser_download_url || FALLBACK_RELEASE.dmgUrl,
-        sizeText: sizeMB,
-        sha256: sha
+        sizeText,
+        sha256
       };
-
       applyReleaseData(data);
-      try {
-        sessionStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data }));
-      } catch (e) {}
-    } catch (e) {
-      // Keep verified static fallback silently
+      try { sessionStorage.setItem(KEY, JSON.stringify({ ts: Date.now(), data })); } catch (e) {}
+    } catch (e) {}
+  }
+
+  // Scroll effects: sticky header shadow, wallpaper parallax, reveal observer
+  function initMotion() {
+    const header = $('#siteHeader');
+    const wp = $('#macWallpaper');
+    const screen = $('#macScreen');
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function onScroll() {
+      const y = window.scrollY || 0;
+      if (header) header.classList.toggle('is-scrolled', y > 18);
+      if (!reduced && wp && screen) {
+        const rect = screen.getBoundingClientRect();
+        const vh = window.innerHeight || 900;
+        if (rect.bottom > 0 && rect.top < vh) {
+          const progress = (rect.top + rect.height / 2 - vh / 2) / vh;
+          wp.style.transform = `translate3d(0, ${(progress * -28).toFixed(1)}px, 0)`;
+        }
+      }
+    }
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+
+    if ('IntersectionObserver' in window && !reduced) {
+      const io = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              entry.target.classList.add('is-visible');
+              io.unobserve(entry.target);
+            }
+          });
+        },
+        { threshold: 0.04, rootMargin: '0px 0px 80px 0px' }
+      );
+      $$('.reveal').forEach((el, idx) => {
+        el.style.transitionDelay = `${(idx % 4) * 35}ms`;
+        io.observe(el);
+      });
+    } else {
+      $$('.reveal').forEach((el) => el.classList.add('is-visible'));
     }
   }
 
-  // Event Wiring
   function init() {
     applyLanguage(state.lang);
     applyTheme(state.theme);
     updateClock();
-    alignAlcoveArrow();
-    window.addEventListener('resize', alignAlcoveArrow);
     setInterval(updateClock, 30000);
     hydrateLatestRelease();
+    initMotion();
 
-    // Language switcher
-    $$('.lang-btn').forEach((btn) => {
-      btn.addEventListener('click', () => applyLanguage(btn.dataset.langChoice));
+    window.addEventListener('resize', alignArrow);
+
+    $$('.lang-btn').forEach((b) => b.addEventListener('click', () => applyLanguage(b.dataset.langChoice)));
+
+    const themeBtn = $('#themeToggle');
+    if (themeBtn) themeBtn.addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark'));
+
+    // Simulated Niche trigger in top bar & Dock
+    const trigger = $('#nicheTrigger');
+    if (trigger) {
+      trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setPanelOpen(!state.panelOpen);
+      });
+    }
+
+    const dockNiche = $('#dockNicheBtn');
+    if (dockNiche) {
+      dockNiche.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setPanelOpen(true);
+      });
+    }
+
+    // Grid <-> List View Toggle inside simulated Niche panel
+    const viewToggle = $('#npViewToggle');
+    if (viewToggle) {
+      viewToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeMirroredMenu();
+        state.viewMode = state.viewMode === 'grid' ? 'list' : 'grid';
+        renderSimulatedDesktop();
+      });
+    }
+
+    // Settings gear inside simulated Niche panel
+    const settingsBtn = $('#npSettingsBtn');
+    if (settingsBtn) {
+      settingsBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setSettingsOpen(!state.settingsOpen);
+      });
+    }
+
+    const closeSim = $('#closeSimSettings');
+    if (closeSim) closeSim.addEventListener('click', () => setSettingsOpen(false));
+
+    $$('.sim-tab').forEach((tab) => {
+      tab.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.settingsTab = tab.dataset.simTab;
+        renderSimSettingsTab();
+      });
     });
 
-    // Theme toggle
-    const themeToggle = $('#themeToggle');
-    if (themeToggle) {
-      themeToggle.addEventListener('click', () => {
-        applyTheme(state.theme === 'dark' ? 'light' : 'dark');
-      });
-    }
-
-    // Niche menu bar icon toggle
-    const nicheTrigger = $('#nicheTrigger');
-    if (nicheTrigger) {
-      nicheTrigger.addEventListener('click', (e) => {
+    // Cluttered Bar <-> Tuck into Niche demo button in Dock
+    const clutterToggle = $('#barModeToggleBtn');
+    if (clutterToggle) {
+      clutterToggle.addEventListener('click', (e) => {
         e.stopPropagation();
-        setAlcoveOpen(!state.alcoveOpen);
-      });
-    }
-
-    const reopenBtn = $('#reopenAlcoveBtn');
-    if (reopenBtn) {
-      reopenBtn.addEventListener('click', () => setAlcoveOpen(true));
-    }
-
-    // Alcove icon clicks -> mirrored menu
-    $$('.alcove-tile').forEach((tile) => {
-      tile.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const appId = tile.dataset.app;
-        if (state.activeMenuApp === appId) {
-          closeMirroredMenu();
+        const allTucked = state.tuckedIds.size === SIM_APPS.length;
+        if (allTucked) {
+          state.tuckedIds.clear();
+          setPanelOpen(false);
         } else {
-          renderMirroredMenu(appId);
+          SIM_APPS.forEach((a) => state.tuckedIds.add(a.id));
+          setPanelOpen(true);
         }
+        renderSimulatedDesktop();
+        if (state.settingsOpen && state.settingsTab === 'organize') renderSimSettingsTab();
       });
-    });
+    }
 
-    // Dismiss mirrored menu on outside click or Escape
-    document.addEventListener('click', () => closeMirroredMenu());
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        if (state.activeMenuApp) {
-          closeMirroredMenu();
-        } else if (state.alcoveOpen) {
-          setAlcoveOpen(false);
-        }
-      }
-    });
-
-    // Liquid Glass material selector
-    $$('[data-glass-choice]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const preset = btn.dataset.glassChoice;
-        const stage = $('#macStage');
-        if (stage) stage.setAttribute('data-glass', preset);
-        $$('[data-glass-choice]').forEach((b) => {
-          const active = b === btn;
-          b.classList.toggle('is-active', active);
-          b.setAttribute('aria-pressed', String(active));
-        });
-        if (!state.alcoveOpen) setAlcoveOpen(true);
+    // Interactive DMG "DRAG ->" animation button
+    const dragBtn = $('#dmgDragDemoBtn');
+    const dmgStage = $('#dmgStage');
+    if (dragBtn && dmgStage) {
+      dragBtn.addEventListener('click', () => {
+        dmgStage.classList.add('is-dragging');
+        clearTimeout(dragBtn._t);
+        dragBtn._t = setTimeout(() => dmgStage.classList.remove('is-dragging'), 1400);
       });
-    });
-
-    // 9 Authentic Niche SVG Glyph selector
-    $$('.glyph-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const file = btn.dataset.glyph;
-        const menubarGlyph = $('#menubarGlyph');
-        if (menubarGlyph) {
-          menubarGlyph.style.setProperty('--glyph-url', `url('assets/icons/${file}')`);
-        }
-        $$('.glyph-btn').forEach((b) => {
-          const active = b === btn;
-          b.classList.toggle('is-active', active);
-          b.setAttribute('aria-pressed', String(active));
-        });
-      });
-    });
-
-    // Before / After comparison switcher
-    $$('[data-compare-choice]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.compare = btn.dataset.compareChoice;
-        const card = $('#compareCard');
-        if (card) card.setAttribute('data-state', state.compare);
-        $$('[data-compare-choice]').forEach((b) => {
-          const active = b === btn;
-          b.classList.toggle('is-active', active);
-          b.setAttribute('aria-selected', String(active));
-        });
-        updateCompareCaption();
-      });
-    });
+    }
 
     // Copy buttons
     const copyPrimary = $('#copyPrimaryCmd');
@@ -641,10 +838,17 @@
 
     const copySudo = $('#copySudoCmd');
     if (copySudo) {
-      copySudo.addEventListener('click', () => {
-        copyText(copySudo.dataset.copyText || '', copySudo);
-      });
+      copySudo.addEventListener('click', () => copyText(copySudo.dataset.copyText || '', copySudo));
     }
+
+    document.addEventListener('click', () => closeMirroredMenu());
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (state.activeMenuApp) closeMirroredMenu();
+        else if (state.settingsOpen) setSettingsOpen(false);
+        else if (state.panelOpen) setPanelOpen(false);
+      }
+    });
   }
 
   if (document.readyState === 'loading') {
