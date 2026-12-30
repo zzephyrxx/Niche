@@ -3,6 +3,10 @@ docs/
 doc/
 *.draft.md
 
+# Local server deployment & self-hosted website (do not upload to GitHub)
+.deploy/
+website/
+
 # macOS & Finder metadata
 .DS_Store
 **/.DS_Store

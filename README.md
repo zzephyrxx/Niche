@@ -9,12 +9,12 @@
 Ultra-lightweight, pure AppKit menu bar manager with native Liquid Glass (macOS 15 Sequoia – macOS 27 Golden Gate).
 
 <p>
-  <strong>English</strong> · <a href="README_zh-CN.md">简体中文</a> · <a href="https://zzephyrxx.github.io/Niche/">Website</a> · <a href="CHANGELOG.md">Changelog</a>
+  <strong>English</strong> · <a href="README_zh-CN.md">简体中文</a> · <a href="https://niche.zephyrxx.top/">Website</a> · <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 <p>
-  <a href="https://zzephyrxx.github.io/Niche/">
-    <img src="https://img.shields.io/badge/Website-zzephyrxx.github.io%2FNiche-111216?style=flat-square" alt="Website" />
+  <a href="https://niche.zephyrxx.top/">
+    <img src="https://img.shields.io/badge/Website-niche.zephyrxx.top-111216?style=flat-square" alt="Website" />
   </a>
   <a href="https://github.com/zzephyrxx/Niche/releases/latest">
     <img src="https://img.shields.io/github/v/release/zzephyrxx/Niche?include_prereleases&style=flat-square&color=0071E3&label=Release" alt="Latest Release" />

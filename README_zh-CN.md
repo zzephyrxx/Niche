@@ -9,12 +9,12 @@
 极致轻量、纯原生 AppKit 打造的 macOS 菜单栏收纳与液态玻璃隐藏工具（支持 macOS 15 Sequoia – macOS 27 Golden Gate）。
 
 <p>
-  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://zzephyrxx.github.io/Niche/">官方网站</a> · <a href="CHANGELOG.md">更新日志</a>
+  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://niche.zephyrxx.top/">官方网站</a> · <a href="CHANGELOG.md">更新日志</a>
 </p>
 
 <p>
-  <a href="https://zzephyrxx.github.io/Niche/">
-    <img src="https://img.shields.io/badge/Website-zzephyrxx.github.io%2FNiche-111216?style=flat-square" alt="官方网站" />
+  <a href="https://niche.zephyrxx.top/">
+    <img src="https://img.shields.io/badge/Website-niche.zephyrxx.top-111216?style=flat-square" alt="官方网站" />
   </a>
   <a href="https://github.com/zzephyrxx/Niche/releases/latest">
     <img src="https://img.shields.io/github/v/release/zzephyrxx/Niche?include_prereleases&style=flat-square&color=0071E3&label=Release" alt="最新版本" />
