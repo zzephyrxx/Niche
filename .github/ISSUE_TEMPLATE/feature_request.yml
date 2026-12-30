@@ -1,0 +1,33 @@
+name: Feature Request / 功能建议
+description: Suggest a new feature or improvement for Niche / 提交新功能想法或体验改进建议
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea to make Niche even cleaner or more useful? Tell us about it!
+        有让 Niche 更好用的想法？欢迎在这里分享！
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Motivation / 使用场景与痛点
+      description: What problem does this feature solve, or what workflow would it improve?
+      placeholder: I often need to...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution / 期望方案
+      description: Describe how you envision this feature working.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Additional Context / 补充参考
+      description: Optional mockups, references to macOS conventions, or similar tools.

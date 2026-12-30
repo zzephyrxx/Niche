@@ -1,0 +1,63 @@
+name: Bug Report / 问题反馈
+description: Report a bug or unexpected behavior in Niche / 反馈 Niche 的异常或缺陷
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue! Please fill in the details below to help us reproduce and fix it quickly.
+        感谢反馈问题！请填写以下信息，帮助我们更快复现和定位。
+
+  - type: input
+    id: niche-version
+    attributes:
+      label: Niche Version / Niche 版本
+      description: Found in Niche Settings → About (e.g., v0.1.0)
+      placeholder: v0.1.0
+    validations:
+      required: true
+
+  - type: input
+    id: macos-version
+    attributes:
+      label: macOS Version & Chip / 系统版本与芯片
+      description: e.g., macOS 15.3 (Apple M3 Pro) or macOS 27.0 (Apple M4)
+      placeholder: macOS 26.x / Apple Silicon (arm64)
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: permissions
+    attributes:
+      label: Granted Permissions / 已授予权限
+      options:
+        - label: Accessibility / 辅助功能
+        - label: Native Hide Permission (macOS 27+) / 原生隐藏权限
+        - label: Screen Recording / 屏幕录制
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? / 问题描述
+      description: Describe the issue clearly and what you expected to happen instead.
+      placeholder: When I click an icon inside the alcove...
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce / 复现步骤
+      placeholder: |
+        1. Open Niche
+        2. Hide app X
+        3. Click its icon in the alcove
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or Additional Context / 截图或补充说明
+      description: Optional screenshots, affected menu bar app names, or multi-display setup details.

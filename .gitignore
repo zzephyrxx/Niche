@@ -1,6 +1,70 @@
+# Internal docs & notes (keep local only)
+docs/
+doc/
+*.draft.md
+
+# macOS & Finder metadata
+.DS_Store
+**/.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Swift Package Manager & Xcode build artifacts
 .build/
 .swiftpm/
 build/
 dist/
+DerivedData/
 *.xcodeproj
-.DS_Store
+*.xcworkspace
+xcuserdata/
+*.moved-aside
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+*.xccheckout
+*.xcscmblueprint
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.xcarchive
+
+# Release & packaging outputs
+*.dmg
+*.pkg
+*.zip
+*.sha256
+
+# Editors, IDEs & AI assistant local state
+.vscode/
+.idea/
+.cursor/
+.claude/
+.agent/
+.agents/
+.gemini/
+*.swp
+*.swo
+*~
+
+# Logs, temp files & environment secrets
+*.log
+*.tmp
+tmp/
+.env
+.env.*
+*.p12
+*.cer
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Releases & Gatekeeper FAQ / 版本下载与常见打开问题
+    url: https://github.com/zzephyrxx/Niche/releases
+    about: Download the latest DMG and view macOS Gatekeeper unlock instructions.
