@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Niche — A quiet alcove for your macOS menu bar</title>
+  <meta name="description" content="Ultra-lightweight, pure AppKit macOS menu bar alcove utility with native Liquid Glass for macOS 15 Sequoia – macOS 27 Golden Gate." />
+  <meta property="og:title" content="Niche — A quiet alcove for your macOS menu bar" />
+  <meta property="og:description" content="One quiet icon in your menu bar. Native Liquid Glass, zero mouse simulation on macOS 27+, pure AppKit, ~20 MB RAM." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://zzephyrxx.github.io/Niche/" />
+  <meta property="og:image" content="https://zzephyrxx.github.io/Niche/assets/icon.png" />
+  <link rel="icon" type="image/png" href="assets/icon.png" />
+  <link rel="apple-touch-icon" href="assets/icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+  <script>
+    (function () {
+      try {
+        var savedTheme = localStorage.getItem('niche-theme');
+        if (savedTheme === 'dark' || savedTheme === 'light') {
+          document.documentElement.setAttribute('data-theme', savedTheme);
+        }
+        var savedLang = localStorage.getItem('niche-lang');
+        var lang = savedLang || ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en');
+        document.documentElement.setAttribute('lang', lang === 'zh' ? 'zh-CN' : 'en');
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="skip">Skip to content</a>
+
+  <!-- Minimal Floating Translucent Header -->
+  <header class="site-header" id="top">
+    <div class="header-inner">
+      <a href="#top" class="brand" aria-label="Niche Home">
+        <img src="assets/icon.png" width="28" height="28" alt="" class="brand-icon" />
+        <span class="brand-name">Niche</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#playground" data-i18n="nav.overview">Overview</a>
+        <a href="#compare" data-i18n="nav.compare">Compare</a>
+        <a href="#features" data-i18n="nav.features">Craft</a>
+        <a href="#permissions" data-i18n="nav.privacy">Privacy</a>
+        <a href="#faq" data-i18n="nav.faq">FAQ</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang-choice="en" aria-pressed="true">EN</button>
+          <button type="button" class="lang-btn" data-lang-choice="zh" aria-pressed="false">中文</button>
+        </div>
+
+        <button type="button" class="icon-btn theme-toggle" id="themeToggle" aria-label="Toggle color theme" title="Toggle Light / Dark">
+          <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+
+        <a href="https://github.com/zzephyrxx/Niche" target="_blank" rel="noopener noreferrer" class="icon-btn github-link" aria-label="GitHub Repository" title="GitHub">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"></path>
+          </svg>
+        </a>
+
+        <a href="#download" class="nav-cta" data-i18n="nav.download">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- SECTION 1: HERO + INTERACTIVE MACOS MENU BAR & LIQUID GLASS ALCOVE -->
+    <section class="hero" id="playground">
+      <div class="container hero-copy">
+        <img src="assets/icon.png" width="76" height="76" alt="Niche App Icon" class="hero-app-icon" />
+        <h1 class="hero-title" data-i18n="hero.title">A quiet alcove for your macOS menu bar.</h1>
+        <p class="hero-lead" data-i18n="hero.lead">
+          Keep a single restrained icon at the top of your screen. Pure AppKit, native Liquid Glass, and ~20 MB resident memory for macOS 15–27.
+        </p>
+
+        <div class="hero-actions">
+          <a href="https://github.com/zzephyrxx/Niche/releases/download/v0.1.0/Niche-0.1.0-macOS-arm64.dmg" class="btn-primary" id="heroDownloadBtn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span data-i18n="hero.cta">Download for macOS</span>
+          </a>
+          <a href="#download" class="btn-secondary" data-i18n="hero.gatekeeperLink">First-launch guide</a>
+        </div>
+
+        <p class="hero-meta" id="heroMeta">
+          <span class="release-version-text">v0.1.0</span> ·
+          <span class="release-size-text">2.3 MB</span> ·
+          <span data-i18n="hero.metaPlatform">Apple Silicon · macOS 15–27 · Free &amp; MIT</span>
+        </p>
+      </div>
+
+      <!-- Alcove-Style Live macOS Desktop Stage -->
+      <div class="container stage-wrapper">
+        <div class="mac-stage" id="macStage" data-glass="standard">
+          <!-- Soft atmospheric macOS wallpaper -->
+          <div class="mac-wallpaper" aria-hidden="true">
+            <div class="wall-orb wall-orb-1"></div>
+            <div class="wall-orb wall-orb-2"></div>
+            <div class="wall-orb wall-orb-3"></div>
+          </div>
+
+          <!-- Realistic macOS Menu Bar -->
+          <div class="mac-menubar" role="toolbar" aria-label="Interactive macOS Menu Bar">
+            <div class="menubar-left">
+              <span class="apple-mark" aria-hidden="true">
+                <svg width="12" height="14" viewBox="0 0 170 170" fill="currentColor">
+                  <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.13-1.9-14.34-6.08-3.69-3.03-7.61-7.82-11.77-14.37-5.93-9.26-10.72-19.99-14.37-32.19-3.65-12.2-5.48-23.81-5.48-34.82 0-12.92 3.24-23.77 9.72-32.54 6.48-8.77 14.54-13.28 24.18-13.52 4.74 0 10.33 1.48 16.79 4.44 6.45 2.96 10.6 4.47 12.44 4.53 1.45 0 6.08-1.76 13.89-5.28 7.81-3.52 14.42-5 19.83-4.44 14.66 1.18 25.67 6.95 33.03 17.32-13.11 7.95-19.56 19.08-19.35 33.39.2 11.15 4.24 20.43 12.11 27.84 5.56 5.26 12.11 8.42 19.65 9.48-1.57 4.79-3.36 9.39-5.38 13.79zM119.22 31.01c0 8.59-3.14 16.6-9.41 24.02-7.56 8.85-16.71 13.97-26.64 13.17-.13-1.05-.21-2.16-.21-3.34 0-8.24 3.59-17.07 10.77-25.24 3.43-3.94 7.79-7.21 13.09-9.82 5.3-2.61 10.32-4.05 15.05-4.3.2 1.88.35 3.72.35 5.51z"/>
+                </svg>
+              </span>
+              <span class="menu-item-app">Finder</span>
+              <span class="menu-item-text" data-i18n="demo.file">File</span>
+              <span class="menu-item-text" data-i18n="demo.edit">Edit</span>
+              <span class="menu-item-text" data-i18n="demo.view">View</span>
+              <span class="menu-item-text hide-sm" data-i18n="demo.window">Window</span>
+            </div>
+
+            <!-- Hardware MacBook Notch -->
+            <div class="mac-notch" aria-hidden="true">
+              <span class="notch-camera"></span>
+            </div>
+
+            <!-- Right Status Area with Interactive Niche Trigger -->
+            <div class="menubar-right">
+              <button
+                type="button"
+                class="niche-trigger is-active"
+                id="nicheTrigger"
+                aria-expanded="true"
+                aria-controls="alcovePanel"
+                title="Click to toggle Niche alcove"
+              >
+                <span class="niche-glyph-mask" id="menubarGlyph" style="--glyph-url: url('assets/icons/Niche-Peek.svg')"></span>
+              </button>
+
+              <!-- System Status Icons (minimal monochrome) -->
+              <span class="sys-icon" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                  <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                  <line x1="12" y1="20" x2="12.01" y2="20"></line>
+                </svg>
+              </span>
+              <span class="sys-icon hide-sm" aria-hidden="true">
+                <svg width="16" height="14" viewBox="0 0 26 14" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <rect x="1" y="2" width="20" height="10" rx="2.5"></rect>
+                  <rect x="3.2" y="4.2" width="14" height="5.6" rx="1" fill="currentColor" stroke="none"></rect>
+                  <path d="M23 5v4" stroke-linecap="round"></path>
+                </svg>
+              </span>
+              <span class="sys-icon hide-sm" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                  <rect x="3" y="4" width="18" height="6" rx="3"></rect>
+                  <circle cx="8" cy="7" r="1.5" fill="currentColor" stroke="none"></circle>
+                  <rect x="3" y="14" width="18" height="6" rx="3"></rect>
+                  <circle cx="16" cy="17" r="1.5" fill="currentColor" stroke="none"></circle>
+                </svg>
+              </span>
+              <span class="menubar-clock" id="menubarClock">Tue 9:41</span>
+            </div>
+          </div>
+
+          <!-- Liquid Glass Alcove Popover Panel -->
+          <div class="alcove-anchor" id="alcoveAnchor">
+            <div class="alcove-panel is-open" id="alcovePanel" role="region" aria-label="Niche Liquid Glass Alcove">
+              <div class="alcove-arrow" aria-hidden="true"></div>
+              <div class="alcove-header">
+                <span class="alcove-title" data-i18n="demo.alcoveTitle">Alcove</span>
+                <span class="alcove-hint" id="alcoveStatusText" data-i18n="demo.alcoveHint">Click any icon to mirror its menu</span>
+              </div>
+
+              <div class="alcove-grid" id="alcoveGrid" role="list">
+                <!-- Input Method (First-class TISInputSource) -->
+                <button type="button" class="alcove-tile" data-app="input" role="listitem">
+                  <span class="tile-icon tile-icon-input" id="inputIconBadge">拼</span>
+                  <span class="tile-label" data-i18n="demo.appInput">Input</span>
+                </button>
+
+                <button type="button" class="alcove-tile" data-app="proxy" role="listitem">
+                  <span class="tile-icon tile-icon-proxy">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M2 12h20M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+                  </span>
+                  <span class="tile-label" data-i18n="demo.appProxy">Proxy</span>
+                </button>
+
+                <button type="button" class="alcove-tile" data-app="capture" role="listitem">
+                  <span class="tile-icon tile-icon-capture">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>
+                  </span>
+                  <span class="tile-label" data-i18n="demo.appCapture">Capture</span>
+                </button>
+
+                <button type="button" class="alcove-tile" data-app="display" role="listitem">
+                  <span class="tile-icon tile-icon-display">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                  </span>
+                  <span class="tile-label" data-i18n="demo.appDisplay">Display</span>
+                </button>
+
+                <button type="button" class="alcove-tile" data-app="clipboard" role="listitem">
+                  <span class="tile-icon tile-icon-clipboard">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+                  </span>
+                  <span class="tile-label" data-i18n="demo.appClipboard">Clipboard</span>
+                </button>
+
+                <button type="button" class="alcove-tile" data-app="audio" role="listitem">
+                  <span class="tile-icon tile-icon-audio">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                  </span>
+                  <span class="tile-label" data-i18n="demo.appAudio">Audio</span>
+                </button>
+              </div>
+
+              <!-- Mirrored In-Place Dropdown Menu -->
+              <div class="mirrored-menu" id="mirroredMenu" hidden role="menu"></div>
+            </div>
+          </div>
+
+          <!-- Quiet Desktop Hint when Alcove is Closed -->
+          <div class="stage-closed-hint" id="stageClosedHint" hidden>
+            <button type="button" class="stage-reopen-btn" id="reopenAlcoveBtn" data-i18n="demo.reopenHint">
+              Click the Niche icon in the menu bar to open the alcove
+            </button>
+          </div>
+        </div>
+
+        <!-- Direct Interactive Controls right beneath the Stage -->
+        <div class="stage-controls">
+          <div class="control-group">
+            <span class="control-label" data-i18n="controls.glass">Liquid Glass</span>
+            <div class="segmented" role="radiogroup" aria-label="Liquid Glass Material">
+              <button type="button" class="seg-btn" data-glass-choice="system" aria-pressed="false" data-i18n="controls.glassSystem">System</button>
+              <button type="button" class="seg-btn" data-glass-choice="clear" aria-pressed="false" data-i18n="controls.glassClear">Clear</button>
+              <button type="button" class="seg-btn is-active" data-glass-choice="standard" aria-pressed="true" data-i18n="controls.glassStandard">Standard</button>
+              <button type="button" class="seg-btn" data-glass-choice="frosted" aria-pressed="false" data-i18n="controls.glassFrosted">Frosted</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <span class="control-label" data-i18n="controls.glyph">Menu Bar Glyph</span>
+            <div class="glyph-picker" role="radiogroup" aria-label="Niche Menu Bar Glyph">
+              <button type="button" class="glyph-btn is-active" data-glyph="Niche-Peek.svg" title="Peek" aria-label="Peek" aria-pressed="true"><span class="glyph-dot" style="--glyph-url: url('assets/icons/Niche-Peek.svg')"></span></button>
+              <button type="button" class="glyph-btn" data-glyph="Niche-Grid.svg" title="Grid" aria-label="Grid" aria-pressed="false"><span class="glyph-dot" style="--glyph-url: url('assets/icons/Niche-Grid.svg')"></span></button>
+              <button type="button" class="glyph-btn" data-glyph="Niche-Open.svg" title="Open" aria-label="Open" aria-pressed="false"><span class="glyph-dot" style="--glyph-url: url('assets/icons/Niche-Open.svg')"></span></button>
+              <button type="button" class="glyph-btn" data-glyph="Niche-Stack.svg" title="Stack" aria-label="Stack" aria-pressed="false"><span class="glyph-dot" style="--glyph-url: url('assets/icons/Niche-Stack.svg')"></span></button>
+              <button type="button" class="glyph-btn" data-glyph="Niche-Fold.svg" title="Fold" aria-label="Fold" aria-pressed="false"><span class="glyph-dot" style="--glyph-url: url('assets/icons/Niche-Fold.svg')"></span></button>
+              <button type="button" class="glyph-btn" data-glyph="Niche-Dots.svg" title="Dots" aria-label="Dots" aria-pressed="false"><span class="glyph-dot" style="--glyph-url: url('assets/icons/Niche-Dots.svg')"></span></button>
+              <button type="button" class="glyph-btn" data-glyph="Niche-More.svg" title="More" aria-label="More" aria-pressed="false"><span class="glyph-dot" style="--glyph-url: url('assets/icons/Niche-More.svg')"></span></button>
+              <button type="button" class="glyph-btn" data-glyph="Niche-Trace.svg" title="Trace" aria-label="Trace" aria-pressed="false"><span class="glyph-dot" style="--glyph-url: url('assets/icons/Niche-Trace.svg')"></span></button>
+              <button type="button" class="glyph-btn" data-glyph="Niche-Blank.svg" title="Blank" aria-label="Blank" aria-pressed="false"><span class="glyph-dot" style="--glyph-url: url('assets/icons/Niche-Blank.svg')"></span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: BEFORE / AFTER MENU BAR COMPARISON -->
+    <section class="section compare-section" id="compare">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="compare.title">Clear the notch. Keep the calm.</h2>
+          <p data-i18n="compare.subtitle">
+            Background utilities don't need to crowd your camera housing all day. Toggle below to see how Niche reclaims your top bar.
+          </p>
+        </div>
+
+        <div class="compare-card" id="compareCard" data-state="after">
+          <div class="compare-toggle-row">
+            <div class="segmented compare-segmented" role="tablist" aria-label="Menu bar before and after Niche">
+              <button type="button" class="seg-btn" data-compare-choice="before" role="tab" aria-selected="false" data-i18n="compare.before">Before Niche · 12 Icons</button>
+              <button type="button" class="seg-btn is-active" data-compare-choice="after" role="tab" aria-selected="true" data-i18n="compare.after">With Niche · 1 Icon</button>
+            </div>
+          </div>
+
+          <div class="compare-bezel">
+            <div class="compare-bar">
+              <div class="compare-left">
+                <span class="apple-mark" aria-hidden="true">
+                  <svg width="11" height="13" viewBox="0 0 170 170" fill="currentColor">
+                    <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.13-1.9-14.34-6.08-3.69-3.03-7.61-7.82-11.77-14.37-5.93-9.26-10.72-19.99-14.37-32.19-3.65-12.2-5.48-23.81-5.48-34.82 0-12.92 3.24-23.77 9.72-32.54 6.48-8.77 14.54-13.28 24.18-13.52 4.74 0 10.33 1.48 16.79 4.44 6.45 2.96 10.6 4.47 12.44 4.53 1.45 0 6.08-1.76 13.89-5.28 7.81-3.52 14.42-5 19.83-4.44 14.66 1.18 25.67 6.95 33.03 17.32-13.11 7.95-19.56 19.08-19.35 33.39.2 11.15 4.24 20.43 12.11 27.84 5.56 5.26 12.11 8.42 19.65 9.48-1.57 4.79-3.36 9.39-5.38 13.79zM119.22 31.01c0 8.59-3.14 16.6-9.41 24.02-7.56 8.85-16.71 13.97-26.64 13.17-.13-1.05-.21-2.16-.21-3.34 0-8.24 3.59-17.07 10.77-25.24 3.43-3.94 7.79-7.21 13.09-9.82 5.3-2.61 10.32-4.05 15.05-4.3.2 1.88.35 3.72.35 5.51z"/>
+                  </svg>
+                </span>
+                <span class="menu-item-app">Xcode</span>
+                <span class="menu-item-text hide-sm">File</span>
+                <span class="menu-item-text hide-sm">Edit</span>
+              </div>
+
+              <div class="compare-notch" aria-hidden="true"></div>
+
+              <div class="compare-right">
+                <div class="clutter-tray" id="clutterTray" aria-hidden="true">
+                  <span class="clutter-chip">VPN</span>
+                  <span class="clutter-chip">42%</span>
+                  <span class="clutter-dot">●</span>
+                  <span class="clutter-dot">◆</span>
+                  <span class="clutter-dot">▲</span>
+                  <span class="clutter-chip">拼</span>
+                  <span class="clutter-dot">☀</span>
+                  <span class="clutter-dot">✂</span>
+                  <span class="clutter-dot">♫</span>
+                  <span class="clutter-dot">☁</span>
+                  <span class="clutter-dot">⚡</span>
+                </div>
+
+                <span class="compare-niche-pill" id="compareNichePill">
+                  <span class="niche-glyph-mask" style="--glyph-url: url('assets/icons/Niche-Peek.svg')"></span>
+                </span>
+
+                <span class="compare-sys">Wi-Fi</span>
+                <span class="compare-sys">9:41</span>
+              </div>
+            </div>
+          </div>
+
+          <p class="compare-caption" id="compareCaption" data-i18n="compare.captionAfter">
+            Only one Niche icon stays visible. Every tucked utility remains one click away below the menu bar — no divider arrows, no notch clipping.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: CORE CRAFT / FEATURE ARCHITECTURE -->
+    <section class="section features-section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="features.title">Built native from the first line of Swift.</h2>
+          <p data-i18n="features.subtitle">
+            No Electron shell, no simulated cursor hijacking, no visual noise. Just pure AppKit designed around how macOS actually works.
+          </p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card feature-wide">
+            <div class="feature-icon-wrap" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+            </div>
+            <h3 data-i18n="features.f1Title">Native zero-simulation hiding</h3>
+            <p data-i18n="features.f1Body">
+              On macOS 27+, Niche updates native per-app menu bar visibility directly — tucked icons disappear cleanly with zero simulated mouse drags and no extra divider glyphs. Automatically falls back to compatibility mode on macOS 15–26.
+            </p>
+          </article>
+
+          <article class="feature-card feature-wide">
+            <div class="feature-icon-wrap" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
+            </div>
+            <h3 data-i18n="features.f2Title">In-place menu mirroring</h3>
+            <p data-i18n="features.f2Body">
+              Left, right, and Control clicks forward straight to tucked items. Standard menus open directly below the alcove icon; ⌥ + Right-click opens Niche's own grouping menu.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon-wrap" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8l6 6"/><path d="M4 14l6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="M22 22l-5-10-5 10"/><path d="M14 18h6"/></svg>
+            </div>
+            <h3 data-i18n="features.f3Title">First-class input methods</h3>
+            <p data-i18n="features.f3Body">
+              Reads native system and third-party TISInputSource icons directly without custom redraws — click your input source inside the alcove to switch on the spot.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon-wrap" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/></svg>
+            </div>
+            <h3 data-i18n="features.f4Title">Two-way ⌘+Drag &amp; groups</h3>
+            <p data-i18n="features.f4Body">
+              Hold ⌘ and drag from the top menu bar straight into the alcove to tuck, or drag out to restore. Organize into lightweight groups with atomic JSON persistence.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon-wrap" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            </div>
+            <h3 data-i18n="features.f5Title">Pure AppKit · ~20 MB · Built-in auto-updater</h3>
+            <p data-i18n="features.f5Body">
+              Zero third-party UI runtimes. The release DMG weighs ~2.3 MB, Settings frees memory the instant you close it, and a Pure-Foundation GitHub Release updater verifies SHA-256 checksums before atomic self-replacement.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: DOWNLOAD & ONE-CLICK MACOS GATEKEEPER UNLOCK -->
+    <section class="section download-section" id="download">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="download.title">Download Niche</h2>
+          <p data-i18n="download.subtitle">
+            Free, open-source under the MIT License, distributed directly via GitHub Releases.
+          </p>
+        </div>
+
+        <div class="download-layout">
+          <!-- Primary Live Release Card -->
+          <div class="release-card">
+            <div class="release-top">
+              <div class="release-identity">
+                <img src="assets/icon.png" width="52" height="52" alt="Niche Icon" class="release-icon" />
+                <div>
+                  <h3 class="release-name">Niche <span class="release-version-text">v0.1.0</span></h3>
+                  <p class="release-sub" id="releaseSub">
+                    <span class="release-size-text">2.3 MB</span> · Apple Silicon (arm64) · macOS 15–27
+                  </p>
+                </div>
+              </div>
+              <span class="release-tag" data-i18n="download.latestTag">Latest Release</span>
+            </div>
+
+            <div class="release-actions">
+              <a href="https://github.com/zzephyrxx/Niche/releases/download/v0.1.0/Niche-0.1.0-macOS-arm64.dmg" class="btn-primary btn-block" id="cardDownloadBtn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span data-i18n="download.button">Download DMG</span>
+              </a>
+              <a href="https://github.com/zzephyrxx/Niche/releases" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-block" data-i18n="download.notes">
+                Release Notes &amp; All Versions
+              </a>
+            </div>
+
+            <div class="checksum-box">
+              <span class="checksum-label">SHA-256</span>
+              <code class="checksum-value" id="releaseSha">9195e6786e7b94ac13264d564773659fe7d50bf610481d57aa7843e25383c849</code>
+            </div>
+          </div>
+
+          <!-- macOS Gatekeeper / Move to Trash Unlock Card -->
+          <div class="gatekeeper-card">
+            <div class="gk-header">
+              <span class="gk-dot" aria-hidden="true"></span>
+              <h3 data-i18n="gk.title">Seeing "Niche is damaged / Move to Trash"?</h3>
+            </div>
+            <p class="gk-desc" data-i18n="gk.desc">
+              Niche is currently distributed as a free open-source build without a paid Apple Developer ID notarization certificate. After dragging <strong>Niche.app</strong> into <strong>Applications</strong>, run this single command in Terminal to clear the macOS download quarantine flag:
+            </p>
+
+            <div class="terminal-block">
+              <code class="terminal-code" id="xattrCmd">xattr -cr /Applications/Niche.app</code>
+              <button type="button" class="copy-btn" id="copyPrimaryCmd" data-copy-target="xattrCmd">
+                <span data-i18n="gk.copy">Copy</span>
+              </button>
+            </div>
+
+            <p class="gk-fallback">
+              <span data-i18n="gk.fallbackLabel">If Terminal asks for elevated permissions:</span>
+              <button type="button" class="inline-code-copy" id="copySudoCmd" data-copy-text="sudo xattr -dr com.apple.quarantine /Applications/Niche.app">
+                <code>sudo xattr -dr com.apple.quarantine /Applications/Niche.app</code>
+              </button>
+            </p>
+            <div class="sr-only" id="copyLiveStatus" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: PRIVACY & SYSTEM PERMISSIONS -->
+    <section class="section privacy-section" id="permissions">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="privacy.title">Private by architecture.</h2>
+          <p data-i18n="privacy.subtitle">
+            100% local-first with zero analytics, zero telemetry, and zero background uploads. The only optional network request is checking GitHub Releases for updates.
+          </p>
+        </div>
+
+        <div class="permissions-table-wrap">
+          <table class="permissions-table">
+            <thead>
+              <tr>
+                <th data-i18n="privacy.colPerm">Permission</th>
+                <th data-i18n="privacy.colReq">Requirement</th>
+                <th data-i18n="privacy.colWhy">Why Niche needs it</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <strong data-i18n="privacy.p1Name">Accessibility</strong>
+                </td>
+                <td><span class="req-pill req-required" data-i18n="privacy.required">Required</span></td>
+                <td data-i18n="privacy.p1Desc">Discovers menu bar items, mirrors standard dropdown menus, and forwards clicks to hidden apps. Never logs keystrokes.</td>
+              </tr>
+              <tr>
+                <td>
+                  <strong data-i18n="privacy.p2Name">Native Hide Access (macOS 27+)</strong>
+                </td>
+                <td><span class="req-pill req-optional" data-i18n="privacy.optional">Optional</span></td>
+                <td data-i18n="privacy.p2Desc">Updates per-app menu bar visibility settings cleanly without simulated mouse drags. Supports single-file authorization.</td>
+              </tr>
+              <tr>
+                <td>
+                  <strong data-i18n="privacy.p3Name">Screen Recording</strong>
+                </td>
+                <td><span class="req-pill req-optional" data-i18n="privacy.optional">Optional</span></td>
+                <td data-i18n="privacy.p3Desc">Samples backdrop luminance behind Clear Glass to keep labels legible. Processed strictly in memory — never saved or uploaded.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 6: FAQ ACCORDION -->
+    <section class="section faq-section" id="faq">
+      <div class="container faq-container">
+        <div class="section-head">
+          <h2 data-i18n="faq.title">Frequently asked questions</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary data-i18n="faq.q1">Why does macOS say "Niche is damaged and can't be opened"?</summary>
+            <p data-i18n="faq.a1">
+              Apple's Gatekeeper quarantines apps downloaded from the web unless signed with a paid Apple Developer ID certificate. Niche is completely open-source and ad-hoc signed, so running <code>xattr -cr /Applications/Niche.app</code> once removes the quarantine attribute safely.
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary data-i18n="faq.q2">What is the difference between macOS 15–26 and macOS 27+?</summary>
+            <p data-i18n="faq.a2">
+              On macOS 27 Golden Gate and newer, Niche integrates with native per-app menu bar visibility settings to hide apps silently without extra dividers. On macOS 15 Sequoia and macOS 26, Niche automatically falls back to compatibility mode while preserving the full Liquid Glass alcove experience.
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary data-i18n="faq.q3">Clicks stopped responding after updating — how do I fix it?</summary>
+            <p data-i18n="faq.a3">
+              Because ad-hoc signed builds change code signature hashes between versions, macOS may pause Accessibility permission after an update. Open <strong>Niche Settings → Permissions</strong> and re-toggle Accessibility for the updated binary.
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary data-i18n="faq.q4">Does Niche work on Intel Macs?</summary>
+            <p data-i18n="faq.a4">
+              The pre-built v0.1.0 DMG targets Apple Silicon (<code>arm64</code>). Intel (<code>x86_64</code>) users on macOS 15+ can compile directly from source in seconds with Swift 6 via <code>./Scripts/build-dmg.sh</code>. Universal binaries are on the roadmap.
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary data-i18n="faq.q5">How does the built-in auto-updater work?</summary>
+            <p data-i18n="faq.a5">
+              Niche includes a lightweight Pure-Foundation updater that checks GitHub Releases, verifies the downloaded DMG against its published SHA-256 checksum, swaps the bundle atomically, and rolls back automatically if anything fails. You can disable automatic checks anytime in Settings → About.
+            </p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/icon.png" width="22" height="22" alt="" />
+        <span>Niche</span>
+        <span class="footer-sep">·</span>
+        <span data-i18n="footer.license">MIT License</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/zzephyrxx/Niche" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/zzephyrxx/Niche/releases" target="_blank" rel="noopener noreferrer" data-i18n="footer.releases">Releases</a>
+        <a href="https://github.com/zzephyrxx/Niche/issues/new?template=bug_report.yml" target="_blank" rel="noopener noreferrer" data-i18n="footer.bug">Report a Bug</a>
+        <a href="https://github.com/zzephyrxx/Niche/issues/new?template=feature_request.yml" target="_blank" rel="noopener noreferrer" data-i18n="footer.feature">Feature Request</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
