@@ -154,15 +154,15 @@
 
   const I18N = {
     en: {
-      pageTitle: 'Niche — A quiet alcove for your macOS menu bar',
-      pageDesc: 'A quiet, restrained alcove for your always-on macOS menu bar apps. Pure AppKit, ~20 MB RAM, macOS 15–27.',
+      pageTitle: 'Niche — A quiet place for your macOS menu bar',
+      pageDesc: 'A quiet, restrained Niche for your always-on macOS menu bar apps. Pure AppKit, native Swift 6, macOS 15–27.',
       skip: 'Skip to content',
       'nav.features': 'Features',
       'nav.faq': 'FAQs',
       'nav.changelog': 'Releases',
       'nav.download': 'Download for Mac',
       'hero.ribbon': 'Hide the clutter. Keep the calm.',
-      'hero.h1': 'A quiet alcove.<br />Now for your <mark class="hero-mark"><svg class="mark-apple" aria-hidden="true"><use href="#apple-glyph"/></svg>Mac</mark>',
+      'hero.h1': 'A quiet Niche.<br />Now for your <mark class="hero-mark"><svg class="mark-apple" aria-hidden="true"><use href="#apple-glyph"/></svg>Mac</mark>',
       'hero.cta': 'Download for Mac',
       'hero.openSource': 'Open Source',
       'demo.file': 'File',
@@ -182,25 +182,17 @@
       'sim.tabPerms': 'Permissions',
       'sim.tabAbout': 'About',
       'feat.1t': 'Zero-simulation hiding',
-      'feat.1d': 'Native per-app menu bar visibility on macOS 27+ with automatic macOS 15–26 fallback.',
+      'feat.1d': 'Native per-app menu bar visibility on macOS 27+ with automatic macOS 15–26 compatibility.',
       'feat.2t': 'One quiet icon',
       'feat.2d': 'No extra divider arrows, no notch clipping — reclaim the breathing room at the top.',
-      'feat.3t': 'In-place menus',
-      'feat.3d': 'Standard menus expand right under the clicked icon; ⌥+Right-click manages groups.',
-      'feat.4t': 'First-class input',
-      'feat.4d': 'Reads native TISInputSource glyphs directly — click once to switch input methods.',
-      'feat.5t': '⌘+Drag & groups',
-      'feat.5d': 'Hold ⌘ to drag icons straight from the top bar into the alcove, or drag out to restore.',
-      'feat.6t': '9 built-in glyphs',
-      'feat.6d': 'Pick from 9 minimalist vector emblems for your menu bar, plus Grid or List view.',
-      'feat.7t': 'Verified updates',
-      'feat.7d': 'Pure-Foundation GitHub Release updater with SHA-256 checksums and automatic rollback.',
-      'feat.8t': '~20 MB <span class="drawn-wrap">native app<svg class="drawn-ring" viewBox="0 0 160 54" fill="none" aria-hidden="true"><path d="M12 31 C 10 11, 68 5, 118 9 C 154 12, 158 34, 134 44 C 98 54, 24 51, 9 36 C 4 30, 14 20, 32 16" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg></span>',
-      'feat.8d': '100% Pure AppKit & Swift 6. Zero Electron, zero telemetry, ~2.3 MB installer.',
+      'feat.3t': '⌘+Drag & in-place menus',
+      'feat.3d': 'Drag icons straight between the menu bar and Niche, and open app menus right in place.',
+      'feat.4t': 'Pure native app',
+      'feat.4d': '100% Pure AppKit & Swift 6. Zero Electron, zero telemetry, feather-light footprint.',
       'dmg.ribbon': 'Hide the clutter. Keep the calm.',
       'dmg.welcome': 'Welcome to Niche',
       'dmg.sub': 'Drag Niche into Applications and let your menu bar breathe again',
-      'dmg.footer': 'A quiet, restrained alcove for your always-on menu bar apps',
+      'dmg.footer': 'A quiet, restrained home for your always-on menu bar apps',
       'download.button': 'Download DMG',
       'gk.title': 'Seeing "Niche is damaged / Move to Trash"?',
       'gk.desc': 'Because Niche is free and unsigned (no paid Apple Developer ID), macOS quarantines downloads. After dragging to <strong>Applications</strong>, run once in Terminal:',
@@ -260,18 +252,10 @@
       'feat.1d': 'macOS 27+ 接入系统原生按应用隐藏配置，macOS 15–26 自动回退兼容模式。',
       'feat.2t': '顶栏唯一图标',
       'feat.2d': '无需多余 » 分隔符，彻底告别 MacBook 刘海屏裁切，让顶栏重回呼吸感。',
-      'feat.3t': '就地菜单镜像',
-      'feat.3d': '左/右键直接转发原应用并在图标下方展开菜单；⌥+右键管理分组。',
-      'feat.4t': '原生输入法支持',
-      'feat.4d': '直读系统 TISInputSource 原生图标，在壁龛内轻点即可就地切换输入法。',
-      'feat.5t': '⌘ 拖拽与分组',
-      'feat.5d': '按住 ⌘ 从顶栏直接拖入壁龛隐藏，拖出即可放回主菜单栏。',
-      'feat.6t': '9 款内置顶栏标',
-      'feat.6d': '内置 9 款极简矢量顶栏图标，支持自由切换图标网格与名称列表视图。',
-      'feat.7t': 'SHA-256 自动更新',
-      'feat.7d': '纯 Foundation 更新器直连 GitHub Releases，校验摘要并支持原子替换回滚。',
-      'feat.8t': '约 20 MB <span class="drawn-wrap">纯原生应用<svg class="drawn-ring" viewBox="0 0 160 54" fill="none" aria-hidden="true"><path d="M12 31 C 10 11, 68 5, 118 9 C 154 12, 158 34, 134 44 C 98 54, 24 51, 9 36 C 4 30, 14 20, 32 16" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg></span>',
-      'feat.8d': '100% 纯 AppKit + Swift 6 构建，无 Electron、无埋点，安装包仅约 2.3 MB。',
+      'feat.3t': '⌘ 拖拽与就地菜单',
+      'feat.3d': '按住 ⌘ 拖入顶栏图标即收纳、拖出即放回；轻点图标即可就地展开原应用菜单。',
+      'feat.4t': '纯原生应用',
+      'feat.4d': '100% 纯 AppKit + Swift 6 打造，无 Electron 负担、无任何数据埋点，轻盈克制。',
       'dmg.ribbon': '藏起杂乱，保留从容。',
       'dmg.welcome': '欢迎使用 Niche',
       'dmg.sub': '拖动左侧图标到 Applications，让菜单栏重回呼吸感',
@@ -356,7 +340,7 @@
     $$('[data-i18n]').forEach((el) => {
       const key = el.getAttribute('data-i18n');
       const val = t(key);
-      if (key === 'hero.h1' || key === 'feat.8t' || key === 'gk.desc' || key.startsWith('faq.a')) {
+      if (key === 'hero.h1' || key === 'gk.desc' || key.startsWith('faq.a')) {
         el.innerHTML = val;
       } else {
         el.textContent = val;
@@ -930,7 +914,7 @@
         <div class="pref-card">
           <div class="pref-row">
             <div class="pref-row-text">
-              <span class="pref-row-title">${zh ? '悬停自动展开壁龛' : 'Open Alcove on Hover'}</span>
+              <span class="pref-row-title">${zh ? '悬停自动展开壁龛' : 'Open Niche on Hover'}</span>
               <span class="pref-row-sub">${zh ? '鼠标停留在顶栏 Niche 图标上静默展开' : 'Hover the Niche menu bar icon to reveal quietly'}</span>
             </div>
             <button type="button" class="mac-switch" id="swHoverOpen" role="switch" aria-checked="${state.hoverOpen}"></button>
@@ -1011,7 +995,7 @@
 
     } else if (state.settingsTab === 'appearance') {
       content.innerHTML = `
-        <h4 class="pref-sec-title">${zh ? '悬浮壁龛' : 'Floating Alcove'}</h4>
+        <h4 class="pref-sec-title">${zh ? '悬浮壁龛' : 'Floating Panel'}</h4>
         <div class="pref-card">
           <div class="pref-row">
             <div class="pref-row-text">
@@ -1042,7 +1026,7 @@
           <div class="pref-row">
             <div class="pref-row-text">
               <span class="pref-row-title">${zh ? '网格列数' : 'Grid Columns'}</span>
-              <span class="pref-row-sub">${zh ? '实时调整右侧壁龛面板宽度与排列' : 'Adjusts alcove width and columns live'}</span>
+              <span class="pref-row-sub">${zh ? '实时调整右侧壁龛面板宽度与排列' : 'Adjusts panel width and columns live'}</span>
             </div>
             <div class="mac-seg" id="prefColsSeg">
               <button type="button" data-cols="3" class="${state.gridCols === '3' ? 'is-active' : ''}">3</button>
@@ -1054,14 +1038,14 @@
           <div class="pref-row">
             <div class="pref-row-text">
               <span class="pref-row-title">${zh ? '显示应用名称' : 'Show App Names'}</span>
-              <span class="pref-row-sub">${zh ? '切换为单列名称列表视图' : 'Switches the alcove to single-column list'}</span>
+              <span class="pref-row-sub">${zh ? '切换为单列名称列表视图' : 'Switches Niche to single-column list'}</span>
             </div>
             <button type="button" class="mac-switch" id="swListMode" role="switch" aria-checked="${state.viewMode === 'list'}"></button>
           </div>
           <div class="pref-row">
             <div class="pref-row-text">
               <span class="pref-row-title">${zh ? '底部「主菜单栏」快拖区' : 'Bottom "Main Menu Bar" Strip'}</span>
-              <span class="pref-row-sub">${zh ? '在壁龛内展示可见主栏图标，支持上下互拖收纳' : 'Shows visible top-bar apps inside alcove for quick drag'}</span>
+              <span class="pref-row-sub">${zh ? '在壁龛内展示可见主栏图标，支持上下互拖收纳' : 'Shows visible top-bar apps inside Niche for quick drag'}</span>
             </div>
             <button type="button" class="mac-switch" id="swMainStrip" role="switch" aria-checked="${state.showMainBarStrip}"></button>
           </div>
@@ -1112,7 +1096,7 @@
           <div class="pref-row">
             <div class="pref-row-text">
               <span class="pref-row-title">${zh ? '向下拖出或右键图标' : 'Drag Out or ⌥ + Right-Click'}</span>
-              <span class="pref-row-sub">${zh ? '放回顶部主菜单栏，或在壁龛内自由拖拽排序' : 'Restore to main menu bar or reorder inside the alcove'}</span>
+              <span class="pref-row-sub">${zh ? '放回顶部主菜单栏，或在壁龛内自由拖拽排序' : 'Restore to main menu bar or reorder inside Niche'}</span>
             </div>
           </div>
         </div>

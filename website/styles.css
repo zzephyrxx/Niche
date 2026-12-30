@@ -382,7 +382,7 @@ html[lang="zh-CN"] .hero-h1 {
   align-items: center;
   gap: 12px;
   height: 60px;
-  padding: 0 18px 0 22px;
+  padding: 0 16px 0 22px;
   border-radius: 17px;
   background: var(--surface-tint);
   border: 1px solid var(--border);
@@ -391,15 +391,6 @@ html[lang="zh-CN"] .hero-h1 {
   transition: background-color 0.2s ease, transform 0.25s var(--ease-spring);
 }
 .cta-secondary:hover { background: var(--surface-tint-hover); transform: translateY(-2px); }
-
-@keyframes spinSlow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-.cta-starburst {
-  color: var(--ink-secondary);
-  animation: spinSlow 3.5s linear infinite;
-  animation-play-state: paused;
-  transition: color 0.25s ease;
-}
-.cta-secondary:hover .cta-starburst { animation-play-state: running; color: var(--star-accent); }
 
 .cta-chip {
   padding: 5px 10px;
@@ -1240,24 +1231,9 @@ html[lang="zh-CN"] .hero-h1 {
 .feat-item:hover .sweep-c2 { transform: translateX(14px); opacity: 0.15; }
 .feat-item:hover .sweep-pill { transform: scale(1.06); transform-origin: 56px 36px; }
 .feat-item:hover .pop-badge { transform: translateX(-6px) scale(1.08); transform-origin: 50px 36px; }
-.feat-item:hover .m-line1 { transform: translateX(3px); }
-.feat-item:hover .m-line2 { transform: translateX(6px); }
-.feat-item:hover .m-line3 { transform: translateX(9px); }
-.feat-item:hover .feat-anim-flip svg { transform: rotateY(180deg); }
 .feat-item:hover .drag-top { transform: translateX(-6px); }
 .feat-item:hover .drag-bot { transform: translateX(6px); }
-.feat-item:hover .feat-anim-tilt svg { transform: rotate(-10deg) scale(1.06); }
-.feat-item:hover .feat-anim-spin svg { transform: rotate(180deg); }
 .feat-item:hover .feat-anim-bolt svg { transform: scale(1.1) translateY(-3px); }
-
-.drawn-wrap { position: relative; display: inline-block; }
-.drawn-ring {
-  position: absolute; left: -10px; top: -7px;
-  width: calc(100% + 20px); height: calc(100% + 14px);
-  color: var(--ring-accent); pointer-events: none;
-}
-.drawn-ring path { stroke-dasharray: 420; stroke-dashoffset: 420; transition: stroke-dashoffset 0.9s ease-out; }
-.feat-item.is-visible .drawn-ring path, .feat-item:hover .drawn-ring path { stroke-dashoffset: 0; }
 
 /* 1:1 DMG Window */
 .install-band { padding: 28px 32px 92px; }
