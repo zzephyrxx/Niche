@@ -2,10 +2,10 @@
   'use strict';
 
   const FALLBACK_RELEASE = {
-    version: 'v0.1.1',
-    dmgUrl: 'https://github.com/zzephyrxx/Niche/releases/download/v0.1.1/Niche-0.1.1-macOS-arm64.dmg',
-    sizeText: '2.3 MB',
-    sha256: 'd21d744914ac35765743ebce8b76d5a8e6ccf89f74737e36a8402cab21d69195'
+    version: 'v0.2.0',
+    dmgUrl: 'https://github.com/zzephyrxx/Niche/releases/download/v0.2.0/Niche-0.2.0-macOS-arm64.dmg',
+    sizeText: '2.6 MB',
+    sha256: 'c3f2ea31abefc7e6db22caf4c82a57640ff2673764bbeade3c1bf958c8cefb7b'
   };
 
   const NICHE_GLYPHS = [

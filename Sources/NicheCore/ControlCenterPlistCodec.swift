@@ -166,14 +166,60 @@ public enum ControlCenterPlistCodec {
     /// Updates `isAllowed` for `bundleID` inside `trackedApplications`, matching BOTH primary bundle keys
     /// AND nested `menuItemLocations` helper bundle IDs (so hiding `com.google.GeminiMacOS.launcher` toggles
     /// `com.google.GeminiMacOS`'s real Control Center entry instead of appending a dead duplicate!).
+    ///
+    /// Also enforces two critical macOS 27 `MenuBarAgent` invariants:
+    /// 1. **Target Identity Repair**: Ensures the target record's `menuItemLocations` includes its own
+    ///    `{"bundle": {"_0": bundleID}}` (fixes IDEs like ChatGPT/Antigravity/WorkBuddy whose record only
+    ///    contains a child process's `adhocBinary`) AND, when `targetExecutableURL` is provided for an
+    ///    ad-hoc signed app (e.g. `/Applications/SemiDone.app`, moved `Maccy`/`RClick`), ensures its live
+    ///    `adhocBinary` URL is present so `MenuBarAgent` actually matches the running binary!
+    /// 2. **Self-Protection Shield**: When `protectSelfBundleID` / `protectSelfExecutableURLs` are supplied,
+    ///    strips Niche's own `adhocBinary` out of any foreign parent IDE/Terminal record (preventing macOS
+    ///    responsible-process attribution from ever hiding Niche itself!) and guarantees Niche's own record
+    ///    remains `isAllowed = true` with its own `bundle` + `adhocBinary`.
     public static func updatedTrackedApplicationsData(
         existingValue: Any?,
         bundleID: String,
         isAllowed: Bool,
-        fallbackPrimaryBundleID: String? = nil
+        fallbackPrimaryBundleID: String? = nil,
+        targetExecutableURL: String? = nil,
+        protectSelfBundleID: String? = nil,
+        protectSelfExecutableURLs: [String] = []
     ) throws -> Data {
         var entries = decodeTrackedArray(from: existingValue) ?? []
         var updated = false
+
+        func ensureTargetLocations(in valDict: inout [String: Any], targetBundleID: String) {
+            var locs = (valDict["menuItemLocations"] as? [[String: Any]]) ?? []
+            let hasBundle = locs.contains { ($0["bundle"] as? [String: Any])?["_0"] as? String == targetBundleID }
+            if !hasBundle {
+                locs.append(["bundle": ["_0": targetBundleID]])
+            }
+            if let execURL = targetExecutableURL, !execURL.isEmpty {
+                let hasAdhoc = locs.contains {
+                    (($0["adhocBinary"] as? [String: Any])?["_0"] as? [String: Any])?["relative"] as? String == execURL
+                }
+                if !hasAdhoc {
+                    locs.append(["adhocBinary": ["_0": ["relative": execURL]]])
+                }
+            }
+            valDict["menuItemLocations"] = locs
+        }
+
+        func matchesAdhocLocation(_ dict: [String: Any], targetURL: String) -> Bool {
+            guard let adhoc = dict["adhocBinary"] as? [String: Any],
+                  let inner = adhoc["_0"] as? [String: Any],
+                  let rel = inner["relative"] as? String else {
+                return false
+            }
+            if rel == targetURL { return true }
+            if let lhsPath = URL(string: rel)?.standardizedFileURL.path,
+               let rhsPath = URL(string: targetURL)?.standardizedFileURL.path,
+               lhsPath == rhsPath {
+                return true
+            }
+            return false
+        }
 
         func updateMatching(_ targetBundleID: String) {
             var idx = 0
@@ -184,6 +230,7 @@ public enum ControlCenterPlistCodec {
                     let (menuBundles, _) = extractMenuItemLocations(fromValue: valDict)
                     if primary == targetBundleID || menuBundles.contains(targetBundleID) {
                         valDict["isAllowed"] = isAllowed
+                        ensureTargetLocations(in: &valDict, targetBundleID: bundleID)
                         entries[idx + 1] = valDict
                         updated = true
                     }
@@ -196,21 +243,182 @@ public enum ControlCenterPlistCodec {
         if !updated, let fallbackPrimary = fallbackPrimaryBundleID, !fallbackPrimary.isEmpty, fallbackPrimary != bundleID {
             updateMatching(fallbackPrimary)
         }
+        // Also update standalone third-party `adhocBinary`-keyed records (`primary == nil`) in place
+        // instead of creating a conflicting second `bundle`-keyed record. Never match foreign `bundle`-keyed
+        // records by `adhocBinary` so an IDE/Terminal record is never toggled accidentally.
+        if !updated, let execURL = targetExecutableURL, !execURL.isEmpty {
+            var idx = 0
+            while idx + 1 < entries.count {
+                if let keyDict = entries[idx] as? [String: Any],
+                   var valDict = entries[idx + 1] as? [String: Any],
+                   extractPrimaryBundleID(fromKey: keyDict, value: valDict) == nil {
+                    let locDict = valDict["location"] as? [String: Any]
+                    if matchesAdhocLocation(keyDict, targetURL: execURL)
+                        || (locDict.map { matchesAdhocLocation($0, targetURL: execURL) } ?? false) {
+                        valDict["isAllowed"] = isAllowed
+                        ensureTargetLocations(in: &valDict, targetBundleID: bundleID)
+                        entries[idx + 1] = valDict
+                        updated = true
+                    }
+                }
+                idx += 2
+            }
+        }
 
         if !updated {
             let primary = (fallbackPrimaryBundleID?.isEmpty == false) ? fallbackPrimaryBundleID! : bundleID
             let primaryObj: [String: Any] = ["bundle": ["_0": primary]]
-            let menuLocObj: [String: Any] = ["bundle": ["_0": bundleID]]
+            var menuLocs: [[String: Any]] = [["bundle": ["_0": bundleID]]]
+            if let execURL = targetExecutableURL, !execURL.isEmpty {
+                menuLocs.append(["adhocBinary": ["_0": ["relative": execURL]]])
+            }
             let valueObj: [String: Any] = [
                 "isAllowed": isAllowed,
                 "location": primaryObj,
-                "menuItemLocations": [menuLocObj]
+                "menuItemLocations": menuLocs
             ]
             entries.append(primaryObj)
             entries.append(valueObj)
         }
 
+        if let selfBid = protectSelfBundleID, !selfBid.isEmpty {
+            applySelfProtection(
+                to: &entries,
+                selfBundleID: selfBid,
+                selfExecutableURLs: protectSelfExecutableURLs
+            )
+        }
+
         return try PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0)
+    }
+
+    /// Sanitizes `trackedApplications` on startup without modifying any third-party app's `isAllowed` flag:
+    /// strips Niche's own `adhocBinary` and `bundle` locations from any foreign IDE/Terminal record and
+    /// guarantees `selfBundleID` (and any `adhocBinary`-keyed Niche record) stays `isAllowed = true`.
+    /// Returns `nil` if the plist is already clean (avoiding unnecessary writes).
+    public static func sanitizedSelfProtectionData(
+        existingValue: Any?,
+        selfBundleID: String,
+        selfExecutableURLs: [String]
+    ) throws -> Data? {
+        guard !selfBundleID.isEmpty,
+              var entries = decodeTrackedArray(from: existingValue) else {
+            return nil
+        }
+        let changed = applySelfProtection(
+            to: &entries,
+            selfBundleID: selfBundleID,
+            selfExecutableURLs: selfExecutableURLs
+        )
+        guard changed else { return nil }
+        return try PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0)
+    }
+
+    @discardableResult
+    private static func applySelfProtection(
+        to entries: inout [Any],
+        selfBundleID: String,
+        selfExecutableURLs: [String]
+    ) -> Bool {
+        let normalizedSelfURLs = Set(selfExecutableURLs.filter { !$0.isEmpty })
+        let normalizedSelfPaths = Set(normalizedSelfURLs.compactMap { URL(string: $0)?.standardizedFileURL.path })
+
+        func isSelfBundleLocation(_ item: [String: Any]) -> Bool {
+            ((item["bundle"] as? [String: Any])?["_0"] as? String) == selfBundleID
+        }
+
+        func isSelfAdhocLocation(_ item: [String: Any]) -> Bool {
+            guard let adhoc = item["adhocBinary"] as? [String: Any],
+                  let inner = adhoc["_0"] as? [String: Any],
+                  let rel = inner["relative"] as? String else {
+                return false
+            }
+            if normalizedSelfURLs.contains(rel) { return true }
+            if let path = URL(string: rel)?.standardizedFileURL.path {
+                if normalizedSelfPaths.contains(path) { return true }
+                if path.hasSuffix("/Niche.app/Contents/MacOS/Niche") { return true }
+            }
+            return false
+        }
+
+        func isSelfLocation(_ item: [String: Any]) -> Bool {
+            isSelfBundleLocation(item) || isSelfAdhocLocation(item)
+        }
+
+        var changed = false
+        var foundSelfBundleIndex: Int?
+        var strippedFromForeign = false
+        var idx = 0
+        while idx + 1 < entries.count {
+            if let keyDict = entries[idx] as? [String: Any],
+               var valDict = entries[idx + 1] as? [String: Any] {
+                let primary = extractPrimaryBundleID(fromKey: keyDict, value: valDict)
+                let locDict = valDict["location"] as? [String: Any]
+                let isAdhocSelfRecord = primary == nil
+                    && (isSelfAdhocLocation(keyDict) || (locDict.map(isSelfAdhocLocation) ?? false))
+                if primary == selfBundleID || isAdhocSelfRecord {
+                    if primary == selfBundleID {
+                        foundSelfBundleIndex = idx
+                    }
+                    if (valDict["isAllowed"] as? Bool) != true {
+                        valDict["isAllowed"] = true
+                        changed = true
+                    }
+                    var locs = (valDict["menuItemLocations"] as? [[String: Any]]) ?? []
+                    if !locs.contains(where: { isSelfBundleLocation($0) }) {
+                        locs.append(["bundle": ["_0": selfBundleID]])
+                        changed = true
+                    }
+                    if isAdhocSelfRecord,
+                       let keyAdhocRel = ((keyDict["adhocBinary"] as? [String: Any])?["_0"] as? [String: Any])?["relative"] as? String,
+                       !locs.contains(where: { (($0["adhocBinary"] as? [String: Any])?["_0"] as? [String: Any])?["relative"] as? String == keyAdhocRel }) {
+                        locs.append(["adhocBinary": ["_0": ["relative": keyAdhocRel]]])
+                        changed = true
+                    }
+                    for selfURL in normalizedSelfURLs.sorted() {
+                        let exists = locs.contains {
+                            (($0["adhocBinary"] as? [String: Any])?["_0"] as? [String: Any])?["relative"] as? String == selfURL
+                        }
+                        if !exists {
+                            locs.append(["adhocBinary": ["_0": ["relative": selfURL]]])
+                            changed = true
+                        }
+                    }
+                    valDict["menuItemLocations"] = locs
+                    entries[idx + 1] = valDict
+                } else if var locs = valDict["menuItemLocations"] as? [[String: Any]] {
+                    let beforeCount = locs.count
+                    locs.removeAll { isSelfLocation($0) }
+                    if locs.count != beforeCount {
+                        strippedFromForeign = true
+                        // Ensure the foreign record still has its own primary bundle if stripping Niche left it empty.
+                        if locs.isEmpty, let primary, !primary.isEmpty {
+                            locs.append(["bundle": ["_0": primary]])
+                        }
+                        valDict["menuItemLocations"] = locs
+                        entries[idx + 1] = valDict
+                        changed = true
+                    }
+                }
+            }
+            idx += 2
+        }
+
+        if foundSelfBundleIndex == nil && (!normalizedSelfURLs.isEmpty || strippedFromForeign) {
+            let primaryObj: [String: Any] = ["bundle": ["_0": selfBundleID]]
+            var locs: [[String: Any]] = [primaryObj]
+            for selfURL in normalizedSelfURLs.sorted() {
+                locs.append(["adhocBinary": ["_0": ["relative": selfURL]]])
+            }
+            entries.append(primaryObj)
+            entries.append([
+                "isAllowed": true,
+                "location": primaryObj,
+                "menuItemLocations": locs
+            ])
+            changed = true
+        }
+        return changed
     }
 
     /// Updates `trackedApplications` inside full `group.com.apple.controlcenter.plist` bytes,
@@ -219,7 +427,10 @@ public enum ControlCenterPlistCodec {
         _ rootData: Data,
         bundleID: String,
         isAllowed: Bool,
-        fallbackPrimaryBundleID: String? = nil
+        fallbackPrimaryBundleID: String? = nil,
+        targetExecutableURL: String? = nil,
+        protectSelfBundleID: String? = nil,
+        protectSelfExecutableURLs: [String] = []
     ) throws -> Data {
         guard var root = try PropertyListSerialization.propertyList(
             from: rootData,
@@ -232,7 +443,10 @@ public enum ControlCenterPlistCodec {
             existingValue: root["trackedApplications"],
             bundleID: bundleID,
             isAllowed: isAllowed,
-            fallbackPrimaryBundleID: fallbackPrimaryBundleID
+            fallbackPrimaryBundleID: fallbackPrimaryBundleID,
+            targetExecutableURL: targetExecutableURL,
+            protectSelfBundleID: protectSelfBundleID,
+            protectSelfExecutableURLs: protectSelfExecutableURLs
         )
         root["trackedApplications"] = newInner
         return try PropertyListSerialization.data(fromPropertyList: root, format: .binary, options: 0)

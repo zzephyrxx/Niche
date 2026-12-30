@@ -77,6 +77,7 @@ public final class AXDiscoveryService {
     }
 
     private var knownMenuBarPIDs: Set<pid_t> = []
+    private var fullScanMissCounts: [pid_t: Int] = [:]
     private nonisolated(unsafe) var launchObserver: NSObjectProtocol?
     private nonisolated(unsafe) var terminateObserver: NSObjectProtocol?
     private nonisolated(unsafe) var runningAppsObservation: NSKeyValueObservation?
@@ -87,6 +88,7 @@ public final class AXDiscoveryService {
 
     public func forgetPID(_ pid: pid_t) {
         knownMenuBarPIDs.remove(pid)
+        fullScanMissCounts.removeValue(forKey: pid)
         lastButtons = lastButtons.filter { $0.value.item.pid != pid }
     }
 
@@ -99,8 +101,9 @@ public final class AXDiscoveryService {
         ) { [weak self] note in
             let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
             Task { @MainActor in
-                if let pid {
+                if let pid, pid > 0 {
                     self?.knownMenuBarPIDs.insert(pid)
+                    self?.fullScanMissCounts[pid] = 0
                 }
                 self?.onRunningAppsChanged?()
             }
@@ -112,7 +115,7 @@ public final class AXDiscoveryService {
         ) { [weak self] note in
             let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
             Task { @MainActor in
-                if let pid {
+                if let pid, pid > 0 {
                     self?.forgetPID(pid)
                     self?.onProcessesTerminated?([pid])
                 } else {
@@ -123,14 +126,17 @@ public final class AXDiscoveryService {
         // `didTerminateApplicationNotification` often does NOT fire for `LSUIElement` menu bar apps.
         // KVO on `NSWorkspace.runningApplications` reliably catches EVERY app launch and termination in real time.
         runningAppsObservation = NSWorkspace.shared.observe(\.runningApplications, options: [.old, .new]) { [weak self] _, change in
-            let oldPIDs = Set((change.oldValue ?? []).map(\.processIdentifier))
-            let newPIDs = Set((change.newValue ?? []).map(\.processIdentifier))
+            let oldPIDs = Set((change.oldValue ?? []).map(\.processIdentifier).filter { $0 > 0 })
+            let newPIDs = Set((change.newValue ?? []).map(\.processIdentifier).filter { $0 > 0 })
             let removed = oldPIDs.subtracting(newPIDs)
             let added = newPIDs.subtracting(oldPIDs)
             guard !removed.isEmpty || !added.isEmpty else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                for pid in added { self.knownMenuBarPIDs.insert(pid) }
+                for pid in added {
+                    self.knownMenuBarPIDs.insert(pid)
+                    self.fullScanMissCounts[pid] = 0
+                }
                 if !removed.isEmpty {
                     for pid in removed { self.forgetPID(pid) }
                     self.onProcessesTerminated?(removed)
@@ -304,9 +310,31 @@ public final class AXDiscoveryService {
         var discovered = snapshot.map(\.item)
         let activePIDs = Set(discovered.map(\.pid))
 
-        if !useCache {
-            knownMenuBarPIDs = activePIDs
+        // Merge active PIDs and evict non-menu-bar apps after 2 consecutive full-scan misses
+        // (tolerates a 1-scan transient Control Center timeout without permanently polling Safari/Xcode/Chrome).
+        knownMenuBarPIDs.formUnion(activePIDs)
+        for pid in activePIDs {
+            fullScanMissCounts[pid] = 0
         }
+        if !useCache {
+            for pid in knownMenuBarPIDs where !activePIDs.contains(pid) {
+                fullScanMissCounts[pid, default: 0] += 1
+            }
+        }
+        knownMenuBarPIDs = knownMenuBarPIDs.filter { pid in
+            guard pid > 0 else { return false }
+            let alive = kill(pid, 0) == 0 || errno != ESRCH
+            guard alive else {
+                fullScanMissCounts.removeValue(forKey: pid)
+                return false
+            }
+            if !useCache && (fullScanMissCounts[pid] ?? 0) >= 2 {
+                fullScanMissCounts.removeValue(forKey: pid)
+                return false
+            }
+            return true
+        }
+        fullScanMissCounts = fullScanMissCounts.filter { knownMenuBarPIDs.contains($0.key) }
         discovered.sort { $0.frame.minX < $1.frame.minX }
         let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
         return (discovered, elapsed)
@@ -344,7 +372,8 @@ public final class AXDiscoveryService {
     public func hitTestMenuBarItem(atAXPoint axPoint: CGPoint, existingItems: [MenuBarItem]) -> MenuBarItem? {
         let selfPID = ProcessInfo.processInfo.processIdentifier
 
-        // 1. Live system-wide AX hit-test directly under cursor
+        // 1. Live system-wide AX hit-test directly under cursor (walks up parent chain to handle
+        // custom SwiftUI / Electron / Tauri status views whose topmost AX hit is AXImage or AXGroup!)
         let sys = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(sys, 0.06)
         var rawElem: AXUIElement?
@@ -352,38 +381,81 @@ public final class AXDiscoveryService {
            let elem = rawElem {
             var pid: pid_t = 0
             if AXUIElementGetPid(elem, &pid) == .success, pid != 0, pid != selfPID {
-                let role = (Self.copyAXValueStatic(elem, kAXRoleAttribute) as? String) ?? ""
                 if let app = NSRunningApplication(processIdentifier: pid),
                    let bid = app.bundleIdentifier,
                    !bid.isEmpty,
                    bid != Bundle.main.bundleIdentifier {
                     let isAllowedSystem = (bid == MenuBarItem.inputMethodBundleID)
                     let isThirdParty = !bid.hasPrefix("com.apple.")
-                    if (isThirdParty || isAllowedSystem) && (role == (kAXMenuBarItemRole as String) || role == "AXMenuExtra" || role == (kAXButtonRole as String)) {
-                        if let matched = existingItems.first(where: { $0.pid == pid && $0.isManageableItem && $0.frame.contains(axPoint) }) {
-                            return matched
+                    if isThirdParty || isAllowedSystem {
+                        var statusElem = elem
+                        var matchedMenuRole = false
+                        var belongsToRegularWindowOrMainMenu = false
+                        let acceptedRoles: Set<String> = [kAXMenuBarItemRole as String, "AXMenuExtra", kAXButtonRole as String]
+                        let axApp = AXUIElementCreateApplication(pid)
+                        AXUIElementSetMessagingTimeout(axApp, 0.05)
+                        let mainAppMenuBar = Self.copyAXValueStatic(axApp, kAXMenuBarAttribute)
+                        var cursorElem: AXUIElement? = elem
+                        for _ in 0..<6 {
+                            guard let cur = cursorElem else { break }
+                            let r = (Self.copyAXValueStatic(cur, kAXRoleAttribute) as? String) ?? ""
+                            if r == (kAXWindowRole as String) {
+                                belongsToRegularWindowOrMainMenu = true
+                                break
+                            }
+                            if r == (kAXMenuBarRole as String), let mainAppMenuBar, CFEqual(cur, mainAppMenuBar) {
+                                belongsToRegularWindowOrMainMenu = true
+                                break
+                            }
+                            if !matchedMenuRole && acceptedRoles.contains(r) {
+                                statusElem = cur
+                                matchedMenuRole = true
+                            }
+                            if let parent = Self.copyAXValueStatic(cur, kAXParentAttribute),
+                               CFGetTypeID(parent) == AXUIElementGetTypeID() {
+                                cursorElem = (parent as! AXUIElement)
+                            } else {
+                                break
+                            }
                         }
-                        let frame = Self.copyAXFrameStatic(elem) ?? CGRect(x: axPoint.x - 12, y: 0, width: 24, height: 24)
-                        let title = (Self.copyAXValueStatic(elem, kAXTitleAttribute) as? String) ?? ""
-                        let axDesc = (Self.copyAXValueStatic(elem, kAXDescriptionAttribute) as? String) ?? ""
-                        let actions = Self.copyAXActionsStatic(elem)
-                        let appPath = app.bundleURL?.path
-                        let isOutside = isThirdParty && (appPath.map { !$0.hasPrefix("/Applications/") && !$0.hasPrefix("/System/") } ?? false)
-                        let item = MenuBarItem(
-                            key: ItemKey(bundleID: bid, instanceIndex: 0),
-                            pid: pid,
-                            appName: isAllowedSystem ? L10n.t("输入法", "Input Method") : (app.localizedName ?? bid),
-                            axTitle: title,
-                            axDescription: axDesc,
-                            frame: frame,
-                            actions: actions,
-                            isSystemItem: !isThirdParty,
-                            isOutsideApplications: isOutside,
-                            appPath: appPath,
-                            isInHiddenZone: false
-                        )
-                        knownMenuBarPIDs.insert(pid)
-                        return item
+                        // Require the hit to lie squarely inside a display's top menu bar band and NOT inside
+                        // a regular application window or its left-side File/Edit application menu bar.
+                        let bands = MenuBarGeometry.liveMenuBarBands()
+                        let hitFrame = Self.copyAXFrameStatic(statusElem)
+                        let inBarBand = hitFrame.map { MenuBarGeometry.isValidMenuBarFrame($0, in: bands) }
+                            ?? bands.contains { $0.contains(point: axPoint) }
+
+                        if !belongsToRegularWindowOrMainMenu && inBarBand {
+                            if let matched = existingItems.first(where: {
+                                $0.pid == pid && $0.isManageableItem && $0.frame.width > 0
+                                    && $0.frame.insetBy(dx: -8, dy: -10).contains(axPoint)
+                            }) {
+                                return matched
+                            }
+                            let bandTop = MenuBarGeometry.band(containingX: axPoint.x, in: bands)?.topY ?? 0
+                            let fallbackY = max(bandTop, axPoint.y - 12)
+                            let frame = hitFrame ?? CGRect(x: axPoint.x - 12, y: fallbackY, width: 24, height: 24)
+                            let title = (Self.copyAXValueStatic(statusElem, kAXTitleAttribute) as? String) ?? ""
+                            let axDesc = (Self.copyAXValueStatic(statusElem, kAXDescriptionAttribute) as? String) ?? ""
+                            let actions = Self.copyAXActionsStatic(statusElem)
+                            let appPath = app.bundleURL?.path
+                            let isOutside = isThirdParty && (appPath.map { !$0.hasPrefix("/Applications/") && !$0.hasPrefix("/System/") } ?? false)
+                            let item = MenuBarItem(
+                                key: ItemKey(bundleID: bid, instanceIndex: 0),
+                                pid: pid,
+                                appName: isAllowedSystem ? L10n.t("输入法", "Input Method") : (app.localizedName ?? bid),
+                                axTitle: title,
+                                axDescription: axDesc,
+                                frame: frame,
+                                actions: actions,
+                                isSystemItem: !isThirdParty,
+                                isOutsideApplications: isOutside,
+                                appPath: appPath,
+                                isInHiddenZone: false
+                            )
+                            knownMenuBarPIDs.insert(pid)
+                            return item
+                        }
                     }
                 }
             }
@@ -444,6 +516,8 @@ public final class AXDiscoveryService {
 struct StatusItemClick: Sendable {
     let item: MenuBarItem
     let rightClick: Bool
+    let modifiers: NSEvent.ModifierFlags
+    let preferMouseClick: Bool
     let menuBarAgentPID: pid_t?
     let lastButton: SendableAXElement?
     /// Ordered candidate PIDs capable of owning this app's status item (item's own PID,
@@ -453,21 +527,36 @@ struct StatusItemClick: Sendable {
     init(
         item: MenuBarItem,
         rightClick: Bool,
+        modifiers: NSEvent.ModifierFlags = [],
+        preferMouseClick: Bool = false,
         menuBarAgentPID: pid_t?,
         lastButton: SendableAXElement?,
         candidatePIDs: [pid_t]? = nil
     ) {
         self.item = item
         self.rightClick = rightClick
+        self.modifiers = modifiers.intersection([.option, .shift])
+        self.preferMouseClick = preferMouseClick
         self.menuBarAgentPID = menuBarAgentPID
         self.lastButton = lastButton
         let list = candidatePIDs ?? [item.pid]
         self.candidatePIDs = list.isEmpty ? [item.pid] : list
     }
 
+    var hasClickModifiers: Bool {
+        !modifiers.intersection([.option, .shift]).isEmpty
+    }
+
     struct ResolvedTarget: Sendable {
         let element: SendableAXElement
         let pid: pid_t
+        let expandedOverflowChevron: SendableAXElement?
+
+        init(element: SendableAXElement, pid: pid_t, expandedOverflowChevron: SendableAXElement? = nil) {
+            self.element = element
+            self.pid = pid
+            self.expandedOverflowChevron = expandedOverflowChevron
+        }
     }
 
     struct Key: Hashable, Sendable {
@@ -483,21 +572,98 @@ struct StatusItemClick: Sendable {
         case unavailable
     }
 
-    static func route(rightClick: Bool, canClick: Bool, actions: [String]) -> Route {
-        if canClick { return .mouse }
-        // AXPress is the primary action. Never turn a secondary click into a primary one.
-        let action = rightClick ? kAXShowMenuAction as String : kAXPressAction as String
-        return actions.contains(action) ? .accessibility(action) : .unavailable
+    /// Four-tier zero-cursor-first routing:
+    /// - When `preferMouseClick` (learned app requirement) or `hasClickModifiers` (`⌥`/`⇧`) is set:
+    ///   prefer `.mouse` (invisible cursor) if clickable, falling back to AX when hidden.
+    /// - Left-click (normal): ALWAYS prefers zero-cursor `AXPress` before `.mouse` — eliminates cursor
+    ///   flight on 80%+ of apps and works reliably with Electron/Chromium status items on macOS 27.
+    /// - Right-click (normal): uses zero-cursor `AXShowMenu` for menu-only items (`!contains(AXPress)`);
+    ///   for dual-action items where right-click may expose a distinct context menu, uses `InvisibleClickPointer`
+    ///   when clickable (and falls back to `AXShowMenu` when hidden).
+    static func route(
+        rightClick: Bool,
+        canClick: Bool,
+        actions: [String],
+        preferMouseClick: Bool = false,
+        hasClickModifiers: Bool = false
+    ) -> Route {
+        let press = kAXPressAction as String
+        let showMenu = kAXShowMenuAction as String
+
+        if preferMouseClick || hasClickModifiers {
+            return canClick ? .mouse : .unavailable
+        }
+
+        if !rightClick {
+            if actions.contains(press) { return .accessibility(press) }
+            if canClick { return .mouse }
+            return .unavailable
+        } else {
+            let isMenuOnly = actions.contains(showMenu) && !actions.contains(press)
+            if isMenuOnly { return .accessibility(showMenu) }
+            if canClick { return .mouse }
+            return actions.contains(showMenu) ? .accessibility(showMenu) : .unavailable
+        }
     }
 
-    // A button with distinct press and show-menu actions may have a different
-    // context menu. Only reuse its unqualified menu for the primary click.
+    // Standard `NSStatusItem.menu = menu` apps expose only `AXPress` (or only `AXShowMenu`)
+    // alongside an attached `AXMenu` and present that exact same menu for BOTH left & right clicks!
+    // Only distrust the attached menu on right-click when the button exposes BOTH distinct
+    // `AXPress` and `AXShowMenu` actions (indicating separate primary vs secondary menus).
     static func acceptsAttachedMenu(rightClick: Bool, actions: [String]) -> Bool {
-        !rightClick || (actions.contains(kAXShowMenuAction as String) && !actions.contains(kAXPressAction as String))
+        if !rightClick { return true }
+        let hasPress = actions.contains(kAXPressAction as String)
+        let hasShowMenu = actions.contains(kAXShowMenuAction as String)
+        return !(hasPress && hasShowMenu)
     }
 
     enum Mode {
         case hidden, visible, revealed
+    }
+
+    /// Detects macOS 27's `»` (`menu-bar-overflow-indicator`) inside `MenuBarAgent`'s extras menu bar.
+    static func findOverflowChevron(menuBarAgentPID: pid_t?) -> AXUIElement? {
+        guard let agentPID = menuBarAgentPID, agentPID > 0 else { return nil }
+        let app = AXUIElementCreateApplication(agentPID)
+        AXUIElementSetMessagingTimeout(app, 0.08)
+        guard let barObj = AXDiscoveryService.copyAXValueStatic(app, kAXExtrasMenuBarAttribute),
+              CFGetTypeID(barObj) == AXUIElementGetTypeID() else { return nil }
+        let bar = barObj as! AXUIElement
+        AXUIElementSetMessagingTimeout(bar, 0.08)
+        guard let children = AXDiscoveryService.copyAXValueStatic(bar, kAXChildrenAttribute) as? [AXUIElement] else {
+            return nil
+        }
+        return children.first { child in
+            let ident = (AXDiscoveryService.copyAXValueStatic(child, kAXIdentifierAttribute) as? String) ?? ""
+            if ident.contains("overflow-indicator") || ident == "menu-bar-overflow-indicator" {
+                return true
+            }
+            let desc = (AXDiscoveryService.copyAXValueStatic(child, kAXDescriptionAttribute) as? String) ?? ""
+            return desc == "»" || desc.localizedCaseInsensitiveContains("overflow")
+        }
+    }
+
+    static func isOverflowChevronExpanded(_ chevron: AXUIElement) -> Bool? {
+        AXUIElementSetMessagingTimeout(chevron, 0.06)
+        if let selected = AXDiscoveryService.copyAXValueStatic(chevron, kAXSelectedAttribute) as? Bool {
+            return selected
+        }
+        if let expanded = AXDiscoveryService.copyAXValueStatic(chevron, kAXExpandedAttribute) as? Bool {
+            return expanded
+        }
+        if let num = AXDiscoveryService.copyAXValueStatic(chevron, kAXValueAttribute) as? NSNumber {
+            return num.boolValue
+        }
+        return nil
+    }
+
+    static func collapseOverflowChevronIfNeeded(_ chevron: SendableAXElement?) {
+        guard let chevron else { return }
+        if isOverflowChevronExpanded(chevron.element) == false {
+            return
+        }
+        AXUIElementSetMessagingTimeout(chevron.element, 0.06)
+        _ = AXUIElementPerformAction(chevron.element, kAXPressAction as CFString)
     }
 
     func resolve(_ mode: Mode) -> ResolvedTarget? {
@@ -516,39 +682,61 @@ struct StatusItemClick: Sendable {
             return ResolvedTarget(element: lastButton, pid: owner)
         }
         let waitForReveal = mode == .revealed
+        let bands = MenuBarGeometry.liveMenuBarBands()
         let start = ContinuousClock.now
         let deadline = start + .milliseconds(waitForReveal ? 1300 : 220)
         var lastHit: (pid: pid_t, point: CGPoint)?
+        var expandedChevron: SendableAXElement?
+        var triedOverflowExpand = false
         repeat {
             var fallback: ResolvedTarget?
             var hit: (pid: pid_t, point: CGPoint)?
             for pid in candidatePIDs {
                 let live = AXDiscoveryService.statusElement(pid: pid, instanceIndex: item.key.instanceIndex)
-                guard let element = live ?? statusWindowElement(forPID: pid) else { continue }
-                let target = ResolvedTarget(element: SendableAXElement(element), pid: pid)
+                guard let element = live ?? statusWindowElement(forPID: pid, bands: bands) else { continue }
+                let target = ResolvedTarget(element: SendableAXElement(element), pid: pid, expandedOverflowChevron: expandedChevron)
                 // A parked parent icon must not mask a clickable helper process.
-                guard let point = clickPoint(element, ownerPID: pid) else {
+                guard let point = clickPoint(element, ownerPID: pid, bands: bands) else {
                     if fallback == nil { fallback = target }
                     continue
                 }
-                if !waitForReveal || (lastHit?.pid == pid && lastHit?.point == point) { return target }
+                if !waitForReveal || (lastHit?.pid == pid && hypot(lastHit!.point.x - point.x, lastHit!.point.y - point.y) < 1.5) {
+                    return target
+                }
                 hit = (pid, point)
                 break
             }
-            if .now >= deadline { return hit == nil ? fallback : nil }
+            // If a revealed item still hasn't appeared on screen after 380ms, check whether macOS 27
+            // folded it behind MenuBarAgent's `»` overflow indicator and expand `»` automatically.
+            if waitForReveal && !triedOverflowExpand && hit == nil && ContinuousClock.now >= start + .milliseconds(380) {
+                triedOverflowExpand = true
+                if let chevron = Self.findOverflowChevron(menuBarAgentPID: menuBarAgentPID),
+                   Self.isOverflowChevronExpanded(chevron) != true {
+                    AXUIElementSetMessagingTimeout(chevron, 0.08)
+                    if AXUIElementPerformAction(chevron, kAXPressAction as CFString) == .success {
+                        expandedChevron = SendableAXElement(chevron)
+                        usleep(60_000)
+                        continue
+                    }
+                }
+            }
+            if .now >= deadline {
+                if hit == nil, let fallback { return fallback }
+                Self.collapseOverflowChevronIfNeeded(expandedChevron)
+                return nil
+            }
             lastHit = hit
-            // Check the first few frames promptly, still requiring two matching hits.
+            // Check the first few frames promptly, still requiring two settled hits.
             usleep(ContinuousClock.now < start + .milliseconds(120) ? 6_000 : 25_000)
         } while true
     }
 
     // Some status items have an on-screen window before AXExtrasMenuBar is published.
     // Only use a unique window owned by this process and a matching AX hit.
-    private func statusWindowElement(forPID pid: pid_t) -> AXUIElement? {
+    private func statusWindowElement(forPID pid: pid_t, bands: [MenuBarGeometry.DisplayMenuBarBand]) -> AXUIElement? {
         guard item.key.instanceIndex == 0 else { return nil }
         let candidates = MenuMirrorService.visibleWindows(for: pid).filter {
-            $0.layer == CGWindowLevelForKey(.statusWindow) && (8...180).contains($0.bounds.width)
-                && (10...50).contains($0.bounds.height)
+            $0.layer == CGWindowLevelForKey(.statusWindow) && MenuBarGeometry.isValidMenuBarFrame($0.bounds, in: bands)
         }
         guard candidates.count == 1, let frame = candidates.first?.bounds else { return nil }
         guard let hit = Self.topmostElement(at: CGPoint(x: frame.midX, y: frame.midY))?.element else { return nil }
@@ -570,16 +758,23 @@ struct StatusItemClick: Sendable {
         }
     }
 
-    func send(to element: AXUIElement, ownerPID: pid_t, mode: Mode) -> Delivery {
+    func send(to element: AXUIElement, ownerPID: pid_t, mode: Mode, forceMouse: Bool = false) -> Delivery {
+        let bands = mode == .hidden ? [] : MenuBarGeometry.liveMenuBarBands()
         // A hidden item's reported coordinates may belong to a different app.
-        let point = mode == .hidden ? nil : clickPoint(element, ownerPID: ownerPID)
+        let point = mode == .hidden ? nil : clickPoint(element, ownerPID: ownerPID, bands: bands)
         let canClick = point != nil && CGPreflightPostEventAccess()
-        let route = Self.route(rightClick: rightClick, canClick: canClick,
-                               actions: canClick ? [] : AXDiscoveryService.copyAXActionsStatic(element))
+        let actions = AXDiscoveryService.copyAXActionsStatic(element)
+        let route = Self.route(
+            rightClick: rightClick,
+            canClick: canClick,
+            actions: actions,
+            preferMouseClick: preferMouseClick || forceMouse,
+            hasClickModifiers: hasClickModifiers
+        )
         switch route {
         case .mouse:
             guard let point else { return .failed }
-            return Self.postClick(at: point, rightClick: rightClick) ? .mousePosted : .failed
+            return Self.postClick(at: point, rightClick: rightClick, modifiers: modifiers) ? .mousePosted : .failed
         case .accessibility(let action):
             // Return to probing quickly if AXPress enters a modal menu loop.
             AXUIElementSetMessagingTimeout(element, 0.025)
@@ -587,7 +782,12 @@ struct StatusItemClick: Sendable {
             let error = AXUIElementPerformAction(element, action as CFString)
             // A menu tracking loop can outlive the AX timeout. Observe it without clicking twice.
             if error == .cannotComplete { return .timedOut }
-            return error == .success ? .accessibilitySent : .failed
+            if error == .success { return .accessibilitySent }
+            // Immediate Tier-4 invisible fallback if AXPress explicitly failed on a visible/revealed button.
+            if canClick, let point {
+                return Self.postClick(at: point, rightClick: rightClick, modifiers: modifiers) ? .mousePosted : .failed
+            }
+            return .failed
         case .unavailable:
             return .failed
         }
@@ -609,9 +809,15 @@ struct StatusItemClick: Sendable {
         return DispatchQueue.main.sync(execute: probe)
     }
 
-    private func clickPoint(_ element: AXUIElement, ownerPID: pid_t) -> CGPoint? {
+    private func clickPoint(
+        _ element: AXUIElement,
+        ownerPID: pid_t,
+        bands: [MenuBarGeometry.DisplayMenuBarBand]
+    ) -> CGPoint? {
         guard let frame = AXDiscoveryService.copyAXFrameStatic(element),
-              !frame.isEmpty, frame.midX.isFinite, frame.midY.isFinite else { return nil }
+              MenuBarGeometry.isValidMenuBarFrame(frame, in: bands) else {
+            return nil
+        }
         let point = CGPoint(x: frame.midX, y: frame.midY)
         guard let hit = Self.topmostElement(at: point)?.element else { return nil }
         if CFEqual(hit, element) { return point }
@@ -631,39 +837,24 @@ struct StatusItemClick: Sendable {
         return point
     }
 
-    static func mouseEvents(at point: CGPoint, rightClick: Bool) -> (CGEvent, CGEvent)? {
-        guard let source = CGEventSource(stateID: .combinedSessionState) else { return nil }
-        let button: CGMouseButton = rightClick ? .right : .left
-        guard let down = CGEvent(mouseEventSource: source, mouseType: rightClick ? .rightMouseDown : .leftMouseDown,
-                                 mouseCursorPosition: point, mouseButton: button),
-              let up = CGEvent(mouseEventSource: source, mouseType: rightClick ? .rightMouseUp : .leftMouseUp,
-                               mouseCursorPosition: point, mouseButton: button) else { return nil }
-        for event in [down, up] {
-            event.flags = []
-            event.setIntegerValueField(.mouseEventButtonNumber, value: Int64(button.rawValue))
-            event.setIntegerValueField(.mouseEventClickState, value: 1)
-            event.setIntegerValueField(.eventSourceUserData, value: clickTag)
+    static func mouseEvents(
+        at point: CGPoint,
+        rightClick: Bool,
+        modifiers: NSEvent.ModifierFlags = []
+    ) -> (CGEvent, CGEvent)? {
+        guard let pair = InvisibleClickPointer.mouseEvents(at: point, rightClick: rightClick, modifiers: modifiers) else {
+            return nil
         }
-        return (down, up)
+        return (pair.down, pair.up)
     }
 
-    static let clickTag: Int64 = 0x4E49434845
+    static let clickTag: Int64 = InvisibleClickPointer.clickTag
 
-    private static func postClick(at point: CGPoint, rightClick: Bool) -> Bool {
-        guard let (down, up) = mouseEvents(at: point, rightClick: rightClick) else { return false }
-        let original = CGEvent(source: nil)?.location
-        down.post(tap: .cghidEventTap)
-        usleep(10_000)
-        up.timestamp = DispatchTime.now().uptimeNanoseconds
-        up.post(tap: .cghidEventTap)
-        // Probe the popup as soon as mouse-up is posted.
-        if let original {
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.012) {
-                if let current = CGEvent(source: nil)?.location, hypot(current.x - point.x, current.y - point.y) < 2 {
-                    CGWarpMouseCursorPosition(original)
-                }
-            }
-        }
-        return true
+    private static func postClick(
+        at point: CGPoint,
+        rightClick: Bool,
+        modifiers: NSEvent.ModifierFlags = []
+    ) -> Bool {
+        InvisibleClickPointer.postClick(at: point, rightClick: rightClick, modifiers: modifiers)
     }
 }

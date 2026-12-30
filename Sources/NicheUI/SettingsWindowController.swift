@@ -2,11 +2,13 @@ import AppKit
 import NicheCore
 import NicheMenuBarEngine
 import QuartzCore
+import UniformTypeIdentifiers
 
 private enum SettingsPaneID: String, CaseIterable {
     case general
     case appearance
     case organize
+    case ignore
     case permissions
     case about
 
@@ -19,6 +21,7 @@ private enum SettingsPaneID: String, CaseIterable {
         case .general: return L10n.t("常规", "General")
         case .appearance: return L10n.t("外观", "Appearance")
         case .organize: return L10n.t("整理", "Organize")
+        case .ignore: return L10n.t("忽略", "Ignore")
         case .permissions: return L10n.t("权限", "Permissions")
         case .about: return L10n.t("关于", "About")
         }
@@ -29,6 +32,7 @@ private enum SettingsPaneID: String, CaseIterable {
         case .general: return "gearshape"
         case .appearance: return "paintbrush"
         case .organize: return "square.stack"
+        case .ignore: return "nosign"
         case .permissions: return "checkmark.shield"
         case .about: return "info.circle"
         }
@@ -483,9 +487,23 @@ private final class AlcoveStagePreviewView: NSView {
             previewRows = previewCols >= 6 ? 1 : 2
         }
 
-        let cellStep: CGFloat = previewCols >= 6 ? 31 : 35
-        let panelW: CGFloat = settings.showAppNames ? 204 : min(b.width - 44, CGFloat(previewCols) * cellStep + 32)
-        let panelH: CGFloat = settings.showAppNames ? 106 : (previewRows == 1 ? 66 : 96)
+        let baseStep: CGFloat = {
+            switch settings.iconSpacing {
+            case .tight: return 26
+            case .compact: return 30
+            case .standard: return 35
+            }
+        }()
+        let cellStep: CGFloat = previewCols >= 6 ? min(baseStep, 29) : baseStep
+        let rowStep: CGFloat = {
+            switch settings.iconSpacing {
+            case .tight: return 25
+            case .compact: return 27
+            case .standard: return 30
+            }
+        }()
+        let panelW: CGFloat = settings.showAppNames ? 204 : min(b.width - 44, max(124, CGFloat(previewCols) * cellStep + 28))
+        let panelH: CGFloat = settings.showAppNames ? 106 : (previewRows == 1 ? 64 : (58 + rowStep + 6))
         let miniArrowH: CGFloat = 7.5
         let miniArrowW: CGFloat = 17
         let panelTopY = b.height - barH - 4 - miniArrowH
@@ -613,13 +631,13 @@ private final class AlcoveStagePreviewView: NSView {
             let maxCount = min(sampleItems.count, previewCols * previewRows)
             let totalGridW = CGFloat(previewCols) * cellStep
             let startX = panelRect.minX + (panelRect.width - totalGridW) / 2
-            let topRowY = panelRect.maxY - 52
-            let iconSide: CGFloat = previewCols >= 6 ? 20 : 22
+            let topRowY = panelRect.maxY - 50
+            let iconSide: CGFloat = previewCols >= 6 ? 19 : 21
             for i in 0..<maxCount {
                 let row = i / previewCols
                 let col = i % previewCols
                 let ix = startX + CGFloat(col) * cellStep + (cellStep - iconSide) / 2
-                let iy = topRowY - CGFloat(row) * 30 + (30 - iconSide) / 2
+                let iy = topRowY - CGFloat(row) * rowStep + (rowStep - iconSide) / 2
                 drawIcon(sampleItems[i].colorIcon, in: NSRect(x: ix, y: iy, width: iconSide, height: iconSide), ink: textInk)
             }
         }
@@ -860,15 +878,20 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     private var primaryColorWell: NSColorWell?
     private var secondaryColorWell: NSColorWell?
     private var glassDetailLabel: NSTextField?
+    private weak var panelBorderSwitch: NSSwitch?
+    private weak var panelShadowSwitch: NSSwitch?
     private var customGridValueLabel: NSTextField?
     private var hoverDelayLabel: NSTextField?
     private var groupTable: NSTableView?
     private var groupDataSource: GroupTableBridge?
+    private weak var pauseHidingSwitch: NSSwitch?
+    private var ignoreBridge: IgnoreTransferBridge?
     private var lastPermissionSnapshot: (ax: Bool, fda: Bool, sr: Bool)?
     private var updateRowDetailLabel: NSTextField?
     private var updateDownloadProgressBar: NSProgressIndicator?
     private var updateDownloadByteLabel: NSTextField?
     private var lastRenderedUpdateKind: Int = -1
+    private var updaterObserverToken: UUID?
 
     public init(store: LayoutStore, engine: MenuBarEngine, updater: GitHubReleaseUpdater? = nil) {
         self.store = store
@@ -899,7 +922,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         win.toolbar = toolbar
 
         installTabShortcutMonitor()
-        self.updater.onStateChanged = { [weak self] newState in
+        self.updaterObserverToken = self.updater.addStateObserver { [weak self] newState in
             self?.handleUpdaterStateChanged(newState)
         }
         selectPane(.general, animated: false)
@@ -908,6 +931,11 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         DispatchQueue.main.async { [weak win] in
             win?.makeFirstResponder(nil)
         }
+    }
+
+    /// Switches directly to the About tab without triggering a duplicate network request.
+    public func selectAboutPane() {
+        selectPane(.about, animated: false)
     }
 
     /// Switches directly to the About tab and kicks off a user-initiated GitHub Release check.
@@ -919,7 +947,10 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
     public func windowWillClose(_ notification: Notification) {
-        updater.onStateChanged = nil
+        if let token = updaterObserverToken {
+            updater.removeStateObserver(token)
+            updaterObserverToken = nil
+        }
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
@@ -928,17 +959,26 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     }
 
     public func windowDidBecomeKey(_ notification: Notification) {
-        guard activePane == .permissions else { return }
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let sr = await LiveIconCapture.verifyScreenRecordingLive(allowScreenCaptureKitProbe: false)
-            let snap = (AXDiscoveryService.isAccessibilityTrusted, self.engine.nativeHider.hasAccess, sr)
-            if self.activePane == .permissions {
-                let changed = self.lastPermissionSnapshot.map { $0 != snap } ?? true
-                if changed {
-                    self.selectPane(.permissions, animated: false)
+        switch activePane {
+        case .organize:
+            pauseHidingSwitch?.state = engine.isHidingPaused ? .on : .off
+            groupTable?.reloadData()
+        case .ignore:
+            ignoreBridge?.reload()
+        case .permissions:
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let sr = await LiveIconCapture.verifyScreenRecordingLive(allowScreenCaptureKitProbe: false)
+                let snap = (AXDiscoveryService.isAccessibilityTrusted, self.engine.nativeHider.hasAccess, sr)
+                if self.activePane == .permissions {
+                    let changed = self.lastPermissionSnapshot.map { $0 != snap } ?? true
+                    if changed {
+                        self.selectPane(.permissions, animated: false)
+                    }
                 }
             }
+        default:
+            break
         }
     }
 
@@ -1011,12 +1051,16 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         refreshToolbarLabels()
         window?.toolbar?.selectedItemIdentifier = pane.toolbarID
         window?.title = "Niche · \(pane.title)"
+        if pane != .ignore {
+            ignoreBridge = nil
+        }
 
         let docView: NSView
         switch pane {
         case .general: docView = buildGeneralPane()
         case .appearance: docView = buildAppearancePane()
         case .organize: docView = buildOrganizePane()
+        case .ignore: docView = buildIgnorePane()
         case .permissions: docView = buildPermissionsPane()
         case .about: docView = buildAboutPane()
         }
@@ -1164,7 +1208,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             let hoverSwitch = makeSwitch(isOn: s.hoverTriggerEnabled, action: #selector(toggleHover(_:)))
             cy = appendStandardRow(
                 title: L10n.t("悬停自动展开壁龛", "Open Alcove on Hover"),
-                detail: L10n.t("鼠标停留在 Niche 图标上静默展开，移开自动收起", "Hover the Niche icon to reveal quietly; moves away to hide"),
+                detail: L10n.t("悬停静默展开、移开自动收起；点击图标可固定常显方便拖入", "Hover to peek & auto-hide; click icon to pin open for dragging"),
                 control: hoverSwitch,
                 into: card,
                 cardW: cardW,
@@ -1219,6 +1263,18 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
 
+            let cmdDragSwitch = makeSwitch(isOn: s.cmdDragAutoOpenEnabled, action: #selector(toggleCmdDragAutoOpen(_:)))
+            cy = appendStandardRow(
+                title: L10n.t("⌘ + 拖动顶栏图标自动展开", "Auto-Open on ⌘ + Drag in Menu Bar"),
+                detail: L10n.t("在顶部菜单栏按住 ⌘ 拖动其他应用图标时自动弹出壁龛，拖入松手即收纳", "Opens the alcove automatically when you ⌘-drag a menu bar icon to tuck it"),
+                control: cmdDragSwitch,
+                into: card,
+                cardW: cardW,
+                y: cy
+            )
+
+            cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+
             let autoCloseSwitch = makeSwitch(isOn: s.autoCloseAfterClick, action: #selector(toggleAutoClose(_:)))
             cy = appendStandardRow(
                 title: L10n.t("点击图标后自动收起", "Auto-Collapse After Click"),
@@ -1228,6 +1284,31 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 cardW: cardW,
                 y: cy
             )
+
+            cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+
+            let badgeSwitch = makeSwitch(isOn: s.showDockBadges, action: #selector(toggleShowDockBadges(_:)))
+            cy = appendStandardRow(
+                title: L10n.t("透出隐藏应用未读红点", "Show Hidden App Badges"),
+                detail: L10n.t("零录屏读取程序坞角标，不错过微信、邮件等未读提醒", "Reads Dock badges via Accessibility (zero Screen Recording)"),
+                control: badgeSwitch,
+                into: card,
+                cardW: cardW,
+                y: cy
+            )
+
+            if s.showDockBadges {
+                cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+                let dotSwitch = makeSwitch(isOn: s.showTriggerBadgeDot, action: #selector(toggleShowTriggerBadgeDot(_:)))
+                cy = appendChildKeyValueRow(
+                    title: L10n.t("顶栏 Niche 图标叠加提示红点", "Unread Dot on Menu Bar Icon"),
+                    detail: L10n.t("当已收纳应用有未读消息时在 Niche 图标右下角显示微点", "Shows a subtle dot on Niche's icon when tucked apps have badges"),
+                    control: dotSwitch,
+                    into: card,
+                    cardW: cardW,
+                    y: cy
+                )
+            }
 
             return cy
         } + NicheSettingsChrome.sectionSpacing
@@ -1268,6 +1349,18 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 title: L10n.t("登录 macOS 时自动启动", "Launch at Login"),
                 detail: L10n.t("登录后自动常驻菜单栏", "Start Niche quietly when you log in to macOS"),
                 control: loginSwitch,
+                into: card,
+                cardW: cardW,
+                y: cy
+            )
+
+            cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+
+            let compactSwitch = makeSwitch(isOn: s.compactSettingsUI, action: #selector(toggleCompactSettingsUI(_:)))
+            cy = appendStandardRow(
+                title: L10n.t("清爽界面", "Clean Interface"),
+                detail: L10n.t("隐藏偏好设置面板中各项标题下方的辅助说明小字", "Hides descriptive helper subtitles beneath setting rows"),
+                control: compactSwitch,
                 into: card,
                 cardW: cardW,
                 y: cy
@@ -1334,9 +1427,10 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
 
             let borderSwitch = makeSwitch(isOn: s.panelBorderEnabled, action: #selector(togglePanelBorder(_:)))
+            panelBorderSwitch = borderSwitch
             cy = appendStandardRow(
                 title: L10n.t("细腻描边边框", "Hairline Rim Border"),
-                detail: L10n.t("沿圆角与顶部三角箭头连续勾勒 0.5pt 光学轮廓", "Traces a continuous 0.5pt edge along the panel & arrow"),
+                detail: L10n.t("沿圆角与顶部三角箭头连续勾勒 0.5pt 光学轮廓（与柔和阴影互斥）", "Traces a continuous 0.5pt edge along the panel & arrow (exclusive with shadow)"),
                 control: borderSwitch,
                 into: card,
                 cardW: cardW,
@@ -1346,9 +1440,10 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
 
             let shadowSwitch = makeSwitch(isOn: s.panelShadowEnabled, action: #selector(togglePanelShadow(_:)))
+            panelShadowSwitch = shadowSwitch
             cy = appendStandardRow(
                 title: L10n.t("柔和圆角阴影", "Soft Drop Shadow"),
-                detail: L10n.t("贴合面板与箭头轮廓的外廓悬浮阴影", "Casts a soft exterior shadow matching the panel silhouette"),
+                detail: L10n.t("贴合面板与箭头轮廓的外廓悬浮阴影（与细腻边框互斥）", "Casts a soft exterior shadow matching the panel silhouette (exclusive with border)"),
                 control: shadowSwitch,
                 into: card,
                 cardW: cardW,
@@ -1418,6 +1513,23 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
 
+            let spacingSeg = makeSegmented(
+                labels: IconSpacingStyle.allCases.map(\.displayName),
+                selected: IconSpacingStyle.allCases.firstIndex(of: s.iconSpacing) ?? 2,
+                width: L10n.isChinese ? 196 : 224,
+                action: #selector(iconSpacingChanged(_:))
+            )
+            cy = appendStandardRow(
+                title: L10n.t("图标间距", "Icon Spacing"),
+                detail: L10n.t("调整网格中相邻图标的排布密度", "Adjust density between grid icons"),
+                control: spacingSeg,
+                into: card,
+                cardW: cardW,
+                y: cy
+            )
+
+            cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+
             let listSwitch = makeSwitch(isOn: s.showAppNames, action: #selector(toggleShowNames(_:)))
             cy = appendStandardRow(
                 title: L10n.t("显示应用名称", "Show App Names"),
@@ -1432,8 +1544,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             let mainDrawerSwitch = makeSwitch(isOn: s.showMainBarDrawerInAlcove, action: #selector(toggleMainBarDrawer(_:)))
             cy = appendStandardRow(
-                title: L10n.t("底部「主菜单栏」快拖区", "Bottom \"Main Menu Bar\" Strip"),
-                detail: L10n.t("在壁龛内展示可见主栏图标，支持上下互拖收纳与放回", "Shows visible menu bar icons inside the alcove for quick drag"),
+                title: L10n.t("底部「顶栏显示」区", "Bottom \"Shown in Menu Bar\" Section"),
+                detail: L10n.t("展示仍在顶栏显示的应用，支持互拖收纳与直接排序", "Lists visible menu bar apps for quick tucking & reordering"),
                 control: mainDrawerSwitch,
                 into: card,
                 cardW: cardW,
@@ -1527,8 +1639,62 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             return cy + barH
         } + NicheSettingsChrome.sectionSpacing
 
+        let s = store.settings
         y = addSection(
-            title: L10n.t("快捷操作", "Quick Gestures"),
+            title: L10n.t("收纳策略", "Tucking Policy"),
+            trailing: nil,
+            footer: nil,
+            to: canvas,
+            y: y
+        ) { card, cardW in
+            var cy: CGFloat = 0
+
+            let newAppSeg = makeSegmented(
+                labels: NewAppPolicy.allCases.map(\.displayName),
+                selected: NewAppPolicy.allCases.firstIndex(of: s.newAppPolicy) ?? 0,
+                width: L10n.isChinese ? 218 : 206,
+                action: #selector(newAppPolicyChanged(_:))
+            )
+            cy = appendStandardRow(
+                title: L10n.t("新发现的菜单栏应用", "Newly Discovered Apps"),
+                detail: L10n.t("仅对今后首次出现的新应用生效，不影响当前已在顶栏的应用", "Applies only to brand-new apps discovered going forward"),
+                control: newAppSeg,
+                into: card,
+                cardW: cardW,
+                y: cy
+            )
+
+            cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+
+            let pauseSwitch = makeSwitch(isOn: engine.isHidingPaused, action: #selector(togglePauseHiding(_:)))
+            pauseHidingSwitch = pauseSwitch
+            cy = appendStandardRow(
+                title: L10n.t("暂停隐藏（临时全部显示）", "Pause Hiding (Show All)"),
+                detail: L10n.t("录屏演示或排查时一键临时恢复顶栏图标，也可右键顶栏 Niche 切换", "Temporarily restores all tucked icons — also in Niche's right-click menu"),
+                control: pauseSwitch,
+                into: card,
+                cardW: cardW,
+                y: cy
+            )
+
+            cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+
+            let restoreBtn = makeButton(L10n.t("立即恢复", "Restore Now"), action: #selector(restoreAllHiddenNowClicked))
+            restoreBtn.sizeToFit()
+            restoreBtn.frame.size = NSSize(width: max(restoreBtn.frame.width + 12, 84), height: 26)
+            cy = appendStandardRow(
+                title: L10n.t("安全恢复全部隐藏图标", "Safe Restore All Hidden Icons"),
+                detail: L10n.t("将所有被 Niche 隐藏的应用恢复显示到顶栏并暂停隐藏", "Restores every Niche-hidden app to the menu bar and pauses hiding"),
+                control: restoreBtn,
+                into: card,
+                cardW: cardW,
+                y: cy
+            )
+            return cy
+        } + NicheSettingsChrome.sectionSpacing
+
+        y = addSection(
+            title: L10n.t("快捷操作与安全恢复", "Gestures & Safe Recovery"),
             trailing: nil,
             footer: nil,
             to: canvas,
@@ -1538,15 +1704,19 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             let tips: [(String, String)] = [
                 (
                     L10n.t("⌘ + 拖动顶栏图标", "⌘ + Drag from Menu Bar"),
-                    L10n.t("Niche 自动弹出壁龛，拖入面板松手即收纳隐藏", "Niche opens automatically — drop into the panel to tuck & hide")
+                    L10n.t("在「常规」中开启后，按住 ⌘ 拖动顶栏图标自动弹出壁龛，松手即收纳", "When enabled in General, ⌘-dragging a menu bar icon auto-opens Niche to tuck it")
                 ),
                 (
-                    L10n.t("左键 / 右键单击图标", "Left / Right Click an Icon"),
-                    L10n.t("在点击位置就地镜像展开菜单或重定位应用弹窗", "Opens the menu right in place or aligns the app's popover")
+                    L10n.t("左键 / 右键 · ⌥+左键 / ⇧ 透传", "Click · ⌥+Left / ⇧ Pass-Through"),
+                    L10n.t("单击展开菜单；按住 ⌥+左键 或 ⇧+单击可透传打开应用高级菜单（⌥+右键为壁龛管理）", "Click to open menus; hold ⌥+Left or ⇧+Click for alternate menus (⌥+Right manages groups)")
                 ),
                 (
                     L10n.t("向下拖出或 ⌥ + 右键", "Drag Out or ⌥ + Right-Click"),
                     L10n.t("放回主菜单栏，或跨分组自由排序", "Restore to the main menu bar or reorder across groups")
+                ),
+                (
+                    L10n.t("应急恢复：退出后按住 ⌥ 打开 Niche", "Emergency Recovery: Hold ⌥ at Launch"),
+                    L10n.t("先退出 Niche，按住键盘 Option (⌥) 键不放再双击 Niche.app，启动即恢复所有隐藏图标", "Quit Niche first, then hold Option (⌥) while opening Niche.app to restore all hidden icons")
                 )
             ]
             for (idx, tip) in tips.enumerated() {
@@ -1557,7 +1727,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                     control: NSView(frame: .zero),
                     into: card,
                     cardW: cardW,
-                    y: cy
+                    y: cy,
+                    keepDetailInCompactMode: true
                 )
             }
             return cy
@@ -1567,7 +1738,200 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         return canvas
     }
 
-    // MARK: - Tab 4: Permissions (FanBar GeneralStatusHeader + Clean Status Dot Rows)
+    // MARK: - Tab 4: Ignore (Dual-Column Drag & Transfer + Native +/− .app Picker)
+
+    private func buildIgnorePane() -> NSView {
+        if engine.allDiscoveredItems.isEmpty {
+            engine.refresh(forceFullScan: false)
+        }
+
+        let canvas = SettingsWindowCanvas(frame: NSRect(x: 0, y: 0, width: NicheSettingsChrome.contentWidth, height: 500))
+        var y = NicheSettingsChrome.topPadding
+
+        y = addSection(
+            title: L10n.t("忽略的应用", "Ignored Apps"),
+            trailing: nil,
+            footer: L10n.t(
+                "被忽略的应用不会出现在 Niche 壁龛与「顶栏显示」中，也不会被 Niche 隐藏。适合已在应用内关闭菜单栏图标、但仍被系统检测到的程序；支持双栏拖拽、双击移入/移出，或点「+」直接选择任意 .app。",
+                "Ignored apps will not appear in Niche or “Shown in Menu Bar” and are never hidden by Niche. Drag or double-click between columns, or click + to pick any .app directly."
+            ),
+            to: canvas,
+            y: y
+        ) { card, cardW in
+            let padX = NicheSettingsChrome.rowHorizontalPadding
+            let innerW = cardW - padX * 2
+            let centerW: CGFloat = 46
+            let colW = floor((innerW - centerW) / 2)
+            let rightColX = padX + colW + centerW
+            let headerY: CGFloat = 12
+            let headerH: CGFloat = 18
+            let listY = headerY + headerH + 6
+            let listH: CGFloat = 276
+
+            // Left column header + count
+            let leftHdr = NSTextField(labelWithString: L10n.t("Niche 已识别", "Detected by Niche"))
+            leftHdr.font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+            leftHdr.textColor = .secondaryLabelColor
+            leftHdr.frame = NSRect(x: padX + 2, y: headerY, width: colW - 44, height: headerH)
+            card.addSubview(leftHdr)
+
+            let leftCount = NSTextField(labelWithString: "0")
+            leftCount.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+            leftCount.textColor = .tertiaryLabelColor
+            leftCount.alignment = .right
+            leftCount.frame = NSRect(x: padX + colW - 40, y: headerY + 1, width: 38, height: headerH - 2)
+            card.addSubview(leftCount)
+
+            // Right column header + count
+            let rightHdr = NSTextField(labelWithString: L10n.t("已忽略", "Ignored"))
+            rightHdr.font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+            rightHdr.textColor = .secondaryLabelColor
+            rightHdr.frame = NSRect(x: rightColX + 2, y: headerY, width: colW - 44, height: headerH)
+            card.addSubview(rightHdr)
+
+            let rightCount = NSTextField(labelWithString: "0")
+            rightCount.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+            rightCount.textColor = .tertiaryLabelColor
+            rightCount.alignment = .right
+            rightCount.frame = NSRect(x: rightColX + colW - 40, y: headerY + 1, width: 38, height: headerH - 2)
+            card.addSubview(rightCount)
+
+            // Dual recessed list boxes
+            let leftBox = IgnoreListWellView(frame: NSRect(x: padX, y: listY, width: colW, height: listH))
+            let rightBox = IgnoreListWellView(frame: NSRect(x: rightColX, y: listY, width: colW, height: listH))
+            card.addSubview(leftBox)
+            card.addSubview(rightBox)
+
+            @MainActor
+            func makeListTable(in box: NSView, id: String, emptyText: String) -> (NSTableView, NSTextField) {
+                let scroll = NSScrollView(frame: box.bounds.insetBy(dx: 1, dy: 1))
+                scroll.drawsBackground = false
+                scroll.hasVerticalScroller = true
+                scroll.hasHorizontalScroller = false
+                scroll.autohidesScrollers = true
+                scroll.scrollerStyle = .overlay
+                scroll.borderType = .noBorder
+
+                let table = IgnoreKeyTableView()
+                table.backgroundColor = .clear
+                table.rowHeight = 32
+                table.intercellSpacing = .zero
+                table.style = .plain
+                table.allowsMultipleSelection = true
+                table.allowsEmptySelection = true
+                table.headerView = nil
+                let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
+                col.width = scroll.bounds.width
+                table.addTableColumn(col)
+                scroll.documentView = table
+                box.addSubview(scroll)
+
+                let emptyLbl = NSTextField(wrappingLabelWithString: emptyText)
+                emptyLbl.font = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+                emptyLbl.textColor = .tertiaryLabelColor
+                emptyLbl.alignment = .center
+                let pad: CGFloat = 16
+                let fit = emptyLbl.sizeThatFits(NSSize(width: box.bounds.width - pad * 2, height: 80))
+                emptyLbl.frame = NSRect(
+                    x: pad,
+                    y: (box.bounds.height - ceil(fit.height)) / 2,
+                    width: box.bounds.width - pad * 2,
+                    height: ceil(fit.height)
+                )
+                emptyLbl.isHidden = true
+                box.addSubview(emptyLbl)
+                return (table, emptyLbl)
+            }
+
+            let (leftTable, leftEmpty) = makeListTable(
+                in: leftBox,
+                id: "IgnoreDetected",
+                emptyText: L10n.t("暂无可忽略的已识别应用", "No remaining detected apps")
+            )
+            let (rightTable, rightEmpty) = makeListTable(
+                in: rightBox,
+                id: "IgnoreExcluded",
+                emptyText: L10n.t("拖入左侧应用，或点左下角「+」添加", "Drag apps from the left, or click + below")
+            )
+
+            // Center transfer arrows (→ / ←)
+            let btnW: CGFloat = 28
+            let btnH: CGFloat = 24
+            let btnGap: CGFloat = 8
+            let centerX = padX + colW + floor((centerW - btnW) / 2)
+            let centerTopY = listY + floor((listH - (btnH * 2 + btnGap)) / 2)
+            let symCfg = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
+
+            let moveRightBtn = NSButton(frame: NSRect(x: centerX, y: centerTopY, width: btnW, height: btnH))
+            moveRightBtn.bezelStyle = .rounded
+            moveRightBtn.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: L10n.t("移入忽略", "Move to Ignored"))?.withSymbolConfiguration(symCfg)
+            moveRightBtn.imagePosition = .imageOnly
+            moveRightBtn.toolTip = L10n.t("移入右侧忽略列表", "Add selected to Ignore list")
+            card.addSubview(moveRightBtn)
+
+            let moveLeftBtn = NSButton(frame: NSRect(x: centerX, y: centerTopY + btnH + btnGap, width: btnW, height: btnH))
+            moveLeftBtn.bezelStyle = .rounded
+            moveLeftBtn.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: L10n.t("移出忽略", "Remove from Ignored"))?.withSymbolConfiguration(symCfg)
+            moveLeftBtn.imagePosition = .imageOnly
+            moveLeftBtn.toolTip = L10n.t("移出忽略列表", "Remove selected from Ignore list")
+            card.addSubview(moveLeftBtn)
+
+            var cy = listY + listH + 12
+            cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+
+            // Bottom control bar (+ | − segmented control on left, Refresh on right)
+            let barH: CGFloat = 44
+            let segSymCfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+            let plusImg = NSImage(systemSymbolName: "plus", accessibilityDescription: L10n.t("添加应用程序", "Add Application"))?
+                .withSymbolConfiguration(segSymCfg) ?? NSImage()
+            let minusImg = NSImage(systemSymbolName: "minus", accessibilityDescription: L10n.t("移出忽略列表", "Remove Selected"))?
+                .withSymbolConfiguration(segSymCfg) ?? NSImage()
+            let addRemoveSeg = NSSegmentedControl(images: [plusImg, minusImg], trackingMode: .momentary, target: nil, action: nil)
+            addRemoveSeg.controlSize = .regular
+            addRemoveSeg.setWidth(28, forSegment: 0)
+            addRemoveSeg.setWidth(28, forSegment: 1)
+            addRemoveSeg.sizeToFit()
+            addRemoveSeg.frame.origin = NSPoint(x: padX, y: cy + floor((barH - addRemoveSeg.frame.height) / 2))
+            addRemoveSeg.setToolTip(L10n.t("选择应用程序 (.app) 添加到忽略列表…", "Choose an application (.app) to ignore…"), forSegment: 0)
+            addRemoveSeg.setToolTip(L10n.t("从忽略列表移除选中项", "Remove selected from Ignore list"), forSegment: 1)
+            card.addSubview(addRemoveSeg)
+
+            let refreshBtn = NSButton(title: L10n.t("刷新识别", "Refresh"), target: nil, action: nil)
+            refreshBtn.bezelStyle = .rounded
+            refreshBtn.controlSize = .regular
+            refreshBtn.font = NSFont.systemFont(ofSize: 12, weight: .regular)
+            refreshBtn.sizeToFit()
+            let refreshW = max(refreshBtn.frame.width + 12, 76)
+            refreshBtn.frame = NSRect(x: cardW - padX - refreshW, y: cy + 9, width: refreshW, height: 26)
+            card.addSubview(refreshBtn)
+
+            let bridge = IgnoreTransferBridge(
+                store: store,
+                engine: engine,
+                detectedTable: leftTable,
+                ignoredTable: rightTable,
+                detectedCountLabel: leftCount,
+                ignoredCountLabel: rightCount,
+                detectedEmptyLabel: leftEmpty,
+                ignoredEmptyLabel: rightEmpty,
+                moveRightButton: moveRightBtn,
+                moveLeftButton: moveLeftBtn,
+                addRemoveSegmented: addRemoveSeg,
+                refreshButton: refreshBtn,
+                hostWindowProvider: { [weak self] in self?.window },
+                onChanged: { [weak self] in self?.onSettingsChanged?() }
+            )
+            ignoreBridge = bridge
+            bridge.reload()
+
+            return cy + barH
+        } + NicheSettingsChrome.bottomPadding
+
+        canvas.frame = NSRect(x: 0, y: 0, width: NicheSettingsChrome.contentWidth, height: y)
+        return canvas
+    }
+
+    // MARK: - Tab 5: Permissions (FanBar GeneralStatusHeader + Clean Status Dot Rows)
 
     private func buildPermissionsPane() -> NSView {
         let canvas = SettingsWindowCanvas(frame: NSRect(x: 0, y: 0, width: NicheSettingsChrome.contentWidth, height: 540))
@@ -1599,8 +1963,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         summaryCard.addSubview(sumTitle)
 
         let sumDetail = NSTextField(labelWithString: coreReady
-            ? L10n.t("零鼠标模拟隐藏、⌘ 拖入自动弹框与就地菜单展开均已激活。", "Zero-simulation hiding, ⌘+Drag auto-open, and in-place menus are active.")
-            : L10n.t("请在下方开启「辅助功能」与「原生隐藏权限」，Niche 将自动刷新状态。", "Enable Accessibility and Native Hide Access below; status updates automatically."))
+            ? L10n.t("辅助功能与单文件原生隐藏均已就绪。", "Accessibility and native menu bar hiding are active.")
+            : L10n.t("开启「辅助功能」并授权单个配置文件即可启用核心能力。", "Grant Accessibility and 1 config file below (no Full Disk Access)."))
         sumDetail.font = NSFont.systemFont(ofSize: 12, weight: .regular)
         sumDetail.textColor = .secondaryLabelColor
         sumDetail.lineBreakMode = .byTruncatingTail
@@ -1611,17 +1975,18 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         y += summaryCard.frame.height + NicheSettingsChrome.sectionSpacing
 
         // Section 1: System Permissions
+        let accessMethod = engine.nativeHider.accessMethod
         y = addSection(
             title: L10n.t("系统权限", "System Permissions"),
             trailing: nil,
             footer: (!axOK || !srOK)
                 ? L10n.t(
-                    "本地自签名版本覆盖更新后，若系统开关已开但未生效，可点击「重置」清除旧记录重新确认。",
-                    "After updating an ad-hoc signed build, click Reset if a macOS toggle looks enabled yet isn't taking effect."
+                    "本地自签名版本更新后若开关未生效可点「重置」。macOS 27.3 顶栏蓝色保护指示药丸为系统安全提示，属正常现象。",
+                    "Click Reset if a toggle appears on yet inactive after updating an ad-hoc build. macOS 27.3's blue menu bar indicator pill is a normal system notice."
                 )
                 : L10n.t(
-                    "点击右侧「设置」可随时前往系统隐私设置查看授权状态。",
-                    "Click Settings on the right anytime to inspect macOS privacy settings."
+                    "macOS 27.3 顶栏蓝色保护指示药丸为系统辅助功能安全提示；按住 Option 启动 Niche 可随时安全恢复全部图标。",
+                    "macOS 27.3's blue protection pill is a normal Accessibility notice. Hold Option at launch anytime to restore all hidden icons."
                 ),
             to: canvas,
             y: y
@@ -1633,7 +1998,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 : [(L10n.t("授权", "Grant"), #selector(openAXSettings)), (L10n.t("重置", "Reset"), #selector(repairStaleAXPermissionClicked))]
             cy = appendStandardRow(
                 title: L10n.t("辅助功能", "Accessibility"),
-                detail: L10n.t("发现顶栏图标、⌘ 拖入自动弹框与就地展开菜单", "Discovers menu bar items, ⌘+Drag, and in-place menus"),
+                detail: L10n.t("识别顶栏图标、无感点击、未读角标等", "Icon discovery, quiet clicks, Dock badges, etc."),
                 control: makeStatusControlGroup(
                     statusText: axOK ? L10n.t("已授权", "Granted") : L10n.t("需授权", "Required"),
                     healthy: axOK,
@@ -1646,14 +2011,28 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
 
-            let fdaButtons: [(String, Selector)] = fdaOK
-                ? [(L10n.t("设置", "Settings"), #selector(openFDASettings))]
-                : [(L10n.t("选文件…", "Select File…"), #selector(requestScopedPlistAccess)), (L10n.t("磁盘访问", "Full Disk"), #selector(openFDASettings))]
+            let nativeDetail: String
+            let nativeStatusText: String
+            let fdaButtons: [(String, Selector)]
+            switch accessMethod {
+            case .securityScopedBookmark:
+                nativeDetail = L10n.t("已通过单文件授权，免完全磁盘访问", "Authorized via single file (no Full Disk Access)")
+                nativeStatusText = L10n.t("单文件就绪", "File Ready")
+                fdaButtons = [(L10n.t("重新选择…", "Re-select…"), #selector(requestScopedPlistAccess))]
+            case .fullDiskAccess:
+                nativeDetail = L10n.t("已通过完全磁盘访问就绪，可改用单文件", "Ready via Full Disk Access (or switch to single file)")
+                nativeStatusText = L10n.t("已就绪", "Ready")
+                fdaButtons = [(L10n.t("选单文件…", "Use File…"), #selector(requestScopedPlistAccess)), (L10n.t("设置", "Settings"), #selector(openFDASettings))]
+            case .none:
+                nativeDetail = L10n.t("授权单个配置文件即可隐藏（免完全磁盘访问）", "Authorize 1 config file to hide (no Full Disk Access)")
+                nativeStatusText = L10n.t("未授权", "Not Set")
+                fdaButtons = [(L10n.t("选择文件…", "Select File…"), #selector(requestScopedPlistAccess)), (L10n.t("磁盘访问", "Full Disk"), #selector(openFDASettings))]
+            }
             cy = appendStandardRow(
                 title: L10n.t("原生隐藏权限", "Native Hide Access"),
-                detail: L10n.t("macOS 27 原生按应用隐藏，零鼠标打扰", "Per-app native hiding on macOS 27+, zero cursor drag"),
+                detail: nativeDetail,
                 control: makeStatusControlGroup(
-                    statusText: fdaOK ? L10n.t("已就绪", "Ready") : L10n.t("未授权", "Not Set"),
+                    statusText: nativeStatusText,
                     healthy: fdaOK,
                     buttons: fdaButtons
                 ),
@@ -1669,7 +2048,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 : [(L10n.t("检测", "Check"), #selector(verifyOrOpenSRSettings)), (L10n.t("重置", "Reset"), #selector(repairStaleSRPermissionClicked))]
             cy = appendStandardRow(
                 title: L10n.t("屏幕录制", "Screen Recording"),
-                detail: L10n.t("仅清透玻璃自适应文字配色需要，可选", "Optional — adapts Clear Glass text contrast to backdrop"),
+                detail: L10n.t("用于 ⌘+拖动收纳、清透玻璃文字自适应等", "For ⌘+drag tucking, Clear Glass contrast, etc."),
                 control: makeStatusControlGroup(
                     statusText: srOK ? L10n.t("已授权", "Granted") : L10n.t("未生效", "Inactive"),
                     healthy: srOK,
@@ -1806,13 +2185,18 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
 
             let (rowTitle, rowDetail, rightControl) = buildUpdateStatusRowSpec(state: updater.state, currentVersion: ver)
+            let isDynamicUpdateState: Bool = {
+                if case .idle = updater.state { return false }
+                return true
+            }()
             let (nextY, detailLbl) = appendStandardRowReturningDetail(
                 title: rowTitle,
                 detail: rowDetail,
                 control: rightControl,
                 into: card,
                 cardW: cardW,
-                y: cy
+                y: cy,
+                keepDetailInCompactMode: isDynamicUpdateState
             )
             updateRowDetailLabel = detailLbl
             cy = nextY
@@ -1885,13 +2269,33 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
             cy = appendKeyValueRow(title: L10n.t("运行系统", "macOS"), value: ProcessInfo.processInfo.operatingSystemVersionString, mono: false, into: card, cardW: cardW, y: cy)
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
-            cy = appendKeyValueRow(title: L10n.t("开源协议", "License"), value: "MIT License", mono: false, into: card, cardW: cardW, y: cy)
-            cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
 
             let openBtn = makeButton(L10n.t("打开配置目录…", "Open Data Folder…"), action: #selector(openDataFolder))
             openBtn.sizeToFit()
             openBtn.frame.size = NSSize(width: openBtn.frame.width + 8, height: 28)
             cy = appendStandardRow(title: L10n.t("数据目录", "Data Folder"), detail: nil, control: openBtn, into: card, cardW: cardW, y: cy)
+
+            cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+
+            let starBtn = makeButton(L10n.t("去支持", "Star"), action: #selector(openGitHubRepo))
+            let goldStarColor = NSColor(srgbRed: 0.96, green: 0.69, blue: 0.12, alpha: 1.0)
+            let starCfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+                .applying(.init(paletteColors: [goldStarColor]))
+            if let starImg = NSImage(systemSymbolName: "star.fill", accessibilityDescription: nil)?.withSymbolConfiguration(starCfg) {
+                starBtn.image = starImg
+                starBtn.imagePosition = .imageLeading
+                starBtn.imageHugsTitle = true
+            }
+            starBtn.sizeToFit()
+            starBtn.frame.size = NSSize(width: max(starBtn.frame.width + 14, 84), height: 28)
+            cy = appendStandardRow(
+                title: L10n.t("在 GitHub 上为 Niche 加星标", "Star Niche on GitHub"),
+                detail: L10n.t("加星标有助于他人发现 Niche。", "Starring helps others discover Niche."),
+                control: starBtn,
+                into: card,
+                cardW: cardW,
+                y: cy
+            )
             return cy
         } + 16
 
@@ -2292,7 +2696,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         canvas.addSubview(card)
         y += cardH
 
-        if let footer, !footer.isEmpty {
+        if let footer, !footer.isEmpty, !store.settings.compactSettingsUI {
             let ftr = NSTextField(wrappingLabelWithString: footer)
             ftr.font = NSFont.systemFont(ofSize: 11.5, weight: .regular)
             ftr.textColor = .secondaryLabelColor
@@ -2312,9 +2716,18 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         control: NSView,
         into card: NSView,
         cardW: CGFloat,
-        y: CGFloat
+        y: CGFloat,
+        keepDetailInCompactMode: Bool = false
     ) -> CGFloat {
-        appendStandardRowReturningDetail(title: title, detail: detail, control: control, into: card, cardW: cardW, y: y).nextY
+        appendStandardRowReturningDetail(
+            title: title,
+            detail: detail,
+            control: control,
+            into: card,
+            cardW: cardW,
+            y: y,
+            keepDetailInCompactMode: keepDetailInCompactMode
+        ).nextY
     }
 
     private func appendStandardRowReturningDetail(
@@ -2323,7 +2736,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         control: NSView,
         into card: NSView,
         cardW: CGFloat,
-        y: CGFloat
+        y: CGFloat,
+        keepDetailInCompactMode: Bool = false
     ) -> (nextY: CGFloat, detailLabel: NSTextField?) {
         let padX = NicheSettingsChrome.rowHorizontalPadding
         let padY = NicheSettingsChrome.rowVerticalPadding
@@ -2336,10 +2750,11 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         titleLbl.textColor = .labelColor
         titleLbl.lineBreakMode = .byTruncatingTail
 
+        let effectiveDetail: String? = (store.settings.compactSettingsUI && !keepDetailInCompactMode) ? nil : detail
         var detailLbl: NSTextField?
         var textBlockH: CGFloat = 18
-        if let detail, !detail.isEmpty {
-            let d = NSTextField(wrappingLabelWithString: detail)
+        if let effectiveDetail, !effectiveDetail.isEmpty {
+            let d = NSTextField(wrappingLabelWithString: effectiveDetail)
             d.font = NSFont.systemFont(ofSize: 11.5, weight: .regular)
             d.textColor = .secondaryLabelColor
             let dFit = d.sizeThatFits(NSSize(width: textW, height: 80))
@@ -2406,10 +2821,11 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         titleLbl.font = NSFont.systemFont(ofSize: 12.5, weight: .regular)
         titleLbl.textColor = .labelColor
 
+        let effectiveDetail: String? = store.settings.compactSettingsUI ? nil : detail
         var detailLbl: NSTextField?
         var textBlockH: CGFloat = 17
-        if let detail, !detail.isEmpty {
-            let d = NSTextField(labelWithString: detail)
+        if let effectiveDetail, !effectiveDetail.isEmpty {
+            let d = NSTextField(labelWithString: effectiveDetail)
             d.font = NSFont.systemFont(ofSize: 11, weight: .regular)
             d.textColor = .secondaryLabelColor
             detailLbl = d
@@ -2617,19 +3033,36 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     }
 
     @objc private func togglePanelBorder(_ sender: NSSwitch) {
+        let on = sender.state == .on
         var s = store.settings
-        s.panelBorderEnabled = sender.state == .on
+        s.panelBorderEnabled = on
+        if on && s.panelShadowEnabled {
+            s.panelShadowEnabled = false
+            panelShadowSwitch?.state = .off
+        }
         store.settings = s
         alcovePreview?.update(from: s)
         onSettingsChanged?()
     }
 
     @objc private func togglePanelShadow(_ sender: NSSwitch) {
+        let on = sender.state == .on
         var s = store.settings
-        s.panelShadowEnabled = sender.state == .on
+        s.panelShadowEnabled = on
+        if on && s.panelBorderEnabled {
+            s.panelBorderEnabled = false
+            panelBorderSwitch?.state = .off
+        }
         store.settings = s
         alcovePreview?.update(from: s)
         onSettingsChanged?()
+    }
+
+    @objc private func toggleCompactSettingsUI(_ sender: NSSwitch) {
+        var s = store.settings
+        s.compactSettingsUI = sender.state == .on
+        store.settings = s
+        selectPane(activePane, animated: true)
     }
 
     @objc private func languageChanged(_ sender: NSSegmentedControl) {
@@ -2675,11 +3108,68 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         onSettingsChanged?()
     }
 
+    @objc private func toggleCmdDragAutoOpen(_ sender: NSSwitch) {
+        var s = store.settings
+        s.cmdDragAutoOpenEnabled = sender.state == .on
+        store.settings = s
+        onSettingsChanged?()
+    }
+
     @objc private func toggleAutoClose(_ sender: NSSwitch) {
         var s = store.settings
         s.autoCloseAfterClick = sender.state == .on
         store.settings = s
         onSettingsChanged?()
+    }
+
+    @objc private func toggleShowDockBadges(_ sender: NSSwitch) {
+        var s = store.settings
+        s.showDockBadges = sender.state == .on
+        store.settings = s
+        engine.applyBadgeSettings()
+        selectPane(.general, animated: true)
+        onSettingsChanged?()
+    }
+
+    @objc private func toggleShowTriggerBadgeDot(_ sender: NSSwitch) {
+        var s = store.settings
+        s.showTriggerBadgeDot = sender.state == .on
+        store.settings = s
+        engine.applyBadgeSettings()
+        onSettingsChanged?()
+    }
+
+    @objc private func newAppPolicyChanged(_ sender: NSSegmentedControl) {
+        let policies = NewAppPolicy.allCases
+        guard sender.selectedSegment >= 0, sender.selectedSegment < policies.count else { return }
+        let chosen = policies[sender.selectedSegment]
+        var s = store.settings
+        s.newAppPolicy = chosen
+        store.settings = s
+        if chosen == .autoTuckToDefaultGroup {
+            engine.seedKnownDiscoveredBundles()
+        }
+        onSettingsChanged?()
+    }
+
+    @objc private func togglePauseHiding(_ sender: NSSwitch) {
+        engine.setHidingPaused(sender.state == .on)
+        onSettingsChanged?()
+    }
+
+    @objc private func restoreAllHiddenNowClicked() {
+        let restored = engine.performSafeLaunchRecovery()
+        selectPane(.organize, animated: false)
+        onSettingsChanged?()
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = L10n.t("已恢复全部隐藏图标", "All Hidden Icons Restored")
+        alert.informativeText = L10n.t(
+            "已将 \(restored) 个被 Niche 收纳的应用恢复显示到顶部菜单栏，并暂时暂停隐藏。需要时可随时关闭「暂停隐藏」。",
+            "Restored \(restored) tucked apps to the top menu bar and paused hiding. Turn off Pause Hiding anytime to resume."
+        )
+        alert.addButton(withTitle: L10n.t("知道了", "OK"))
+        alert.runModal()
     }
 
     @objc private func toggleShowNames(_ sender: NSSwitch) {
@@ -2721,6 +3211,16 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         s.gridColumns = val
         store.settings = s
         customGridValueLabel?.stringValue = L10n.t("\(val) 列", "\(val) cols")
+        alcovePreview?.update(from: s)
+        onSettingsChanged?()
+    }
+
+    @objc private func iconSpacingChanged(_ sender: NSSegmentedControl) {
+        let styles = IconSpacingStyle.allCases
+        guard sender.selectedSegment >= 0, sender.selectedSegment < styles.count else { return }
+        var s = store.settings
+        s.iconSpacing = styles[sender.selectedSegment]
+        store.settings = s
         alcovePreview?.update(from: s)
         onSettingsChanged?()
     }
@@ -2953,5 +3453,524 @@ private final class GroupTableBridge: NSObject, NSTableViewDataSource, NSTableVi
         badge.frame = NSRect(x: rowWidth - padX - 70, y: 10, width: 70, height: 18)
         cell.addSubview(badge)
         return cell
+    }
+}
+
+// MARK: - Ignore Pane Views & Dual-Column Drag/Transfer Bridge
+
+@MainActor
+private final class IgnoreListWellView: NSView {
+    override var isFlipped: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.cornerRadius = 8
+        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = true
+        layer?.borderWidth = 0.5
+        applyColors()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyColors()
+    }
+
+    private func applyColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            self.layer?.backgroundColor = (isDark
+                ? NSColor.black.withAlphaComponent(0.18)
+                : NSColor.black.withAlphaComponent(0.025)
+            ).cgColor
+            self.layer?.borderColor = NicheSettingsChrome.cardBorder.cgColor
+        }
+    }
+}
+
+@MainActor
+private final class IgnoreKeyTableView: NSTableView {
+    var onDeleteKey: (() -> Void)?
+
+    override func keyDown(with event: NSEvent) {
+        if (event.keyCode == 51 || event.keyCode == 117), !selectedRowIndexes.isEmpty, let onDeleteKey {
+            onDeleteKey()
+            return
+        }
+        super.keyDown(with: event)
+    }
+}
+
+@MainActor
+private final class IgnoreTransferBridge: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+    private struct AppRowEntry {
+        let bundleID: String
+        let displayName: String
+        let appPath: String?
+        let icon: NSImage
+    }
+
+    private static let dragType = NSPasteboard.PasteboardType("dev.niche.ignore-bundle")
+
+    private let store: LayoutStore
+    private let engine: MenuBarEngine
+    private let detectedTable: IgnoreKeyTableView
+    private let ignoredTable: IgnoreKeyTableView
+    private let detectedCountLabel: NSTextField
+    private let ignoredCountLabel: NSTextField
+    private let detectedEmptyLabel: NSTextField
+    private let ignoredEmptyLabel: NSTextField
+    private let moveRightButton: NSButton
+    private let moveLeftButton: NSButton
+    private let addRemoveSegmented: NSSegmentedControl
+    private let refreshButton: NSButton
+    private let hostWindowProvider: () -> NSWindow?
+    private let onChanged: () -> Void
+
+    private var detectedEntries: [AppRowEntry] = []
+    private var ignoredEntries: [AppRowEntry] = []
+
+    init(
+        store: LayoutStore,
+        engine: MenuBarEngine,
+        detectedTable: NSTableView,
+        ignoredTable: NSTableView,
+        detectedCountLabel: NSTextField,
+        ignoredCountLabel: NSTextField,
+        detectedEmptyLabel: NSTextField,
+        ignoredEmptyLabel: NSTextField,
+        moveRightButton: NSButton,
+        moveLeftButton: NSButton,
+        addRemoveSegmented: NSSegmentedControl,
+        refreshButton: NSButton,
+        hostWindowProvider: @escaping () -> NSWindow?,
+        onChanged: @escaping () -> Void
+    ) {
+        self.store = store
+        self.engine = engine
+        self.detectedTable = (detectedTable as? IgnoreKeyTableView) ?? IgnoreKeyTableView()
+        self.ignoredTable = (ignoredTable as? IgnoreKeyTableView) ?? IgnoreKeyTableView()
+        self.detectedCountLabel = detectedCountLabel
+        self.ignoredCountLabel = ignoredCountLabel
+        self.detectedEmptyLabel = detectedEmptyLabel
+        self.ignoredEmptyLabel = ignoredEmptyLabel
+        self.moveRightButton = moveRightButton
+        self.moveLeftButton = moveLeftButton
+        self.addRemoveSegmented = addRemoveSegmented
+        self.refreshButton = refreshButton
+        self.hostWindowProvider = hostWindowProvider
+        self.onChanged = onChanged
+        super.init()
+
+        detectedTable.dataSource = self
+        detectedTable.delegate = self
+        detectedTable.target = self
+        detectedTable.doubleAction = #selector(handleDoubleClick(_:))
+        detectedTable.registerForDraggedTypes([Self.dragType])
+        detectedTable.setDraggingSourceOperationMask(.move, forLocal: true)
+
+        ignoredTable.dataSource = self
+        ignoredTable.delegate = self
+        ignoredTable.target = self
+        ignoredTable.doubleAction = #selector(handleDoubleClick(_:))
+        ignoredTable.registerForDraggedTypes([Self.dragType, .fileURL])
+        ignoredTable.setDraggingSourceOperationMask(.move, forLocal: true)
+        self.ignoredTable.onDeleteKey = { [weak self] in self?.removeSelectedIgnored() }
+
+        moveRightButton.target = self
+        moveRightButton.action = #selector(moveRightClicked)
+
+        moveLeftButton.target = self
+        moveLeftButton.action = #selector(moveLeftClicked)
+
+        addRemoveSegmented.target = self
+        addRemoveSegmented.action = #selector(addRemoveSegmentClicked(_:))
+
+        refreshButton.target = self
+        refreshButton.action = #selector(refreshClicked)
+    }
+
+    func reload() {
+        let selfBid = Bundle.main.bundleIdentifier ?? "dev.niche.app"
+        let aliases = engine.bundleAliasMap()
+
+        var expandedIgnored = store.ignoredBundles
+        for bid in Array(expandedIgnored) {
+            expandedIgnored.formUnion(aliases[bid] ?? [])
+        }
+
+        // Left column: deduplicated manageable apps discovered by Niche that are NOT ignored
+        var seenDetected = Set<String>()
+        var left: [AppRowEntry] = []
+        for item in engine.allDiscoveredItems {
+            let bid = item.key.bundleID
+            guard bid != selfBid, !expandedIgnored.contains(bid), !seenDetected.contains(bid) else { continue }
+            seenDetected.insert(bid)
+            left.append(AppRowEntry(
+                bundleID: bid,
+                displayName: item.displayLabel,
+                appPath: item.appPath,
+                icon: resolveIcon(for: item)
+            ))
+        }
+        left.sort { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+        detectedEntries = left
+
+        // Right column: user's ignored list (deduplicated across parent↔helper aliases, including offline .app bundles)
+        let discoveredByBid: [String: MenuBarItem] = Dictionary(
+            engine.allDiscoveredItems.map { ($0.key.bundleID, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var seenIgnoredFamilies = Set<String>()
+        var right: [AppRowEntry] = []
+        for bid in store.ignoredBundleIDs {
+            let family = Set([bid] + (aliases[bid] ?? []))
+            guard family.isDisjoint(with: seenIgnoredFamilies) else { continue }
+            seenIgnoredFamilies.formUnion(family)
+            right.append(resolveIgnoredEntry(bundleID: bid, discoveredByBid: discoveredByBid, aliases: aliases))
+        }
+        ignoredEntries = right
+
+        detectedTable.reloadData()
+        ignoredTable.reloadData()
+        detectedCountLabel.stringValue = "\(detectedEntries.count)"
+        ignoredCountLabel.stringValue = "\(ignoredEntries.count)"
+        detectedEmptyLabel.isHidden = !detectedEntries.isEmpty
+        ignoredEmptyLabel.isHidden = !ignoredEntries.isEmpty
+        syncButtonStates()
+    }
+
+    private func resolveIcon(for item: MenuBarItem) -> NSImage {
+        if item.isInputMethodItem {
+            return engine.iconCapture.icon(for: item)
+        }
+        if let path = item.appPath, FileManager.default.fileExists(atPath: path) {
+            return NSWorkspace.shared.icon(forFile: path)
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: item.key.bundleID) {
+            return NSWorkspace.shared.icon(forFile: url.path)
+        }
+        return engine.iconCapture.icon(for: item)
+    }
+
+    private func resolveIgnoredEntry(
+        bundleID: String,
+        discoveredByBid: [String: MenuBarItem],
+        aliases: [String: [String]]
+    ) -> AppRowEntry {
+        if let live = discoveredByBid[bundleID] {
+            return AppRowEntry(
+                bundleID: bundleID,
+                displayName: live.displayLabel,
+                appPath: live.appPath,
+                icon: resolveIcon(for: live)
+            )
+        }
+        for alias in aliases[bundleID] ?? [] {
+            if let live = discoveredByBid[alias] {
+                return AppRowEntry(
+                    bundleID: bundleID,
+                    displayName: live.displayLabel,
+                    appPath: live.appPath,
+                    icon: resolveIcon(for: live)
+                )
+            }
+        }
+        if bundleID == MenuBarItem.inputMethodBundleID {
+            let fallbackIcon = NSImage(systemSymbolName: "keyboard", accessibilityDescription: nil)
+                ?? NSImage(named: NSImage.applicationIconName) ?? NSImage()
+            return AppRowEntry(
+                bundleID: bundleID,
+                displayName: L10n.t("输入法", "Input Method"),
+                appPath: nil,
+                icon: fallbackIcon
+            )
+        }
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
+            let path = running.bundleURL?.path
+            let icon = path.map { NSWorkspace.shared.icon(forFile: $0) }
+                ?? running.icon
+                ?? NSImage(named: NSImage.applicationIconName) ?? NSImage()
+            return AppRowEntry(
+                bundleID: bundleID,
+                displayName: running.localizedName ?? bundleID,
+                appPath: path,
+                icon: icon
+            )
+        }
+        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            let bundle = Bundle(url: appURL)
+            let rawName = (bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                ?? (bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String)
+                ?? FileManager.default.displayName(atPath: appURL.path)
+            let cleaned = rawName.hasSuffix(".app") ? String(rawName.dropLast(4)) : rawName
+            return AppRowEntry(
+                bundleID: bundleID,
+                displayName: cleaned.isEmpty ? bundleID : cleaned,
+                appPath: appURL.path,
+                icon: NSWorkspace.shared.icon(forFile: appURL.path)
+            )
+        }
+        let fallback = NSImage(systemSymbolName: "app.dashed", accessibilityDescription: nil)
+            ?? NSImage(named: NSImage.applicationIconName) ?? NSImage()
+        return AppRowEntry(bundleID: bundleID, displayName: bundleID, appPath: nil, icon: fallback)
+    }
+
+    private func syncButtonStates() {
+        let hasLeftSel = !detectedTable.selectedRowIndexes.isEmpty
+        let hasRightSel = !ignoredTable.selectedRowIndexes.isEmpty
+        moveRightButton.isEnabled = hasLeftSel
+        moveLeftButton.isEnabled = hasRightSel
+        addRemoveSegmented.setEnabled(hasRightSel, forSegment: 1)
+    }
+
+    // MARK: - Actions
+
+    @objc private func moveRightClicked() {
+        let targets = detectedTable.selectedRowIndexes.compactMap { row -> AppRowEntry? in
+            row < detectedEntries.count ? detectedEntries[row] : nil
+        }
+        guard !targets.isEmpty else { return }
+        ignoreEntries(targets)
+    }
+
+    @objc private func moveLeftClicked() {
+        removeSelectedIgnored()
+    }
+
+    private func removeSelectedIgnored() {
+        let targets = ignoredTable.selectedRowIndexes.compactMap { row -> String? in
+            row < ignoredEntries.count ? ignoredEntries[row].bundleID : nil
+        }
+        guard !targets.isEmpty else { return }
+        unignoreBundles(targets)
+    }
+
+    @objc private func handleDoubleClick(_ sender: NSTableView) {
+        let row = sender.clickedRow
+        guard row >= 0 else { return }
+        if sender === detectedTable, row < detectedEntries.count {
+            ignoreEntries([detectedEntries[row]])
+        } else if sender === ignoredTable, row < ignoredEntries.count {
+            unignoreBundles([ignoredEntries[row].bundleID])
+        }
+    }
+
+    @objc private func addRemoveSegmentClicked(_ sender: NSSegmentedControl) {
+        if sender.selectedSegment == 0 {
+            presentAppPickerPanel()
+        } else if sender.selectedSegment == 1 {
+            removeSelectedIgnored()
+        }
+    }
+
+    @objc private func refreshClicked() {
+        engine.refresh(forceFullScan: true)
+        reload()
+        onChanged()
+    }
+
+    private func isAlreadyIgnored(bundleID: String, appPath: String?) -> Bool {
+        let aliases = engine.bundleAliasMap()[bundleID] ?? engine.nativeHider.relatedBundleIDs(for: bundleID, appPath: appPath)
+        let family = Set([bundleID] + aliases)
+        return !store.ignoredBundles.isDisjoint(with: family)
+    }
+
+    private func ignoreEntries(_ entries: [AppRowEntry]) {
+        var addedAny = false
+        for e in entries where !isAlreadyIgnored(bundleID: e.bundleID, appPath: e.appPath) {
+            engine.ignoreBundle(e.bundleID, appPath: e.appPath, refreshImmediately: false)
+            addedAny = true
+        }
+        if addedAny {
+            engine.refresh(forceFullScan: false)
+        }
+        detectedTable.deselectAll(nil)
+        reload()
+        onChanged()
+    }
+
+    private func unignoreBundles(_ bundleIDs: [String]) {
+        for bid in bundleIDs {
+            engine.unignoreBundle(bid, refreshImmediately: false)
+        }
+        engine.refresh(forceFullScan: true)
+        ignoredTable.deselectAll(nil)
+        reload()
+        onChanged()
+    }
+
+    private func presentAppPickerPanel() {
+        let panel = NSOpenPanel()
+        panel.title = L10n.t("选择要忽略的应用程序", "Choose Applications to Ignore")
+        panel.prompt = L10n.t("添加", "Add")
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.treatsFilePackagesAsDirectories = false
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+
+        let handleURLs: ([URL]) -> Void = { [weak self] urls in
+            guard let self else { return }
+            let selfBid = Bundle.main.bundleIdentifier ?? "dev.niche.app"
+            var addedAny = false
+            for url in urls {
+                guard let bid = Bundle(url: url)?.bundleIdentifier,
+                      !bid.isEmpty,
+                      bid != selfBid,
+                      !self.isAlreadyIgnored(bundleID: bid, appPath: url.path) else { continue }
+                self.engine.ignoreBundle(bid, appPath: url.path, refreshImmediately: false)
+                addedAny = true
+            }
+            if addedAny {
+                self.engine.refresh(forceFullScan: false)
+                self.reload()
+                self.onChanged()
+            }
+        }
+
+        if let host = hostWindowProvider() {
+            panel.beginSheetModal(for: host) { response in
+                guard response == .OK else { return }
+                handleURLs(panel.urls)
+            }
+        } else if panel.runModal() == .OK {
+            handleURLs(panel.urls)
+        }
+    }
+
+    // MARK: - NSTableViewDataSource & Delegate
+
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        tableView === detectedTable ? detectedEntries.count : ignoredEntries.count
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let list = (tableView === detectedTable) ? detectedEntries : ignoredEntries
+        guard row < list.count else { return nil }
+        let entry = list[row]
+        let rowW = tableColumn?.width ?? tableView.bounds.width
+        let cell = NSTableCellView(frame: NSRect(x: 0, y: 0, width: rowW, height: 32))
+        cell.toolTip = "\(entry.displayName) (\(entry.bundleID))"
+
+        let iconView = NSImageView(frame: NSRect(x: 8, y: 6, width: 20, height: 20))
+        iconView.image = entry.icon
+        iconView.imageScaling = .scaleProportionallyUpOrDown
+        cell.addSubview(iconView)
+        cell.imageView = iconView
+
+        let title = NSTextField(labelWithString: entry.displayName)
+        title.font = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+        title.textColor = .labelColor
+        title.lineBreakMode = .byTruncatingTail
+        title.frame = NSRect(x: 34, y: 7, width: max(40, rowW - 42), height: 17)
+        cell.addSubview(title)
+        cell.textField = title
+        return cell
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        syncButtonStates()
+    }
+
+    // MARK: - Drag & Drop Between Columns (plus Finder .app drop into Ignored)
+
+    func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
+        let isLeft = (tableView === detectedTable)
+        let list = isLeft ? detectedEntries : ignoredEntries
+        guard row < list.count else { return nil }
+        let pbItem = NSPasteboardItem()
+        let prefix = isLeft ? "detected" : "ignored"
+        pbItem.setString("\(prefix)|\(list[row].bundleID)", forType: Self.dragType)
+        return pbItem
+    }
+
+    func tableView(
+        _ tableView: NSTableView,
+        validateDrop info: any NSDraggingInfo,
+        proposedRow row: Int,
+        proposedDropOperation dropOperation: NSTableView.DropOperation
+    ) -> NSDragOperation {
+        tableView.setDropRow(-1, dropOperation: .on)
+        let payloads = info.draggingPasteboard.pasteboardItems?.compactMap { $0.string(forType: Self.dragType) } ?? []
+
+        if tableView === ignoredTable {
+            if payloads.contains(where: { $0.hasPrefix("detected|") }) {
+                return .move
+            }
+            if let urls = info.draggingPasteboard.readObjects(
+                forClasses: [NSURL.self],
+                options: [.urlReadingFileURLsOnly: true]
+            ) as? [URL], urls.contains(where: { $0.pathExtension.lowercased() == "app" }) {
+                return .copy
+            }
+            return []
+        } else if tableView === detectedTable {
+            if payloads.contains(where: { $0.hasPrefix("ignored|") }) {
+                return .move
+            }
+            return []
+        }
+        return []
+    }
+
+    func tableView(
+        _ tableView: NSTableView,
+        acceptDrop info: any NSDraggingInfo,
+        row: Int,
+        dropOperation: NSTableView.DropOperation
+    ) -> Bool {
+        let payloads = info.draggingPasteboard.pasteboardItems?.compactMap { $0.string(forType: Self.dragType) } ?? []
+
+        if tableView === ignoredTable {
+            let fromDetected = payloads.compactMap { str -> String? in
+                guard str.hasPrefix("detected|") else { return nil }
+                return String(str.dropFirst("detected|".count))
+            }
+            if !fromDetected.isEmpty {
+                let byBid = Dictionary(detectedEntries.map { ($0.bundleID, $0) }, uniquingKeysWith: { a, _ in a })
+                let entries = fromDetected.map { bid in
+                    byBid[bid] ?? AppRowEntry(bundleID: bid, displayName: bid, appPath: nil, icon: NSImage())
+                }
+                ignoreEntries(entries)
+                return true
+            }
+            if let urls = info.draggingPasteboard.readObjects(
+                forClasses: [NSURL.self],
+                options: [.urlReadingFileURLsOnly: true]
+            ) as? [URL] {
+                let selfBid = Bundle.main.bundleIdentifier ?? "dev.niche.app"
+                var added = false
+                for url in urls where url.pathExtension.lowercased() == "app" {
+                    guard let bid = Bundle(url: url)?.bundleIdentifier,
+                          !bid.isEmpty,
+                          bid != selfBid,
+                          !isAlreadyIgnored(bundleID: bid, appPath: url.path) else { continue }
+                    engine.ignoreBundle(bid, appPath: url.path, refreshImmediately: false)
+                    added = true
+                }
+                if added {
+                    engine.refresh(forceFullScan: false)
+                    reload()
+                    onChanged()
+                    return true
+                }
+            }
+            return false
+        } else if tableView === detectedTable {
+            let fromIgnored = payloads.compactMap { str -> String? in
+                guard str.hasPrefix("ignored|") else { return nil }
+                return String(str.dropFirst("ignored|".count))
+            }
+            if !fromIgnored.isEmpty {
+                unignoreBundles(fromIgnored)
+                return true
+            }
+        }
+        return false
     }
 }

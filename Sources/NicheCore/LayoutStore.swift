@@ -40,6 +40,100 @@ public final class LayoutStore {
         Set(document.groups.flatMap(\.itemKeys))
     }
 
+    public var knownDiscoveredBundles: Set<String> {
+        Set(document.knownDiscoveredBundleIDs)
+    }
+
+    public var ignoredBundleIDs: [String] {
+        document.ignoredBundleIDs
+    }
+
+    public var ignoredBundles: Set<String> {
+        Set(document.ignoredBundleIDs)
+    }
+
+    /// Adds `bundleID` to Niche's ignore list (deduplicating across parent↔helper aliases)
+    /// and removes it (and any alias keys) from tucked groups & pinned list.
+    public func addIgnoredBundle(_ bundleID: String, aliases: [String] = []) {
+        let trimmed = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "dev.niche.app" else { return }
+        let family = Set([trimmed] + aliases)
+        var changed = false
+        let alreadyCoveredByFamily = document.ignoredBundleIDs.contains { family.contains($0) }
+        if !alreadyCoveredByFamily {
+            document.ignoredBundleIDs.append(trimmed)
+            document.ignoredBundleIDs.sort { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            changed = true
+        }
+        for idx in document.groups.indices {
+            let before = document.groups[idx].itemKeys.count
+            document.groups[idx].itemKeys.removeAll { key in
+                let bid = key.split(separator: "#").first.map(String.init) ?? key
+                return family.contains(bid)
+            }
+            if document.groups[idx].itemKeys.count != before { changed = true }
+        }
+        let beforePinned = document.pinnedMainBarKeys.count
+        document.pinnedMainBarKeys.removeAll { key in
+            let bid = key.split(separator: "#").first.map(String.init) ?? key
+            return family.contains(bid)
+        }
+        if document.pinnedMainBarKeys.count != beforePinned { changed = true }
+        if changed {
+            persistAndNotify()
+        }
+    }
+
+    /// Removes `bundleID` (and any matching alias bundle IDs) from Niche's ignore list.
+    public func removeIgnoredBundle(_ bundleID: String, aliases: [String] = []) {
+        let family = Set([bundleID] + aliases)
+        let before = document.ignoredBundleIDs.count
+        document.ignoredBundleIDs.removeAll { family.contains($0) }
+        if document.ignoredBundleIDs.count != before {
+            persistAndNotify()
+        }
+    }
+
+    /// Records bundle IDs seen on the menu bar so `newAppPolicy == .autoTuckToDefaultGroup`
+    /// only auto-tucks genuinely brand-new apps discovered after initial baseline seeding.
+    /// Returns the subset of bundle IDs that were newly added (not previously known).
+    @discardableResult
+    public func recordDiscoveredBundles(_ bundleIDs: Set<String>) -> Set<String> {
+        var existing = Set(document.knownDiscoveredBundleIDs)
+        var newlyAdded = Set<String>()
+        for bid in bundleIDs where !bid.isEmpty {
+            if existing.insert(bid).inserted {
+                newlyAdded.insert(bid)
+            }
+        }
+        guard !newlyAdded.isEmpty else { return [] }
+        document.knownDiscoveredBundleIDs = existing.sorted()
+        saveAtomically()
+        return newlyAdded
+    }
+
+    /// Removes all keys matching any bundle ID in `bundleIDs` from tucked groups (used when
+    /// respecting a user manually re-enabling an app directly in macOS System Settings).
+    public func releaseBundlesExternallyRestored(_ bundleIDs: Set<String>) {
+        guard !bundleIDs.isEmpty else { return }
+        var removedKeys: [String] = []
+        for idx in document.groups.indices {
+            document.groups[idx].itemKeys.removeAll { key in
+                let bid = key.split(separator: "#").first.map(String.init) ?? key
+                if bundleIDs.contains(bid) {
+                    removedKeys.append(key)
+                    return true
+                }
+                return false
+            }
+        }
+        guard !removedKeys.isEmpty else { return }
+        for key in removedKeys where !document.pinnedMainBarKeys.contains(key) {
+            document.pinnedMainBarKeys.append(key)
+        }
+        persistAndNotify()
+    }
+
     /// Reconciles newly discovered hidden-zone items with saved groups without erasing offline apps.
     public func syncHiddenItems(_ liveHiddenKeys: [String]) {
         let existing = allTuckedKeys
@@ -59,7 +153,14 @@ public final class LayoutStore {
 
     /// Records an item as tucked into a specific group (defaults to first group),
     /// clearing any equivalent parent/helper alias keys from `pinnedMainBarKeys` or duplicate slots.
-    public func tuckItem(key: String, intoGroupID groupID: UUID? = nil, at index: Int? = nil, removingAliases aliasKeys: [String] = []) {
+    public func tuckItem(
+        key: String,
+        intoGroupID groupID: UUID? = nil,
+        at index: Int? = nil,
+        before targetKey: String? = nil,
+        removingAliases aliasKeys: [String] = [],
+        beforeAliases: [String] = []
+    ) {
         removeKeyFromAllGroups(key)
         document.pinnedMainBarKeys.removeAll { $0 == key }
         for alias in aliasKeys where alias != key {
@@ -70,7 +171,9 @@ public final class LayoutStore {
             document.groups = [NicheGroup(name: "壁龛收纳")]
         }
         let targetIdx = groupID.flatMap { id in document.groups.firstIndex(where: { $0.id == id }) } ?? 0
-        if let index {
+        if let targetPos = findInsertionIndex(in: document.groups[targetIdx].itemKeys, before: targetKey, beforeAliases: beforeAliases) {
+            document.groups[targetIdx].itemKeys.insert(key, at: targetPos)
+        } else if let index {
             let clamped = min(max(index, 0), document.groups[targetIdx].itemKeys.count)
             document.groups[targetIdx].itemKeys.insert(key, at: clamped)
         } else {
@@ -92,18 +195,41 @@ public final class LayoutStore {
         persistAndNotify()
     }
 
-    /// Reorders or moves an item across groups inside Niche.
-    public func moveItem(key: String, toGroupID groupID: UUID, before targetKey: String?) {
+    /// Reorders or moves an item across groups inside Niche, cleaning up any parent/helper aliases
+    /// and matching anchor aliases so split helper apps and offline apps preserve exact slot order.
+    public func moveItem(
+        key: String,
+        toGroupID groupID: UUID,
+        before targetKey: String?,
+        removingAliases aliasKeys: [String] = [],
+        beforeAliases: [String] = []
+    ) {
         guard let targetGroupIdx = document.groups.firstIndex(where: { $0.id == groupID }) else { return }
         removeKeyFromAllGroups(key)
+        for alias in aliasKeys where alias != key {
+            removeKeyFromAllGroups(alias)
+        }
         var list = document.groups[targetGroupIdx].itemKeys
-        if let targetKey, let targetPos = list.firstIndex(of: targetKey) {
+        if let targetPos = findInsertionIndex(in: list, before: targetKey, beforeAliases: beforeAliases) {
             list.insert(key, at: targetPos)
         } else {
             list.append(key)
         }
         document.groups[targetGroupIdx].itemKeys = list
         persistAndNotify()
+    }
+
+    private func findInsertionIndex(in list: [String], before targetKey: String?, beforeAliases: [String]) -> Int? {
+        guard let targetKey else { return nil }
+        if let direct = list.firstIndex(of: targetKey) {
+            return direct
+        }
+        for alias in beforeAliases {
+            if let pos = list.firstIndex(of: alias) {
+                return pos
+            }
+        }
+        return nil
     }
 
     /// Adds a lightweight group with a subtle divider.
@@ -154,13 +280,22 @@ public final class LayoutStore {
         for group in document.groups {
             var resolved: [MenuBarItem] = []
             for key in group.itemKeys {
-                let bundleID = key.split(separator: "#").first.map(String.init) ?? key
-                let aliasMatch = (bundleAliases[bundleID] ?? []).compactMap { liveByBundle[$0] }.first
-                if let item = liveByID[key] ?? liveByBundle[bundleID] ?? aliasMatch {
-                    if !assigned.contains(item.id) {
-                        resolved.append(item)
-                        assigned.insert(item.id)
+                let parts = key.split(separator: "#")
+                let bundleID = parts.first.map(String.init) ?? key
+                let instanceIndex = Int(parts.last ?? "") ?? 0
+                let exactMatch = liveByID[key]
+                let fallbackMatch: MenuBarItem? = {
+                    if let exactMatch { return exactMatch }
+                    if instanceIndex == 0, let sameBundle = liveByBundle[bundleID], !assigned.contains(sameBundle.id) {
+                        return sameBundle
                     }
+                    return (bundleAliases[bundleID] ?? [])
+                        .compactMap { liveByBundle[$0] }
+                        .first { !assigned.contains($0.id) }
+                }()
+                if let item = fallbackMatch, !assigned.contains(item.id) {
+                    resolved.append(item)
+                    assigned.insert(item.id)
                 }
             }
             result.append((group, resolved))

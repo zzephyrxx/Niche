@@ -246,19 +246,93 @@ public enum GridColumnLayoutMode: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// Horizontal & vertical spacing density for grid icons inside the Niche alcove.
+public enum IconSpacingStyle: String, Codable, CaseIterable, Sendable {
+    case tight
+    case compact
+    case standard
+
+    public var displayName: String {
+        switch self {
+        case .tight: return L10n.t("紧贴", "Tight")
+        case .compact: return L10n.t("紧凑", "Compact")
+        case .standard: return L10n.t("标准", "Standard")
+        }
+    }
+
+    public var tileWidth: CGFloat {
+        switch self {
+        case .tight: return 35
+        case .compact: return 40
+        case .standard: return 46
+        }
+    }
+
+    public var tileHeight: CGFloat {
+        switch self {
+        case .tight: return 32
+        case .compact: return 34
+        case .standard: return 36
+        }
+    }
+
+    public var gridGap: CGFloat {
+        switch self {
+        case .tight: return 2
+        case .compact: return 4
+        case .standard: return 6
+        }
+    }
+
+    public var rowGap: CGFloat {
+        switch self {
+        case .tight: return 2
+        case .compact: return 2
+        case .standard: return 3
+        }
+    }
+
+    public var tileCornerRadius: CGFloat {
+        switch self {
+        case .tight: return 9
+        case .compact: return 10
+        case .standard: return 11
+        }
+    }
+}
+
+/// Policy for handling brand-new third-party menu bar apps discovered for the first time.
+public enum NewAppPolicy: String, Codable, CaseIterable, Sendable {
+    case keepInMenuBar
+    case autoTuckToDefaultGroup
+
+    public var displayName: String {
+        switch self {
+        case .keepInMenuBar: return L10n.t("保留在顶栏", "Keep in Bar")
+        case .autoTuckToDefaultGroup: return L10n.t("自动收入默认组", "Auto-Tuck")
+        }
+    }
+}
+
 public struct NicheSettings: Codable, Equatable, Sendable {
     public var showAppNames: Bool
     public var gridColumns: Int
     public var gridColumnMode: GridColumnLayoutMode
+    public var iconSpacing: IconSpacingStyle
     public var hoverTriggerEnabled: Bool
     public var hoverOpenDelayMs: Int
     public var scrollGestureEnabled: Bool
+    public var cmdDragAutoOpenEnabled: Bool
     public var autoCloseAfterClick: Bool
     public var showInputSourceModule: Bool
     public var showMainBarDrawerInAlcove: Bool
+    public var showDockBadges: Bool
+    public var showTriggerBadgeDot: Bool
+    public var newAppPolicy: NewAppPolicy
     public var glassTheme: GlassThemeStyle
     public var panelBorderEnabled: Bool
     public var panelShadowEnabled: Bool
+    public var compactSettingsUI: Bool
     public var launchAtLogin: Bool
     public var autoUpdateEnabled: Bool
     public var appLanguage: AppLanguage
@@ -281,15 +355,21 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         showAppNames: Bool = false,
         gridColumns: Int = 4,
         gridColumnMode: GridColumnLayoutMode? = nil,
+        iconSpacing: IconSpacingStyle = .standard,
         hoverTriggerEnabled: Bool = true,
         hoverOpenDelayMs: Int = 120,
         scrollGestureEnabled: Bool = true,
+        cmdDragAutoOpenEnabled: Bool = true,
         autoCloseAfterClick: Bool = true,
         showInputSourceModule: Bool = true,
         showMainBarDrawerInAlcove: Bool = true,
+        showDockBadges: Bool = true,
+        showTriggerBadgeDot: Bool = true,
+        newAppPolicy: NewAppPolicy = .keepInMenuBar,
         glassTheme: GlassThemeStyle = .auto,
-        panelBorderEnabled: Bool = true,
+        panelBorderEnabled: Bool = false,
         panelShadowEnabled: Bool = true,
+        compactSettingsUI: Bool = false,
         launchAtLogin: Bool = false,
         autoUpdateEnabled: Bool = true,
         appLanguage: AppLanguage = .system,
@@ -303,15 +383,27 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         let clampedCols = min(max(gridColumns, 2), 12)
         self.gridColumns = clampedCols
         self.gridColumnMode = gridColumnMode ?? GridColumnLayoutMode.inferred(fromColumns: clampedCols)
+        self.iconSpacing = iconSpacing
         self.hoverTriggerEnabled = hoverTriggerEnabled
         self.hoverOpenDelayMs = min(max(hoverOpenDelayMs, 40), 500)
         self.scrollGestureEnabled = scrollGestureEnabled
+        self.cmdDragAutoOpenEnabled = cmdDragAutoOpenEnabled
         self.autoCloseAfterClick = autoCloseAfterClick
         self.showInputSourceModule = showInputSourceModule
         self.showMainBarDrawerInAlcove = showMainBarDrawerInAlcove
+        self.showDockBadges = showDockBadges
+        self.showTriggerBadgeDot = showTriggerBadgeDot
+        self.newAppPolicy = newAppPolicy
         self.glassTheme = glassTheme
-        self.panelBorderEnabled = panelBorderEnabled
-        self.panelShadowEnabled = panelShadowEnabled
+        // Hairline border and soft drop shadow are mutually exclusive (shadow obscures the 0.5pt border).
+        if panelBorderEnabled && panelShadowEnabled {
+            self.panelBorderEnabled = false
+            self.panelShadowEnabled = true
+        } else {
+            self.panelBorderEnabled = panelBorderEnabled
+            self.panelShadowEnabled = panelShadowEnabled
+        }
+        self.compactSettingsUI = compactSettingsUI
         self.launchAtLogin = launchAtLogin
         self.autoUpdateEnabled = autoUpdateEnabled
         self.appLanguage = appLanguage
@@ -329,15 +421,28 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         gridColumns = decodedCols
         gridColumnMode = try c.decodeIfPresent(GridColumnLayoutMode.self, forKey: .gridColumnMode)
             ?? GridColumnLayoutMode.inferred(fromColumns: decodedCols)
+        iconSpacing = (try? c.decodeIfPresent(IconSpacingStyle.self, forKey: .iconSpacing)) ?? .standard
         hoverTriggerEnabled = try c.decodeIfPresent(Bool.self, forKey: .hoverTriggerEnabled) ?? true
         hoverOpenDelayMs = min(max(try c.decodeIfPresent(Int.self, forKey: .hoverOpenDelayMs) ?? 120, 40), 500)
         scrollGestureEnabled = try c.decodeIfPresent(Bool.self, forKey: .scrollGestureEnabled) ?? true
+        cmdDragAutoOpenEnabled = try c.decodeIfPresent(Bool.self, forKey: .cmdDragAutoOpenEnabled) ?? true
         autoCloseAfterClick = try c.decodeIfPresent(Bool.self, forKey: .autoCloseAfterClick) ?? true
         showInputSourceModule = try c.decodeIfPresent(Bool.self, forKey: .showInputSourceModule) ?? true
         showMainBarDrawerInAlcove = try c.decodeIfPresent(Bool.self, forKey: .showMainBarDrawerInAlcove) ?? true
+        showDockBadges = try c.decodeIfPresent(Bool.self, forKey: .showDockBadges) ?? true
+        showTriggerBadgeDot = try c.decodeIfPresent(Bool.self, forKey: .showTriggerBadgeDot) ?? true
+        newAppPolicy = (try? c.decodeIfPresent(NewAppPolicy.self, forKey: .newAppPolicy)) ?? .keepInMenuBar
         glassTheme = (try? c.decodeIfPresent(GlassThemeStyle.self, forKey: .glassTheme)) ?? .auto
-        panelBorderEnabled = try c.decodeIfPresent(Bool.self, forKey: .panelBorderEnabled) ?? true
-        panelShadowEnabled = try c.decodeIfPresent(Bool.self, forKey: .panelShadowEnabled) ?? true
+        let decodedBorder = try c.decodeIfPresent(Bool.self, forKey: .panelBorderEnabled) ?? false
+        let decodedShadow = try c.decodeIfPresent(Bool.self, forKey: .panelShadowEnabled) ?? true
+        if decodedBorder && decodedShadow {
+            panelBorderEnabled = false
+            panelShadowEnabled = true
+        } else {
+            panelBorderEnabled = decodedBorder
+            panelShadowEnabled = decodedShadow
+        }
+        compactSettingsUI = try c.decodeIfPresent(Bool.self, forKey: .compactSettingsUI) ?? false
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
         autoUpdateEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoUpdateEnabled) ?? true
         appLanguage = (try? c.decodeIfPresent(AppLanguage.self, forKey: .appLanguage)) ?? .system
@@ -356,6 +461,8 @@ public struct NicheLayoutDocument: Codable, Equatable, Sendable {
     public var schemaVersion: Int
     public var groups: [NicheGroup]
     public var pinnedMainBarKeys: [String]
+    public var knownDiscoveredBundleIDs: [String]
+    public var ignoredBundleIDs: [String]
     public var settings: NicheSettings
 
     public init(
@@ -365,12 +472,27 @@ public struct NicheLayoutDocument: Codable, Equatable, Sendable {
             NicheGroup(name: "常驻后台")
         ],
         pinnedMainBarKeys: [String] = [],
+        knownDiscoveredBundleIDs: [String] = [],
+        ignoredBundleIDs: [String] = [],
         settings: NicheSettings = NicheSettings()
     ) {
         self.schemaVersion = schemaVersion
         self.groups = groups.isEmpty ? [NicheGroup(name: "壁龛收纳")] : groups
         self.pinnedMainBarKeys = pinnedMainBarKeys
+        self.knownDiscoveredBundleIDs = knownDiscoveredBundleIDs
+        self.ignoredBundleIDs = ignoredBundleIDs
         self.settings = settings
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? Self.currentSchemaVersion
+        let decodedGroups = try c.decodeIfPresent([NicheGroup].self, forKey: .groups) ?? []
+        groups = decodedGroups.isEmpty ? [NicheGroup(name: "壁龛收纳")] : decodedGroups
+        pinnedMainBarKeys = try c.decodeIfPresent([String].self, forKey: .pinnedMainBarKeys) ?? []
+        knownDiscoveredBundleIDs = try c.decodeIfPresent([String].self, forKey: .knownDiscoveredBundleIDs) ?? []
+        ignoredBundleIDs = try c.decodeIfPresent([String].self, forKey: .ignoredBundleIDs) ?? []
+        settings = try c.decodeIfPresent(NicheSettings.self, forKey: .settings) ?? NicheSettings()
     }
 }
 
@@ -394,12 +516,27 @@ public struct InvokeOutcome: Sendable {
     public let success: Bool
     public let latencyMs: Double
     public let detail: String
+    public let popupWindowID: CGWindowID?
+    public let popupLayer: Int?
+    public let popupOwnerPID: pid_t?
 
-    public init(itemID: String, method: String, success: Bool, latencyMs: Double, detail: String) {
+    public init(
+        itemID: String,
+        method: String,
+        success: Bool,
+        latencyMs: Double,
+        detail: String,
+        popupWindowID: CGWindowID? = nil,
+        popupLayer: Int? = nil,
+        popupOwnerPID: pid_t? = nil
+    ) {
         self.itemID = itemID
         self.method = method
         self.success = success
         self.latencyMs = latencyMs
         self.detail = detail
+        self.popupWindowID = popupWindowID
+        self.popupLayer = popupLayer
+        self.popupOwnerPID = popupOwnerPID
     }
 }

@@ -478,15 +478,26 @@ private final class ExteriorRoundedShadowView: NSView {
 /// - **柔雾微透 (`.tinted`)**: FanBar-grade soft matte vibrancy (`NSVisualEffectView.maskImage`, neutral near-black dark mode & porcelain white light mode).
 @MainActor
 public final class AlcovePanel: NSPanel {
+    /// Window level placed strictly below `NSStatusWindowLevel` (25) and `NSPopUpMenuWindowLevel` (101),
+    /// while staying well above normal desktop windows (0), floating panels (3), and the Dock (20).
+    /// This guarantees macOS menu bar items, standard menus, and status-level app popovers
+    /// (`FanBar`, `Maccy`, `流量喵`, etc.) always render ABOVE Niche from the very first frame.
+    public static let restingWindowLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) - 1)
+
     public private(set) var activeMaterialName: String = "NSVisualEffectView"
     public private(set) var currentGlassTheme: GlassThemeStyle = .auto
     public private(set) var panelBorderEnabled: Bool = true
     public private(set) var panelShadowEnabled: Bool = true
+    public private(set) var isEffectivelyVisible: Bool = false
 
     public var isInternalDragActive: Bool = false
     public var shouldSuppressOutsideDismiss: (() -> Bool)?
     public var onDismissRequested: (() -> Void)?
+    public var onEscapeDuringDrag: (() -> Void)?
     public var onLegibilityPaletteChanged: ((AlcoveLegibilityPalette) -> Void)?
+
+    private var visibilityGeneration: UInt64 = 0
+    private var yieldedPopupWindowID: CGWindowID?
 
     private let shadowPadX: CGFloat = 44
     private let shadowPadTop: CGFloat = 4
@@ -542,7 +553,7 @@ public final class AlcovePanel: NSPanel {
             defer: false
         )
 
-        level = .popUpMenu
+        level = Self.restingWindowLevel
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
@@ -1004,7 +1015,10 @@ public final class AlcovePanel: NSPanel {
     }
 
     public func showAnchored(below triggerFrame: CGRect?, preferredSize: NSSize) {
-        level = .popUpMenu
+        visibilityGeneration &+= 1
+        isEffectivelyVisible = true
+        yieldedPopupWindowID = nil
+        level = Self.restingWindowLevel
         applyGlassTheme(currentGlassTheme)
 
         let finalFrame = anchoredFrame(below: triggerFrame, preferredSize: preferredSize)
@@ -1042,7 +1056,7 @@ public final class AlcovePanel: NSPanel {
     }
 
     public func updateSizeAnchored(below triggerFrame: CGRect?, preferredSize: NSSize, animated: Bool = true) {
-        guard isVisible else { return }
+        guard isEffectivelyVisible else { return }
         let targetFrame = anchoredFrame(below: triggerFrame, preferredSize: preferredSize)
         alignPointer(to: triggerFrame, panelFrame: targetFrame)
         if animated {
@@ -1059,7 +1073,42 @@ public final class AlcovePanel: NSPanel {
         }
     }
 
+    /// Yields Niche strictly behind an opened third-party app popover/panel whose own window level
+    /// is at or below Niche's resting level (e.g. Tauri `CC Switch` at level 5, floating level 3, or normal level 0).
+    /// Setting Niche strictly to `layer - 1` guarantees WindowServer keeps the app's popup on TOP of Niche
+    /// across different processes (whereas equal `level == layer` allowed NSPanel to stay above it).
+    public func yieldBelowWindow(_ windowID: CGWindowID?, layer: Int?) {
+        guard isEffectivelyVisible, let layer else { return }
+        if layer <= Self.restingWindowLevel.rawValue {
+            yieldedPopupWindowID = windowID
+            let yieldedLevel = Self.yieldedWindowLevel(forPopupLayer: layer)
+            level = NSWindow.Level(rawValue: yieldedLevel)
+            if let windowID, windowID != 0 {
+                order(.below, relativeTo: Int(windowID))
+            }
+        }
+    }
+
+    public static func yieldedWindowLevel(forPopupLayer layer: Int) -> Int {
+        min(Self.restingWindowLevel.rawValue, layer - 1)
+    }
+
+    /// Restores Niche's normal floating level (`statusWindow - 1`) once the yielded app popover closes.
+    /// When `closedWindowID` is supplied, ignores stale close events belonging to an older popup so
+    /// back-to-back clicks never snap Niche on top of a newer open popup.
+    public func restoreRestingLevel(ifYieldedBelow closedWindowID: CGWindowID? = nil) {
+        if let closedWindowID, let activeYieldID = yieldedPopupWindowID, activeYieldID != closedWindowID {
+            return
+        }
+        yieldedPopupWindowID = nil
+        level = Self.restingWindowLevel
+    }
+
     public func hideAnimated() {
+        visibilityGeneration &+= 1
+        let gen = visibilityGeneration
+        isEffectivelyVisible = false
+        yieldedPopupWindowID = nil
         removeDismissMonitors()
         lumaProbeTask?.cancel()
         lumaProbeTask = nil
@@ -1077,8 +1126,9 @@ public final class AlcovePanel: NSPanel {
             self.animator().alphaValue = 0.0
         }, completionHandler: { [weak self] in
             Task { @MainActor in
-                self?.orderOut(nil)
-                self?.shadowView?.clearShadowBitmap()
+                guard let self, self.visibilityGeneration == gen else { return }
+                self.orderOut(nil)
+                self.shadowView?.clearShadowBitmap()
             }
         })
     }
@@ -1126,8 +1176,7 @@ public final class AlcovePanel: NSPanel {
     }
 
     private func screenContaining(_ rect: CGRect?) -> NSScreen? {
-        guard let rect else { return NSScreen.main }
-        return NSScreen.screens.first { $0.frame.intersects(rect) }
+        MenuBarGeometry.screenContaining(rect, fallbackCursor: NSEvent.mouseLocation)
     }
 
     // AppKit can deliver the key that cancelled a tracking NSMenu to the
@@ -1144,15 +1193,27 @@ public final class AlcovePanel: NSPanel {
 
     private func installDismissMonitors() {
         removeDismissMonitors()
-        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            // Ignore synthetic mouse events posted by Niche's own InvisibleClickPointer / CmdDragMover!
+            if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == 0x4E49434845 {
+                return
+            }
+            let isLeftDown = event.type == .leftMouseDown
+            let hasCmd = event.modifierFlags.contains(.command)
+            // Capture click location synchronously before hopping to MainActor so fast downward drags aren't misread.
+            let clickLoc = NSEvent.mouseLocation
             Task { @MainActor in
                 guard let self,
-                      self.isVisible,
+                      self.isEffectivelyVisible,
                       !self.isInternalDragActive,
                       !(self.shouldSuppressOutsideDismiss?() ?? false) else {
                     return
                 }
-                let loc = NSEvent.mouseLocation
+                // Keep the alcove open the instant the user presses `⌘ + leftMouseDown` on
+                // another menu bar icon (including auto-hidden menu bar & full-screen Spaces).
+                if isLeftDown && hasCmd && MenuBarGeometry.isInLiveAppKitMenuBarBand(clickLoc, extraBottomMargin: 6) {
+                    return
+                }
                 let activeHitRect = self.visibleGlassFrameInScreen.union(
                     NSRect(
                         x: self.visibleGlassFrameInScreen.minX,
@@ -1161,13 +1222,17 @@ public final class AlcovePanel: NSPanel {
                         height: self.arrowHeight
                     )
                 )
-                if !activeHitRect.contains(loc) {
+                if !activeHitRect.contains(clickLoc) {
                     self.onDismissRequested?()
                 }
             }
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53, let self {
+                if self.isInternalDragActive {
+                    self.onEscapeDuringDrag?()
+                    return nil
+                }
                 if self.shouldSuppressOutsideDismiss?() == true { return event }
                 if self.shouldDismissForEscape(at: event.timestamp) { self.onDismissRequested?() }
                 return nil

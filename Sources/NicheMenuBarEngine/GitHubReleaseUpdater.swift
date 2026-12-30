@@ -11,7 +11,23 @@ public final class GitHubReleaseUpdater {
     public static let defaultOwner = "zzephyrxx"
     public static let defaultRepo = "Niche"
     private static let lastCheckDefaultsKey = "dev.niche.updater.lastCheckTimestamp"
+    private static let lastETagDefaultsKey = "dev.niche.updater.lastETag"
+    private static let lastCachedReleaseDefaultsKey = "dev.niche.updater.lastCachedReleaseJSON"
+    private static let dismissedBannerTagDefaultsKey = "dev.niche.updater.dismissedBannerTag"
     private static let checkIntervalSeconds: TimeInterval = 12 * 60 * 60
+
+    /// Compact state snapshot rendered by Option A ("Stardust Micro-Pill") inside Niche's alcove header.
+    public struct PanelUpdateBanner: Equatable, Sendable {
+        public let tagName: String
+        public let version: SemanticVersion
+        public let isReadyToInstall: Bool
+
+        public init(tagName: String, version: SemanticVersion, isReadyToInstall: Bool) {
+            self.tagName = tagName
+            self.version = version
+            self.isReadyToInstall = isReadyToInstall
+        }
+    }
 
     public enum UpdateState: Equatable, Sendable {
         case idle
@@ -37,15 +53,67 @@ public final class GitHubReleaseUpdater {
     public let owner: String
     public let repo: String
     public let store: LayoutStore
+    private let defaults: UserDefaults
 
     public private(set) var state: UpdateState = .idle {
         didSet {
             guard state != oldValue else { return }
-            onStateChanged?(state)
+            notifyStateObservers()
         }
     }
 
     public var onStateChanged: ((UpdateState) -> Void)?
+    private var stateObservers: [UUID: (UpdateState) -> Void] = [:]
+
+    @discardableResult
+    public func addStateObserver(_ handler: @escaping (UpdateState) -> Void) -> UUID {
+        let id = UUID()
+        stateObservers[id] = handler
+        return id
+    }
+
+    public func removeStateObserver(_ id: UUID) {
+        stateObservers.removeValue(forKey: id)
+    }
+
+    private func notifyStateObservers() {
+        onStateChanged?(state)
+        for handler in stateObservers.values {
+            handler(state)
+        }
+    }
+
+    public var dismissedBannerTag: String? {
+        defaults.string(forKey: Self.dismissedBannerTagDefaultsKey)
+    }
+
+    /// Snoozes the alcove header update pill for `tagName` (until a newer version ships or user manually checks).
+    public func dismissUpdateBanner(for tagName: String) {
+        defaults.set(tagName, forKey: Self.dismissedBannerTagDefaultsKey)
+        notifyStateObservers()
+    }
+
+    public func clearDismissedUpdateBanner() {
+        defaults.removeObject(forKey: Self.dismissedBannerTagDefaultsKey)
+        notifyStateObservers()
+    }
+
+    public var activePanelBanner: PanelUpdateBanner? {
+        Self.resolvePanelBanner(for: state, dismissedTag: dismissedBannerTag)
+    }
+
+    public static func resolvePanelBanner(for state: UpdateState, dismissedTag: String?) -> PanelUpdateBanner? {
+        switch state {
+        case .readyToInstall(let release, _, _):
+            guard dismissedTag != release.tagName else { return nil }
+            return PanelUpdateBanner(tagName: release.tagName, version: release.version, isReadyToInstall: true)
+        case .available(let release, _):
+            guard dismissedTag != release.tagName else { return nil }
+            return PanelUpdateBanner(tagName: release.tagName, version: release.version, isReadyToInstall: false)
+        default:
+            return nil
+        }
+    }
 
     private var periodicTimer: Timer?
     private var initialCheckTask: Task<Void, Never>?
@@ -59,19 +127,21 @@ public final class GitHubReleaseUpdater {
     public init(
         store: LayoutStore,
         owner: String = GitHubReleaseUpdater.defaultOwner,
-        repo: String = GitHubReleaseUpdater.defaultRepo
+        repo: String = GitHubReleaseUpdater.defaultRepo,
+        defaults: UserDefaults = .standard
     ) {
         self.store = store
         self.owner = owner
         self.repo = repo
+        self.defaults = defaults
     }
 
     public var currentVersionString: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1.1"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.2.0"
     }
 
     public var currentVersion: SemanticVersion {
-        SemanticVersion(parsing: currentVersionString) ?? SemanticVersion(major: 0, minor: 1, patch: 1)
+        SemanticVersion(parsing: currentVersionString) ?? SemanticVersion(major: 0, minor: 2, patch: 0)
     }
 
     public var latestReleaseAPIURL: URL {
@@ -99,7 +169,7 @@ public final class GitHubReleaseUpdater {
         }
 
         // Gentle post-launch check if > 12h since last check
-        let lastTs = UserDefaults.standard.double(forKey: Self.lastCheckDefaultsKey)
+        let lastTs = defaults.double(forKey: Self.lastCheckDefaultsKey)
         let elapsed = Date().timeIntervalSince1970 - lastTs
         if lastTs <= 0 || elapsed >= Self.checkIntervalSeconds {
             initialCheckTask = Task { @MainActor [weak self] in
@@ -130,6 +200,9 @@ public final class GitHubReleaseUpdater {
 
         // If an update is already staged and ready, keep it ready unless user explicitly re-checks
         if !userInitiated, case .readyToInstall = state { return }
+        if userInitiated {
+            defaults.removeObject(forKey: Self.dismissedBannerTagDefaultsKey)
+        }
 
         activeCheckTask?.cancel()
         state = .checking
@@ -137,6 +210,7 @@ public final class GitHubReleaseUpdater {
         let apiURL = latestReleaseAPIURL
         let curVersion = currentVersion
         let userAgent = "Niche/\(currentVersionString) (macOS)"
+        let savedETag = defaults.string(forKey: Self.lastETagDefaultsKey)
 
         activeCheckTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -145,6 +219,10 @@ public final class GitHubReleaseUpdater {
                 req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
                 req.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
                 req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+                // Conditional ETag request: GitHub's `304 Not Modified` consumes ZERO rate-limit quota!
+                if let savedETag, !savedETag.isEmpty {
+                    req.setValue(savedETag, forHTTPHeaderField: "If-None-Match")
+                }
 
                 let (data, response) = try await URLSession.shared.data(for: req)
                 guard !Task.isCancelled else { return }
@@ -153,9 +231,20 @@ public final class GitHubReleaseUpdater {
                     return
                 }
 
-                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastCheckDefaultsKey)
+                self.defaults.set(Date().timeIntervalSince1970, forKey: Self.lastCheckDefaultsKey)
 
+                if http.statusCode == 304 {
+                    if let cachedData = self.defaults.data(forKey: Self.lastCachedReleaseDefaultsKey),
+                       let cachedRelease = try? GitHubReleaseParser.parseRelease(from: cachedData) {
+                        self.handleResolvedReleaseResult(.release(cachedRelease), curVersion: curVersion)
+                    } else {
+                        self.state = .upToDate(checkedAt: Date(), note: nil)
+                    }
+                    return
+                }
                 if http.statusCode == 404 {
+                    self.defaults.removeObject(forKey: Self.lastETagDefaultsKey)
+                    self.defaults.removeObject(forKey: Self.lastCachedReleaseDefaultsKey)
                     self.state = .upToDate(checkedAt: Date(), note: L10n.t("仓库暂未发布 Release", "No releases published yet"))
                     return
                 }
@@ -177,6 +266,10 @@ public final class GitHubReleaseUpdater {
                 guard let release = try GitHubReleaseParser.parseRelease(from: data) else {
                     self.state = .failed(message: L10n.t("无法解析 Release 版本号", "Could not parse release version"))
                     return
+                }
+                if let etag = http.value(forHTTPHeaderField: "ETag"), !etag.isEmpty {
+                    self.defaults.set(etag, forKey: Self.lastETagDefaultsKey)
+                    self.defaults.set(data, forKey: Self.lastCachedReleaseDefaultsKey)
                 }
                 self.handleResolvedReleaseResult(.release(release), curVersion: curVersion)
             } catch is CancellationError {

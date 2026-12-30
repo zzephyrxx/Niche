@@ -16,9 +16,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: AlcovePanel!
     private var triggerController: TriggerController!
     private var dragCoordinator: MenuBarDragCoordinator!
+    private enum AlcoveOpenMode {
+        case hover   // Transient hover-open: auto-closes after hoverCloseDelay when cursor exits safe zone
+        case pinned  // Persistent click-open / Cmd-drag: stays open until explicit click outside, Esc, or re-click
+    }
+
     private var settingsWC: SettingsWindowController?
+    private var openMode: AlcoveOpenMode = .pinned
     private var isTopBarDragActive = false
     private var didAutoOpenForTopBarDrag = false
+    private var isRestartingNiche = false
 
     init(runSelfTest: Bool) {
         self.runSelfTest = runSelfTest
@@ -47,14 +54,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             applyTriggerSettings()
             triggerController.start()
             dragCoordinator.start()
-            engine.reconcileOnLaunch()
+            // Hold Option (⌥) during launch to enter Safe Recovery Mode and restore all hidden icons!
+            if NSEvent.modifierFlags.contains(.option) {
+                let count = engine.performSafeLaunchRecovery()
+                presentSafeRecoveryAlert(restoredCount: count)
+            } else {
+                engine.reconcileOnLaunch()
+            }
             updater.applyAutoUpdateSetting(store.settings.autoUpdateEnabled)
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         updater?.stop()
-        engine?.restoreAllOnTerminate()
+        // On explicit Restart Niche, keep tucked state intact so icons don't flash onto the bar and re-hide;
+        // on normal Quit, restore all Niche-managed icons cleanly via SwitchLedger.
+        if !isRestartingNiche {
+            engine?.restoreAllOnTerminate()
+        }
         triggerController?.stop()
         dragCoordinator?.stop()
     }
@@ -70,12 +87,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                    name: NSWindow.didMoveNotification, object: buttonWindow)
         }
         engine.hider.onTriggerClicked = { [weak self] in
-            self?.toggleAlcove(reason: L10n.t("点击", "Click"))
+            self?.handleTriggerClicked()
         }
         engine.hider.onTriggerRightClicked = { [weak self] in
             self?.showTriggerContextMenu()
         }
         engine.onItemsUpdated = { [weak self] _ in
+            guard let self, self.panel.isVisible else { return }
+            self.alcoveVC.reloadData()
+        }
+        engine.onBadgesUpdated = { [weak self] _ in
+            guard let self, self.panel.isVisible else { return }
+            self.alcoveVC.reloadData()
+        }
+        engine.onPauseStateChanged = { [weak self] _ in
             guard let self, self.panel.isVisible else { return }
             self.alcoveVC.reloadData()
         }
@@ -100,8 +125,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return false }
             return self.engine.legacyMover.isSyntheticDragActive
                 || self.isTopBarDragActive
-                || self.engine.isInvokingItem
+                || self.engine.isRecentlyInvokingItem
                 || self.alcoveVC.isLocalMenuActive
+        }
+        panel.onEscapeDuringDrag = { [weak self] in
+            self?.alcoveVC.cancelInternalDrag()
         }
 
         alcoveVC.onRequestDismiss = { [weak self] in
@@ -117,26 +145,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alcoveVC.onRequestOpenSettings = { [weak self] in
             self?.openSettingsWindow()
         }
+        alcoveVC.onUpdateBannerClicked = { [weak self] banner in
+            self?.handleAlcoveUpdateBannerClicked(banner)
+        }
+        alcoveVC.onDismissUpdateBanner = { [weak self] tag in
+            self?.updater.dismissUpdateBanner(for: tag)
+        }
         alcoveVC.onInternalDragStateChanged = { [weak self] dragging in
             self?.panel.isInternalDragActive = dragging
         }
 
+        updater.addStateObserver { [weak self] _ in
+            guard let self else { return }
+            self.alcoveVC.applyUpdateBanner(self.updater.activePanelBanner)
+        }
+        alcoveVC.applyUpdateBanner(updater.activePanelBanner)
+
         triggerController = TriggerController(
             triggerFrameProvider: { [weak self] in self?.engine.hider.triggerFrameAppKit },
             panelFrameProvider: { [weak self] in self?.panel.visibleGlassFrameInScreen },
-            isPanelOpenProvider: { [weak self] in self?.panel.isVisible ?? false },
+            isPanelOpenProvider: { [weak self] in self?.panel.isEffectivelyVisible ?? false },
+            shouldAutoCloseOnExitProvider: { [weak self] in self?.openMode == .hover },
             isDragSuspendedProvider: { [weak self] in
                 guard let self else { return false }
                 return self.panel.isInternalDragActive || self.isTopBarDragActive
-                    || self.engine.isInvokingItem || self.alcoveVC.isLocalMenuActive
+                    || self.engine.isRecentlyInvokingItem || self.alcoveVC.isLocalMenuActive
             },
-            onOpenRequested: { [weak self] src in self?.openAlcove(reason: src) },
+            onOpenRequested: { [weak self] src, isHover in
+                self?.openAlcove(reason: src, mode: isHover ? .hover : .pinned)
+            },
             onCloseRequested: { [weak self] _ in self?.closeAlcove() }
         )
 
         engine.onNativePermissionRequired = { [weak self] in
             guard let self else { return }
             self.alcoveVC.reloadData()
+        }
+        engine.onNativePopupClosed = { [weak self] closedWindowID in
+            guard let self else { return }
+            self.panel.restoreRestingLevel(ifYieldedBelow: closedWindowID)
         }
 
         dragCoordinator = MenuBarDragCoordinator(
@@ -149,9 +196,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dragCoordinator.onTopBarDragBegan = { [weak self] grabbed in
             guard let self else { return }
             self.isTopBarDragActive = true
-            self.didAutoOpenForTopBarDrag = !self.panel.isVisible
-            if !self.panel.isVisible {
-                self.openAlcove(reason: L10n.t("顶栏拖入", "Top-bar drag"))
+            self.triggerController.cancelPendingTasks()
+            self.didAutoOpenForTopBarDrag = !self.panel.isEffectivelyVisible
+            if !self.panel.isEffectivelyVisible {
+                self.openAlcove(reason: L10n.t("顶栏拖入", "Top-bar drag"), mode: .pinned)
             }
             self.alcoveVC.showTopBarDropInBanner(for: grabbed)
         }
@@ -162,15 +210,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.isTopBarDragActive = false
             self.didAutoOpenForTopBarDrag = false
-            let targetGroup = self.alcoveVC.hideTopBarDropInBanner()
-            self.engine.tuckItem(grabbed, intoGroupID: targetGroup)
+            let target = self.alcoveVC.hideTopBarDropInBannerTarget()
+            self.engine.tuckItem(
+                grabbed,
+                intoGroupID: target.groupID,
+                beforeKey: target.beforeKey,
+                beforeAliases: target.beforeAliases
+            )
         }
         dragCoordinator.onTopBarDroppedLeftOfNiche = { [weak self] grabbed in
             guard let self else { return }
             self.isTopBarDragActive = false
             self.didAutoOpenForTopBarDrag = false
-            let targetGroup = self.alcoveVC.hideTopBarDropInBanner()
-            self.engine.tuckItem(grabbed, intoGroupID: targetGroup)
+            let target = self.alcoveVC.hideTopBarDropInBannerTarget()
+            self.engine.tuckItem(
+                grabbed,
+                intoGroupID: target.groupID,
+                beforeKey: target.beforeKey,
+                beforeAliases: target.beforeAliases
+            )
         }
         dragCoordinator.onTopBarDragCancelled = { [weak self] in
             guard let self else { return }
@@ -189,7 +247,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         triggerController.hoverEnabled = s.hoverTriggerEnabled
         triggerController.hoverOpenDelay = Double(s.hoverOpenDelayMs) / 1000.0
         triggerController.scrollGestureEnabled = s.scrollGestureEnabled
+        dragCoordinator.isEnabled = s.cmdDragAutoOpenEnabled
         engine.hider.logoConfig = s.logoConfig
+        engine.applyBadgeSettings()
         panel.applyGlassTheme(s.glassTheme)
         panel.applyPanelChrome(borderEnabled: s.panelBorderEnabled, shadowEnabled: s.panelShadowEnabled)
         if !runSelfTest {
@@ -197,15 +257,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func toggleAlcove(reason: String) {
-        if panel.isVisible {
-            closeAlcove()
+    /// Clicking Niche's menu bar icon always yields predictable persistent control:
+    /// - Closed → opens in `.pinned` mode (stays open while dragging icons until outside click / Esc / re-click).
+    /// - Open via `.hover` → promotes to `.pinned` so a click right after hover keeps it open instead of flickering closed.
+    /// - Open via `.pinned` → closes cleanly.
+    private func handleTriggerClicked() {
+        triggerController.cancelPendingTasks()
+        if panel.isEffectivelyVisible {
+            if openMode == .hover {
+                openMode = .pinned
+                engine.setStatus(L10n.t("已固定常显 · 点击外部收起", "Pinned open · Click outside to close"))
+            } else {
+                closeAlcove()
+            }
         } else {
-            openAlcove(reason: reason)
+            openAlcove(reason: L10n.t("点击", "Click"), mode: .pinned)
         }
     }
 
-    private func openAlcove(reason: String) {
+    private func toggleAlcove(reason: String) {
+        if panel.isEffectivelyVisible {
+            closeAlcove()
+        } else {
+            openAlcove(reason: reason, mode: .pinned)
+        }
+    }
+
+    private func openAlcove(reason: String, mode: AlcoveOpenMode = .pinned) {
+        openMode = mode
+        triggerController.cancelPendingTasks()
         dragCoordinator.ensureEventTapUpgraded()
         engine.refresh(forceFullScan: false)
         engine.inputSources.refresh()
@@ -221,6 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             shadowEnabled: store.settings.panelShadowEnabled
         )
         alcoveVC.applyLegibilityPalette(panel.currentLegibilityPalette())
+        alcoveVC.applyUpdateBanner(updater.activePanelBanner)
         alcoveVC.reloadData()
         panel.showAnchored(
             below: engine.hider.triggerFrameAppKit,
@@ -230,6 +311,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func closeAlcove() {
+        triggerController.cancelPendingTasks()
+        openMode = .pinned
+        alcoveVC.cancelInternalDrag()
         engine.setPanelVisibleForExitWatch(false)
         engine.hider.updateTriggerAppearance(isOpen: false)
         panel.hideAnimated()
@@ -241,10 +325,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(withTitle: L10n.t("重启以更新至 \(release.tagName)…", "Restart to Update to \(release.tagName)…"), action: #selector(menuInstallReadyUpdate), keyEquivalent: "")
             menu.addItem(.separator())
         }
-        menu.addItem(withTitle: panel.isVisible ? L10n.t("收起壁龛", "Hide Niche Alcove") : L10n.t("展开 Niche 壁龛", "Open Niche Alcove"), action: #selector(menuToggleAlcove), keyEquivalent: "")
+        menu.addItem(withTitle: panel.isEffectivelyVisible ? L10n.t("收起壁龛", "Hide Niche Alcove") : L10n.t("展开 Niche 壁龛", "Open Niche Alcove"), action: #selector(menuToggleAlcove), keyEquivalent: "")
+        let pauseItem = NSMenuItem(
+            title: engine.isHidingPaused
+                ? L10n.t("恢复隐藏收纳", "Resume Hiding")
+                : L10n.t("暂停隐藏（临时全部显示）", "Pause Hiding (Show All)"),
+            action: #selector(menuTogglePauseHiding),
+            keyEquivalent: ""
+        )
+        pauseItem.state = engine.isHidingPaused ? .on : .off
+        menu.addItem(pauseItem)
+        menu.addItem(.separator())
         menu.addItem(withTitle: L10n.t("偏好设置…", "Settings…"), action: #selector(menuOpenSettings), keyEquivalent: ",")
         menu.addItem(withTitle: L10n.t("检查更新…", "Check for Updates…"), action: #selector(menuCheckForUpdates), keyEquivalent: "")
         menu.addItem(.separator())
+        menu.addItem(withTitle: L10n.t("重启 Niche", "Restart Niche"), action: #selector(menuRestartNiche), keyEquivalent: "")
         menu.addItem(withTitle: L10n.t("退出 Niche", "Quit Niche"), action: #selector(menuQuit), keyEquivalent: "q")
         for item in menu.items {
             item.target = self
@@ -255,13 +350,97 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func menuToggleAlcove() { toggleAlcove(reason: L10n.t("菜单", "Menu")) }
+    @objc private func menuTogglePauseHiding() {
+        engine.setHidingPaused(!engine.isHidingPaused)
+    }
     @objc private func menuOpenSettings() { openSettingsWindow() }
+    @objc private func menuRestartNiche() {
+        let bundlePath = Bundle.main.bundlePath
+        let isAppBundle = bundlePath.hasSuffix(".app")
+        let launchPath = isAppBundle ? bundlePath : (Bundle.main.executablePath ?? bundlePath)
+
+        // Verify the bundle/binary still exists at its launch path BEFORE skipping restoreAllOnTerminate!
+        guard FileManager.default.fileExists(atPath: launchPath) else {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = L10n.t("无法自动重启 Niche", "Unable to Restart Niche")
+            alert.informativeText = L10n.t(
+                "原启动路径已不存在（可能移动了 Niche.app 的位置）。请手动退出后再从新位置重新打开 Niche。",
+                "Niche.app is no longer at its original launch path. Please quit and reopen Niche from its new location."
+            )
+            alert.addButton(withTitle: L10n.t("好", "OK"))
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            return
+        }
+
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let launcher = Process()
+        launcher.executableURL = URL(fileURLWithPath: "/bin/sh")
+        // Wait up to 3s for current PID to exit cleanly; abort rather than spawning a duplicate instance if still alive.
+        let waitScript = "for _ in $(seq 1 60); do kill -0 \(pid) 2>/dev/null || break; sleep 0.05; done; kill -0 \(pid) 2>/dev/null && exit 1;"
+        if isAppBundle {
+            launcher.arguments = ["-c", "\(waitScript) open -n \"$1\"", "_", launchPath]
+        } else {
+            launcher.arguments = ["-c", "\(waitScript) \"$1\" &", "_", launchPath]
+        }
+        launcher.standardInput = FileHandle.nullDevice
+        launcher.standardOutput = FileHandle.nullDevice
+        launcher.standardError = FileHandle.nullDevice
+
+        do {
+            try launcher.run()
+            isRestartingNiche = true
+            NSApp.terminate(nil)
+        } catch {
+            engine.setStatus(L10n.t("重启失败，请手动退出并重新打开 Niche", "Restart failed — please quit and reopen Niche"))
+        }
+    }
+
+    private func presentSafeRecoveryAlert(restoredCount: Int) {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = L10n.t("已进入 Niche 安全恢复模式", "Niche Safe Recovery Mode")
+        alert.informativeText = L10n.t(
+            "检测到启动时按住了 Option (⌥) 键。已恢复 \(restoredCount) 个被 Niche 收纳隐藏的菜单栏应用并暂停隐藏；你随时可以右键顶栏 Niche 图标点击「恢复隐藏收纳」。",
+            "Option (⌥) was held at launch. Restored \(restoredCount) hidden menu bar apps and paused hiding. Right-click the Niche menu bar icon anytime to resume hiding."
+        )
+        alert.addButton(withTitle: L10n.t("知道了", "OK"))
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
     @objc private func menuCheckForUpdates() {
         openSettingsWindow()
         settingsWC?.selectAboutPaneAndCheckUpdates()
     }
     @objc private func menuInstallReadyUpdate() {
         updater.installReadyUpdate()
+    }
+    private func handleAlcoveUpdateBannerClicked(_ banner: GitHubReleaseUpdater.PanelUpdateBanner) {
+        closeAlcove()
+        if banner.isReadyToInstall {
+            let alert = NSAlert()
+            alert.alertStyle = .informational
+            alert.messageText = L10n.t("重启并更新至 \(banner.tagName)？", "Restart and Update to \(banner.tagName)?")
+            alert.informativeText = L10n.t(
+                "新版本已下载并校验完成。点击「立即重启更新」将自动替换并重新打开 Niche。",
+                "The new release is downloaded and verified. Click Restart & Update to install and relaunch Niche."
+            )
+            alert.addButton(withTitle: L10n.t("立即重启更新", "Restart & Update"))
+            alert.addButton(withTitle: L10n.t("查看详情", "View Details"))
+            alert.addButton(withTitle: L10n.t("稍后", "Later"))
+            NSApp.activate(ignoringOtherApps: true)
+            let resp = alert.runModal()
+            if resp == .alertFirstButtonReturn {
+                updater.installReadyUpdate()
+            } else if resp == .alertSecondButtonReturn {
+                openSettingsWindow()
+                settingsWC?.selectAboutPane()
+            }
+        } else {
+            openSettingsWindow()
+            settingsWC?.selectAboutPane()
+        }
     }
     @objc private func menuQuit() { NSApp.terminate(nil) }
 
@@ -308,7 +487,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             borderEnabled: store.settings.panelBorderEnabled,
             shadowEnabled: store.settings.panelShadowEnabled
         )
-        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1.1"
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.2.0"
         print("========== Niche v\(ver) Native macOS 27 Self-Test ==========")
         print("OS: \(ProcessInfo.processInfo.operatingSystemVersionString)")
         print("Backend: \(engine.backend.backendName)")
@@ -321,7 +500,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         print("Custom SVG Logos: count=\(logoList.count) | active=\(store.settings.logoID) | mode=\(store.settings.logoColorMode.rawValue) | menuBarImg=\(renderedPeek.size) template=\(renderedPeek.isTemplate) | gradImg=\(renderedGrad.size) template=\(renderedGrad.isTemplate)")
         print("System Liquid Glass Summary: \(SystemGlassEnvironment.localizedSummary())")
-        print("AX Trusted: \(AXDiscoveryService.isAccessibilityTrusted) | NativeHider Access: \(engine.nativeHider.hasAccess)")
+        print("AX Trusted: \(AXDiscoveryService.isAccessibilityTrusted) | NativeHider Access: \(engine.nativeHider.hasAccess) (\(engine.nativeHider.accessMethod)) | LedgerEntries: \(engine.switchLedger.entries.count)")
         print("Strictly Single NSStatusItem (no spacer -> no » chevron): legacySpacerItem == nil -> \(engine.hider.legacySpacerItem == nil)")
         print(String(format: "[Memory] Idle Launch: %.2f MB", MemoryTelemetry.physicalFootprintMB()))
 

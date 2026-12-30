@@ -34,29 +34,47 @@ struct InteractionTests {
         }
     }
 
-    @Test("Accessibility fallback preserves the button and rejects unsupported actions")
+    @Test("Four-tier click routing prefers zero-cursor AX first and honors learned mouse / modifiers")
     func fallback() {
         let press = kAXPressAction as String
         let menu = kAXShowMenuAction as String
-        let actions = [menu, press]
-        for right in [true, false] {
-            #expect(StatusItemClick.route(rightClick: right, canClick: true, actions: actions) == .mouse)
-            #expect(StatusItemClick.route(rightClick: right, canClick: false, actions: actions)
-                    == .accessibility(right ? menu : press))
-            #expect(StatusItemClick.route(rightClick: right, canClick: false, actions: [right ? press : menu])
-                    == .unavailable)
-        }
+        let both = [menu, press]
+
+        // Left-click defaults to zero-cursor AXPress even when visible/clickable
+        #expect(StatusItemClick.route(rightClick: false, canClick: true, actions: both) == .accessibility(press))
+        #expect(StatusItemClick.route(rightClick: false, canClick: true, actions: []) == .mouse)
+        #expect(StatusItemClick.route(rightClick: false, canClick: false, actions: both) == .accessibility(press))
+        #expect(StatusItemClick.route(rightClick: false, canClick: false, actions: [menu]) == .unavailable)
+
+        // Right-click keeps menu-only items zero-cursor via AXShowMenu, while dual-action items use invisible mouse click
+        #expect(StatusItemClick.route(rightClick: true, canClick: true, actions: [menu]) == .accessibility(menu))
+        #expect(StatusItemClick.route(rightClick: true, canClick: true, actions: both) == .mouse)
+        #expect(StatusItemClick.route(rightClick: true, canClick: false, actions: both) == .accessibility(menu))
+        #expect(StatusItemClick.route(rightClick: true, canClick: false, actions: [press]) == .unavailable)
+
+        // Learned mouse preference or Option/Shift modifiers route directly to invisible synthetic mouse click
+        #expect(StatusItemClick.route(rightClick: false, canClick: true, actions: both, preferMouseClick: true) == .mouse)
+        #expect(StatusItemClick.route(rightClick: false, canClick: true, actions: both, hasClickModifiers: true) == .mouse)
+        #expect(StatusItemClick.route(rightClick: true, canClick: true, actions: [menu], hasClickModifiers: true) == .mouse)
+
+        // Sanitized click modifiers preserve Option/Shift while ALWAYS stripping Command (prevents accidental bar drag)
+        let sanitized = InvisibleClickPointer.sanitizedCGFlags(from: [.option, .shift, .command])
+        #expect(sanitized.contains(.maskAlternate))
+        #expect(sanitized.contains(.maskShift))
+        #expect(!sanitized.contains(.maskCommand))
     }
 
-    @Test("Only a menu-only status item can share its attached menu with a first right click")
+    @Test("Standard attached menus serve both clicks while dual-action items keep right-click separate")
     func attachedMenuRouting() {
         let press = kAXPressAction as String
         let menu = kAXShowMenuAction as String
         #expect(StatusItemClick.acceptsAttachedMenu(rightClick: false, actions: [press, menu]))
+        // Standard `NSStatusItem.menu = menu` exposes only AXPress (or only AXShowMenu) -> same menu on right-click!
         #expect(StatusItemClick.acceptsAttachedMenu(rightClick: true, actions: [menu]))
+        #expect(StatusItemClick.acceptsAttachedMenu(rightClick: true, actions: [press]))
+        #expect(StatusItemClick.acceptsAttachedMenu(rightClick: true, actions: []))
+        // Dual-action item exposing BOTH AXPress and AXShowMenu may have distinct secondary context menu
         #expect(!StatusItemClick.acceptsAttachedMenu(rightClick: true, actions: [press, menu]))
-        #expect(!StatusItemClick.acceptsAttachedMenu(rightClick: true, actions: [press]))
-        #expect(!StatusItemClick.acceptsAttachedMenu(rightClick: true, actions: []))
     }
 
     @Test("Menu and popup use the same icon edge on vertically offset and left displays")
@@ -381,8 +399,10 @@ struct InteractionTests {
         waitForVisibility(true)
         let surface = try #require(MenuMirrorService.visibleWindows(for: pid).first { $0.id == id })
         #expect(surface.bounds.size == panel.frame.size)
+        #expect(MenuMirrorService.stillOpen(id, forPID: pid) == true)
         panel.orderOut(nil)
         waitForVisibility(false)
         #expect(!MenuMirrorService.visibleWindows(for: pid).contains { $0.id == id })
+        #expect(MenuMirrorService.stillOpen(id, forPID: pid) == false)
     }
 }

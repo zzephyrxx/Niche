@@ -33,7 +33,7 @@ public final class CmdDragMover {
         isPerformingSyntheticDrag = true
         workerQueue.async { [weak self] in
             let ok = Self.executeOnBackgroundQueue(start: start, end: end, originalCursor: originalCursor)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) {
                 self?.isPerformingSyntheticDrag = false
                 completion?(ok)
             }
@@ -45,40 +45,54 @@ public final class CmdDragMover {
         end: CGPoint,
         originalCursor: CGPoint?
     ) -> Bool {
-        guard let src = CGEventSource(stateID: .hidSystemState) else { return false }
+        guard let src = InvisibleClickPointer.makeZeroSuppressionSource() ?? CGEventSource(stateID: .hidSystemState) else {
+            return false
+        }
+
+        // Hide cursor with 1s Watchdog + zero local-event suppression so reordering
+        // feels invisible and never stutters the user's trackpad or leaves stale tooltips.
+        InvisibleClickPointer.hideCursorWithWatchdog()
+        defer {
+            InvisibleClickPointer.showCursorAfterOperation(restoring: originalCursor)
+        }
+
+        func tag(_ event: CGEvent?) {
+            event?.setIntegerValueField(.eventSourceUserData, value: InvisibleClickPointer.clickTag)
+        }
 
         let cmdKeyDown = CGEvent(keyboardEventSource: src, virtualKey: 0x37, keyDown: true)
         let cmdKeyUp = CGEvent(keyboardEventSource: src, virtualKey: 0x37, keyDown: false)
         let moveStart = CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: start, mouseButton: .left)
         let mouseDown = CGEvent(mouseEventSource: src, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left)
         mouseDown?.flags = .maskCommand
+        tag(cmdKeyDown); tag(cmdKeyUp); tag(moveStart); tag(mouseDown)
 
+        // macOS 27 MenuBarAgent requires a real `mouseMoved` over the status item plus ~48ms
+        // Cmd+mouseDown grab dwell before entering drag-rearrange mode!
         cmdKeyDown?.post(tap: .cghidEventTap)
+        CGWarpMouseCursorPosition(start)
         moveStart?.post(tap: .cghidEventTap)
-        usleep(22_000)
+        usleep(18_000)
         mouseDown?.post(tap: .cghidEventTap)
-        usleep(50_000)
+        usleep(48_000)
 
-        // Compact 5-step ease-out path (~75ms total drag) — fastest reliable timing verified on macOS 27.3.1
-        let fractions: [CGFloat] = [0.12, 0.35, 0.65, 0.88, 1.0]
+        // Verified 5-step ease-out path (~65ms glide) reliably triggers MenuBarAgent swaps on macOS 27.3.1
+        let fractions: [CGFloat] = [0.15, 0.35, 0.65, 0.88, 1.0]
         for t in fractions {
             let pt = CGPoint(x: start.x + (end.x - start.x) * t, y: start.y)
             let drag = CGEvent(mouseEventSource: src, mouseType: .leftMouseDragged, mouseCursorPosition: pt, mouseButton: .left)
             drag?.flags = .maskCommand
+            tag(drag)
             drag?.post(tap: .cghidEventTap)
-            usleep(14_000)
+            usleep(13_000)
         }
 
         let mouseUp = CGEvent(mouseEventSource: src, mouseType: .leftMouseUp, mouseCursorPosition: end, mouseButton: .left)
         mouseUp?.flags = .maskCommand
+        tag(mouseUp)
         mouseUp?.post(tap: .cghidEventTap)
-        usleep(28_000)
+        usleep(22_000)
         cmdKeyUp?.post(tap: .cghidEventTap)
-
-        // Snap cursor instantaneously back to where the user left it (no extra sleep)
-        if let orig = originalCursor {
-            CGWarpMouseCursorPosition(orig)
-        }
         return true
     }
 }
@@ -89,6 +103,8 @@ public final class CmdDragMover {
 /// instant the user drags a menu bar icon — letting them drop straight into Niche to tuck & hide it!
 @MainActor
 public final class MenuBarDragCoordinator {
+    public var isEnabled: Bool = true
+
     private let isSyntheticDragActive: () -> Bool
     private let itemAtAXPoint: (CGPoint) -> MenuBarItem?
     private let triggerFrameAppKit: () -> CGRect?
@@ -230,16 +246,24 @@ public final class MenuBarDragCoordinator {
     }
 
     private func handleCGEvent(type: CGEventType, hasCmd: Bool, axLocation: CGPoint) {
-        guard !isSyntheticDragActive() else { return }
+        guard isEnabled, !isSyntheticDragActive() else {
+            if !isEnabled && (activeDraggedItem != nil || pendingItem != nil) {
+                let wasDragging = activeDraggedItem != nil
+                resetDragState()
+                if wasDragging {
+                    onTopBarDragCancelled?()
+                }
+            }
+            return
+        }
         let appKitLoc = appKitPoint(fromAX: axLocation)
 
         switch type {
         case .leftMouseDown:
             resetDragState()
-            guard let screen = NSScreen.screens.first(where: { $0.frame.contains(appKitLoc) }) ?? NSScreen.main else {
+            guard MenuBarGeometry.isInLiveAppKitMenuBarBand(appKitLoc, extraBottomMargin: 6) else {
                 return
             }
-            guard appKitLoc.y >= screen.visibleFrame.maxY - 3 else { return }
 
             // Ignore presses directly on Niche's own icon
             if let trig = triggerFrameAppKit(), trig.insetBy(dx: -3, dy: -3).contains(appKitLoc) {
@@ -248,7 +272,8 @@ public final class MenuBarDragCoordinator {
 
             pendingDownPoint = appKitLoc
             pendingDownHadCmd = hasCmd
-            if let grabbed = itemAtAXPoint(axLocation) {
+            // Only pay the AX hit-test cost when Command is actually held down on the menu bar!
+            if hasCmd, let grabbed = itemAtAXPoint(axLocation) {
                 pendingItem = grabbed
             }
 
@@ -262,14 +287,14 @@ public final class MenuBarDragCoordinator {
             guard cmdActive else { return }
 
             let dist = hypot(appKitLoc.x - downPt.x, appKitLoc.y - downPt.y)
-            guard dist >= 4.0 else { return }
+            guard dist >= 3.0 else { return }
 
-            // Retry hit-test around original mouseDown point if initial lookup missed by a couple pixels
+            // Retry hit-test around original mouseDown point (and current point) if initial lookup missed
             var candidate = pendingItem
             if candidate == nil {
                 let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? NSScreen.main?.frame.maxY ?? 900
                 let downAX = CGPoint(x: downPt.x, y: primaryMaxY - downPt.y)
-                candidate = itemAtAXPoint(downAX)
+                candidate = itemAtAXPoint(downAX) ?? itemAtAXPoint(axLocation)
             }
             guard let grabbed = candidate else { return }
 

@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Niche"
-VERSION="${NICHE_VERSION:-0.1.1}"
+VERSION="${NICHE_VERSION:-0.2.0}"
 ARCH="$(uname -m)"
 DIST_DIR="$ROOT_DIR/dist"
 DMG_NAME="${APP_NAME}-${VERSION}-macOS-${ARCH}.dmg"
