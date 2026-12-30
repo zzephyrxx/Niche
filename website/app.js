@@ -176,6 +176,7 @@
       'demo.toggleClutter': 'Show Cluttered Bar',
       'demo.toggleTidy': 'Tuck All into Niche',
       'demo.psst': 'Psst… drag any icon between the top menu bar and Niche, drag inside to reorder, or click the gear for 5-tab Settings!',
+      'demo.disclaimer': 'Note: This interactive preview may not reflect the latest release in real time; please refer to the downloaded macOS app.',
       'sim.tabGeneral': 'General',
       'sim.tabAppearance': 'Appearance',
       'sim.tabOrganize': 'Organize',
@@ -243,6 +244,7 @@
       'demo.toggleClutter': '全部放回顶栏对比',
       'demo.toggleTidy': '一键全部收纳进 Niche',
       'demo.psst': '真实可拖拽！按住顶栏图标直接拖进壁龛，或在壁龛内自由拖拽排序、向下拖出放回顶栏，点齿轮体验 5 页真实设置。',
+      'demo.disclaimer': '注：此处为网页交互预览，最新版本的界面与效果可能尚未实时更新至此，请以实际下载版本为准。',
       'sim.tabGeneral': '常规',
       'sim.tabAppearance': '外观',
       'sim.tabOrganize': '整理',
@@ -1350,12 +1352,48 @@
     }
   }
 
+  function formatStarCount(n) {
+    const num = Number(n);
+    if (!Number.isFinite(num) || num < 0) return '2';
+    if (num >= 1000) return `${(num / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+    return String(num);
+  }
+
+  async function hydrateGitHubStars() {
+    const el = $('#githubStarCount');
+    if (!el) return;
+    const KEY = 'niche-gh-stars-v1';
+    try {
+      const raw = sessionStorage.getItem(KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Date.now() - parsed.ts < 10 * 60 * 1000 && typeof parsed.stars === 'number') {
+          el.textContent = formatStarCount(parsed.stars);
+          return;
+        }
+      }
+    } catch (e) {}
+
+    try {
+      const res = await fetch('https://api.github.com/repos/zzephyrxx/Niche', {
+        headers: { Accept: 'application/vnd.github+json' }
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (typeof json.stargazers_count === 'number') {
+        el.textContent = formatStarCount(json.stargazers_count);
+        try { sessionStorage.setItem(KEY, JSON.stringify({ ts: Date.now(), stars: json.stargazers_count })); } catch (e) {}
+      }
+    } catch (e) {}
+  }
+
   function init() {
     applyLanguage(state.lang);
     applyTheme(state.theme);
     updateClock();
     setInterval(updateClock, 30000);
     hydrateLatestRelease();
+    hydrateGitHubStars();
     initMotion();
     initDraggableSettingsWindow();
 

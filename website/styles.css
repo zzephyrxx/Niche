@@ -241,32 +241,41 @@ code { font-family: "SF Mono", ui-monospace, Menlo, Monaco, monospace; }
 [data-theme="light"] .icon-sun { display: none; }
 [data-theme="dark"] .icon-moon { display: none; }
 
-.header-dl-btn {
-  position: relative;
+.header-gh-btn {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  height: 48px;
-  padding: 0 20px;
-  border-radius: 15px;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 13px;
   background: var(--surface-tint);
   border: 1px solid var(--border);
-  font-size: 15.5px;
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: -0.015em;
-  overflow: hidden;
-  transition: background-color 0.2s ease;
+  color: var(--ink);
+  transition: background-color 0.2s ease, transform 0.25s var(--ease-spring), border-color 0.2s ease;
 }
-.header-dl-btn:hover { background: var(--surface-tint-hover); }
-
-.btn-apple-slide,
-.btn-label-slide {
-  display: inline-flex;
-  align-items: center;
-  transition: transform 0.34s var(--ease-spring), opacity 0.25s ease, filter 0.25s ease;
+.header-gh-btn:hover {
+  background: var(--surface-tint-hover);
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
 }
-.header-dl-btn:hover .btn-apple-slide { transform: translateX(-180%) scaleX(0.5); opacity: 0; filter: blur(4px); }
-.header-dl-btn:hover .btn-label-slide { transform: translateX(-12px); }
+.gh-star-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border-strong);
+}
+.gh-star-icon {
+  color: #e5a00d;
+  transition: transform 0.28s var(--ease-spring);
+}
+.header-gh-btn:hover .gh-star-icon {
+  transform: scale(1.18) rotate(12deg);
+}
+.gh-star-count {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
 
 /* ==========================================================================
    Hero
@@ -1168,15 +1177,15 @@ html[lang="zh-CN"] .hero-h1 {
   border: 0;
   background: transparent;
   padding: 0;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   transition: transform 0.26s var(--ease-spring);
 }
 .dock-app:hover { transform: translateY(-6px) scale(1.1); }
-.dock-app img { border-radius: 9px; display: block; }
+.dock-app img { width: 40px; height: 40px; object-fit: contain; display: block; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.22)); }
 .dock-dot {
   position: absolute; bottom: -5px; width: 4px; height: 4px;
   border-radius: 50%; background: rgba(255, 255, 255, 0.9);
@@ -1205,6 +1214,15 @@ html[lang="zh-CN"] .hero-h1 {
   font-size: 14px;
   font-weight: 700;
   color: var(--ink-muted);
+  text-align: center;
+}
+
+.preview-disclaimer {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  opacity: 0.78;
   text-align: center;
 }
 
@@ -1381,7 +1399,7 @@ html[lang="zh-CN"] .hero-h1 {
 .reveal.is-visible { opacity: 1; transform: translateY(0); }
 
 @media (max-width: 960px) {
-  .nav-links, .header-dl-btn { display: none; }
+  .nav-links { display: none; }
   .features-grid { grid-template-columns: repeat(2, 1fr); }
   .install-container, .trust-container { grid-template-columns: 1fr; }
 }
