@@ -20,17 +20,20 @@
     { file: 'Niche-Blank.svg', en: 'Blank', zh: '纯廓' }
   ];
 
-  // Authentic simulated macOS menu bar utilities inside Niche
+  const SOLID_PRESETS = ['#3B82F6', '#6366F1', '#10B981', '#F59E0B', '#F43F5E', '#06B6D4', '#334155'];
+  const GRADIENT_PRESETS = [
+    'linear-gradient(135deg, #3B82F6, #8B5CF6)',
+    'linear-gradient(135deg, #F97316, #EC4899)',
+    'linear-gradient(135deg, #06B6D4, #10B981)',
+    'linear-gradient(135deg, #6366F1, #EC4899)',
+    'linear-gradient(135deg, #F59E0B, #EF4444)'
+  ];
+
+  // 14 Real Open-Source & Everyday macOS Menu Bar Apps (extracted 64px Retina PNGs)
   const SIM_APPS = [
     {
-      id: 'input',
-      en: 'Input Method',
-      zh: '输入法',
-      shortBar: '拼',
-      bg: 'linear-gradient(160deg, #2d313c 0%, #14161c 100%)',
-      glyphType: 'text',
-      glyph: '拼',
-      stateKey: 'inputMode',
+      id: 'input', en: 'Input Source Pro', zh: '输入法', icon: 'assets/apps/input.png',
+      badge: '拼', stateKey: 'inputMode',
       menu: [
         { id: 'pinyin', badge: '拼', en: 'Pinyin — Simplified', zh: '简体拼音' },
         { id: 'abc', badge: 'A', en: 'ABC', zh: 'ABC 英文' },
@@ -38,73 +41,113 @@
       ]
     },
     {
-      id: 'proxy',
-      en: 'Clash Verge',
-      zh: 'Clash 代理',
-      shortBar: '◎',
-      bg: 'linear-gradient(160deg, #2b86f6 0%, #1659c7 100%)',
-      svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M2 12h20M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
-      stateKey: 'proxyMode',
+      id: 'chatgpt', en: 'ChatGPT', zh: 'ChatGPT', icon: 'assets/apps/chatgpt.png',
+      stateKey: 'gptMode',
       menu: [
-        { id: 'rule', en: 'Rule Mode', zh: '规则分流' },
+        { id: 'chat', en: 'Open Companion Bar  ⌥Space', zh: '唤出伴随聊天气泡  ⌥Space' },
+        { id: 'voice', en: 'Start Voice Chat', zh: '开始语音对话' },
+        { id: 'new', en: 'New Temporary Chat', zh: '新建临时对话' }
+      ]
+    },
+    {
+      id: 'gemini', en: 'Gemini', zh: 'Gemini', icon: 'assets/apps/gemini.png',
+      stateKey: 'geminiMode',
+      menu: [
+        { id: 'ask', en: 'Quick Ask', zh: '快速提问' },
+        { id: 'screen', en: 'Ask About Screen', zh: '分析当前屏幕' }
+      ]
+    },
+    {
+      id: 'clash', en: 'Clash Verge', zh: 'Clash Verge', icon: 'assets/apps/clash.png',
+      stateKey: 'clashMode',
+      menu: [
+        { id: 'rule', en: 'Rule Mode', zh: '规则模式' },
         { id: 'global', en: 'Global Proxy', zh: '全局代理' },
         { id: 'direct', en: 'Direct', zh: '直连模式' }
       ]
     },
     {
-      id: 'capture',
-      en: 'CleanShot',
-      zh: '截图工具',
-      shortBar: '⊞',
-      bg: 'linear-gradient(160deg, #ee6b57 0%, #c73c39 100%)',
-      svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>',
-      stateKey: 'captureMode',
+      id: 'ghostty', en: 'Ghostty', zh: 'Ghostty', icon: 'assets/apps/ghostty.png',
+      stateKey: 'ghosttyMode',
       menu: [
-        { id: 'area', en: 'Capture Area  ⇧⌘4', zh: '区域截图  ⇧⌘4' },
-        { id: 'scroll', en: 'Scrolling Capture', zh: '滚动长截图' },
-        { id: 'pin', en: 'Pin Screenshot', zh: '贴图到桌面' }
+        { id: 'quick', en: 'Toggle Quick Terminal', zh: '唤出快捷终端' },
+        { id: 'win', en: 'New Window  ⌘N', zh: '新建终端窗口  ⌘N' }
       ]
     },
     {
-      id: 'display',
-      en: 'MonitorControl',
-      zh: '显示器亮度',
-      shortBar: '☀',
-      bg: 'linear-gradient(160deg, #f3aa3c 0%, #d77508 100%)',
-      svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
-      stateKey: 'displayMode',
+      id: 'localsend', en: 'LocalSend', zh: 'LocalSend', icon: 'assets/apps/localsend.png',
+      stateKey: 'lsMode',
       menu: [
-        { id: '100', en: 'Studio Display · 100%', zh: '外接屏 · 100%' },
-        { id: '75', en: 'Studio Display · 75%', zh: '外接屏 · 75%' },
-        { id: '50', en: 'Studio Display · 50%', zh: '外接屏 · 50%' }
+        { id: 'recv', en: 'Quick Save: On', zh: '快速接收：开启' },
+        { id: 'send', en: 'Send Files Nearby…', zh: '局域网发送文件…' }
       ]
     },
     {
-      id: 'clipboard',
-      en: 'Paste',
-      zh: '剪贴板',
-      shortBar: '⎘',
-      bg: 'linear-gradient(160deg, #34b580 0%, #1c8559 100%)',
-      svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>',
-      stateKey: 'clipMode',
+      id: 'maccy', en: 'Maccy', zh: 'Maccy 剪贴板', icon: 'assets/apps/maccy.png',
+      stateKey: 'maccyMode',
       menu: [
         { id: 'cmd', en: 'xattr -cr /Applications/Niche.app', zh: 'xattr -cr /Applications/Niche.app' },
-        { id: 'repo', en: 'github.com/zzephyrxx/Niche', zh: 'github.com/zzephyrxx/Niche' },
-        { id: 'clear', en: 'Clear History', zh: '清空历史' }
+        { id: 'url', en: 'https://zzephyrxx.github.io/Niche/', zh: 'https://zzephyrxx.github.io/Niche/' },
+        { id: 'clear', en: 'Clear Clipboard History', zh: '清空剪贴板历史' }
       ]
     },
     {
-      id: 'audio',
-      en: 'SoundSource',
-      zh: '音频切换',
-      shortBar: '♫',
-      bg: 'linear-gradient(160deg, #656e7e 0%, #3b414d 100%)',
-      svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>',
-      stateKey: 'audioMode',
+      id: 'monitor', en: 'MonitorControl', zh: 'MonitorControl', icon: 'assets/apps/monitor.png',
+      stateKey: 'monMode',
       menu: [
-        { id: 'airpods', en: 'AirPods Pro', zh: 'AirPods Pro' },
-        { id: 'speakers', en: 'MacBook Pro Speakers', zh: 'MacBook Pro 扬声器' },
-        { id: 'studio', en: 'Studio Display Audio', zh: 'Studio Display 音频' }
+        { id: '100', en: 'Brightness · 100%', zh: '外接屏亮度 · 100%' },
+        { id: '75', en: 'Brightness · 75%', zh: '外接屏亮度 · 75%' },
+        { id: '50', en: 'Brightness · 50%', zh: '外接屏亮度 · 50%' }
+      ]
+    },
+    {
+      id: 'stats', en: 'Stats', zh: 'Stats 监控', icon: 'assets/apps/stats.png',
+      stateKey: 'statsMode',
+      menu: [
+        { id: 'cpu', en: 'CPU: 6% · RAM: 19.6 MB', zh: 'CPU: 6% · 内存: 19.6 MB' },
+        { id: 'net', en: 'Network: ↑ 12 KB/s  ↓ 84 KB/s', zh: '网络: ↑ 12 KB/s  ↓ 84 KB/s' }
+      ]
+    },
+    {
+      id: 'pixpin', en: 'PixPin', zh: 'PixPin 截图', icon: 'assets/apps/pixpin.png',
+      stateKey: 'pixMode',
+      menu: [
+        { id: 'shot', en: 'Capture Area  ⇧⌘4', zh: '区域截图  ⇧⌘4' },
+        { id: 'scroll', en: 'Long Screenshot', zh: '长截图' },
+        { id: 'pin', en: 'Pin Image to Screen', zh: '贴图到桌面' }
+      ]
+    },
+    // Initially sitting in the top macOS Menu Bar (ready to drag into Niche!)
+    {
+      id: 'iina', en: 'IINA', zh: 'IINA', icon: 'assets/apps/iina.png',
+      stateKey: 'iinaMode',
+      menu: [
+        { id: 'play', en: 'Resume Playback', zh: '继续播放' },
+        { id: 'pip', en: 'Picture-in-Picture', zh: '画中画模式' }
+      ]
+    },
+    {
+      id: 'keka', en: 'Keka', zh: 'Keka', icon: 'assets/apps/keka.png',
+      stateKey: 'kekaMode',
+      menu: [
+        { id: 'zip', en: 'Compress as ZIP', zh: '压缩为 ZIP' },
+        { id: '7z', en: 'Compress as 7z', zh: '压缩为 7z' }
+      ]
+    },
+    {
+      id: 'dockdoor', en: 'DockDoor', zh: 'DockDoor', icon: 'assets/apps/dockdoor.png',
+      stateKey: 'ddMode',
+      menu: [
+        { id: 'prev', en: 'Window Preview: On', zh: '悬停窗口预览：开启' },
+        { id: 'switch', en: 'Cmd+Tab Switcher', zh: 'Cmd+Tab 切换器' }
+      ]
+    },
+    {
+      id: 'obsidian', en: 'Obsidian', zh: 'Obsidian', icon: 'assets/apps/obsidian.png',
+      stateKey: 'obsMode',
+      menu: [
+        { id: 'daily', en: 'Open Daily Note', zh: '打开今日日记' },
+        { id: 'quick', en: 'Quick Capture', zh: '快速记录灵感' }
       ]
     }
   ];
@@ -119,7 +162,7 @@
       'nav.changelog': 'Releases',
       'nav.download': 'Download for Mac',
       'hero.ribbon': 'Hide the clutter. Keep the calm.',
-      'hero.h1': 'A quiet alcove.<br />Now for your <mark class="hero-mark"><svg class="mark-apple" viewBox="0 0 170 170" fill="currentColor" aria-hidden="true"><path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.13-1.9-14.34-6.08-3.69-3.03-7.61-7.82-11.77-14.37-5.93-9.26-10.72-19.99-14.37-32.19-3.65-12.2-5.48-23.81-5.48-34.82 0-12.92 3.24-23.77 9.72-32.54 6.48-8.77 14.54-13.28 24.18-13.52 4.74 0 10.33 1.48 16.79 4.44 6.45 2.96 10.6 4.47 12.44 4.53 1.45 0 6.08-1.76 13.89-5.28 7.81-3.52 14.42-5 19.83-4.44 14.66 1.18 25.67 6.95 33.03 17.32-13.11 7.95-19.56 19.08-19.35 33.39.2 11.15 4.24 20.43 12.11 27.84 5.56 5.26 12.11 8.42 19.65 9.48-1.57 4.79-3.36 9.39-5.38 13.79zM119.22 31.01c0 8.59-3.14 16.6-9.41 24.02-7.56 8.85-16.71 13.97-26.64 13.17-.13-1.05-.21-2.16-.21-3.34 0-8.24 3.59-17.07 10.77-25.24 3.43-3.94 7.79-7.21 13.09-9.82 5.3-2.61 10.32-4.05 15.05-4.3.2 1.88.35 3.72.35 5.51z"/></svg>Mac</mark>',
+      'hero.h1': 'A quiet alcove.<br />Now for your <mark class="hero-mark"><svg class="mark-apple" aria-hidden="true"><use href="#apple-glyph"/></svg>Mac</mark>',
       'hero.cta': 'Download for Mac',
       'hero.openSource': 'Open Source',
       'demo.file': 'File',
@@ -128,12 +171,16 @@
       'demo.go': 'Go',
       'demo.window': 'Window',
       'demo.ready': 'Ready',
+      'demo.mainBarTitle': 'Main Menu Bar',
+      'demo.mainBarHint': 'Drag up to tuck',
       'demo.toggleClutter': 'Show Cluttered Bar',
-      'demo.toggleTidy': 'Tuck into Niche',
-      'demo.psst': "Psst… it's interactive! Click Niche, toggle Grid/List, open Settings, or click any tucked icon.",
+      'demo.toggleTidy': 'Tuck All into Niche',
+      'demo.psst': 'Psst… drag any icon between the top menu bar and Niche, drag inside to reorder, or click the gear for 5-tab Settings!',
+      'sim.tabGeneral': 'General',
       'sim.tabAppearance': 'Appearance',
       'sim.tabOrganize': 'Organize',
       'sim.tabPerms': 'Permissions',
+      'sim.tabAbout': 'About',
       'feat.1t': 'Zero-simulation hiding',
       'feat.1d': 'Native per-app menu bar visibility on macOS 27+ with automatic macOS 15–26 fallback.',
       'feat.2t': 'One quiet icon',
@@ -190,7 +237,7 @@
       'nav.changelog': '版本发布',
       'nav.download': '下载 Mac 版',
       'hero.ribbon': '藏起杂乱，保留从容。',
-      'hero.h1': '安静克制的壁龛，<br />献给你的 <mark class="hero-mark"><svg class="mark-apple" viewBox="0 0 170 170" fill="currentColor" aria-hidden="true"><path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.13-1.9-14.34-6.08-3.69-3.03-7.61-7.82-11.77-14.37-5.93-9.26-10.72-19.99-14.37-32.19-3.65-12.2-5.48-23.81-5.48-34.82 0-12.92 3.24-23.77 9.72-32.54 6.48-8.77 14.54-13.28 24.18-13.52 4.74 0 10.33 1.48 16.79 4.44 6.45 2.96 10.6 4.47 12.44 4.53 1.45 0 6.08-1.76 13.89-5.28 7.81-3.52 14.42-5 19.83-4.44 14.66 1.18 25.67 6.95 33.03 17.32-13.11 7.95-19.56 19.08-19.35 33.39.2 11.15 4.24 20.43 12.11 27.84 5.56 5.26 12.11 8.42 19.65 9.48-1.57 4.79-3.36 9.39-5.38 13.79zM119.22 31.01c0 8.59-3.14 16.6-9.41 24.02-7.56 8.85-16.71 13.97-26.64 13.17-.13-1.05-.21-2.16-.21-3.34 0-8.24 3.59-17.07 10.77-25.24 3.43-3.94 7.79-7.21 13.09-9.82 5.3-2.61 10.32-4.05 15.05-4.3.2 1.88.35 3.72.35 5.51z"/></svg>Mac</mark>',
+      'hero.h1': '安静克制的壁龛，<br />献给你的 <mark class="hero-mark"><svg class="mark-apple" aria-hidden="true"><use href="#apple-glyph"/></svg>Mac</mark>',
       'hero.cta': '下载 Mac 版',
       'hero.openSource': '免费开源',
       'demo.file': '文件',
@@ -199,12 +246,16 @@
       'demo.go': '前往',
       'demo.window': '窗口',
       'demo.ready': '就绪',
-      'demo.toggleClutter': '对比收纳前顶栏',
-      'demo.toggleTidy': '一键收纳进 Niche',
-      'demo.psst': '试试看，它是可交互的！点击顶栏 Niche 图标、切换网格/列表、打开偏好设置或点击任意应用。',
-      'sim.tabAppearance': '外观图标',
-      'sim.tabOrganize': '收纳整理',
-      'sim.tabPerms': '系统权限',
+      'demo.mainBarTitle': '主菜单栏',
+      'demo.mainBarHint': '向上拖入收纳',
+      'demo.toggleClutter': '全部放回顶栏对比',
+      'demo.toggleTidy': '一键全部收纳进 Niche',
+      'demo.psst': '真实可拖拽！按住顶栏图标直接拖进壁龛，或在壁龛内自由拖拽排序、向下拖出放回顶栏，点齿轮体验 5 页真实设置。',
+      'sim.tabGeneral': '常规',
+      'sim.tabAppearance': '外观',
+      'sim.tabOrganize': '整理',
+      'sim.tabPerms': '权限',
+      'sim.tabAbout': '关于',
       'feat.1t': '零模拟原生隐藏',
       'feat.1d': 'macOS 27+ 接入系统原生按应用隐藏配置，macOS 15–26 自动回退兼容模式。',
       'feat.2t': '顶栏唯一图标',
@@ -259,26 +310,40 @@
     theme: document.documentElement.getAttribute('data-theme') || 'light',
     panelOpen: true,
     viewMode: 'grid', // 'grid' | 'list'
-    settingsOpen: false,
-    settingsTab: 'appearance',
+    gridCols: '5',    // '3' | '4' | '5' | 'single'
+    borderEnabled: true,
+    shadowEnabled: true,
+    showMainBarStrip: true,
+    hoverOpen: false,
+    autoCollapse: false,
+    logoColorMode: 'mono', // 'mono' | 'solid' | 'gradient'
+    logoSolidColor: SOLID_PRESETS[0],
+    logoGradient: GRADIENT_PRESETS[0],
     activeGlyph: 'Niche-Peek.svg',
+    settingsOpen: false,
+    settingsTab: 'general',
     activeMenuApp: null,
-    tuckedIds: new Set(SIM_APPS.map((a) => a.id)),
+    // Ordered arrays for authentic live reordering & drag-and-drop!
+    tuckedOrder: ['input', 'chatgpt', 'gemini', 'clash', 'ghostty', 'localsend', 'maccy', 'monitor', 'stats', 'pixpin'],
+    mainBarOrder: ['iina', 'keka', 'dockdoor', 'obsidian'],
     demoValues: {
-      inputMode: 'pinyin',
-      proxyMode: 'rule',
-      captureMode: 'area',
-      displayMode: '75',
-      clipMode: 'cmd',
-      audioMode: 'airpods'
+      inputMode: 'pinyin', gptMode: 'chat', geminiMode: 'ask', clashMode: 'rule',
+      ghosttyMode: 'quick', lsMode: 'recv', maccyMode: 'cmd', monMode: '75',
+      statsMode: 'cpu', pixMode: 'shot', iinaMode: 'play', kekaMode: 'zip',
+      ddMode: 'prev', obsMode: 'daily'
     }
   };
 
+  const appById = Object.fromEntries(SIM_APPS.map((a) => [a.id, a]));
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
   function t(key) {
     return (I18N[state.lang] && I18N[state.lang][key]) || I18N.en[key] || key;
+  }
+
+  function appLabel(app) {
+    return state.lang === 'zh' ? app.zh : app.en;
   }
 
   function applyLanguage(lang) {
@@ -314,6 +379,15 @@
     try { localStorage.setItem('niche-theme', state.theme); } catch (e) {}
   }
 
+  function getTargetPanelWidth() {
+    if (window.innerWidth <= 680) return $('#nichePanel')?.getBoundingClientRect().width || 300;
+    if (state.viewMode === 'list') return 272;
+    if (state.gridCols === '3') return 232;
+    if (state.gridCols === '4') return 244;
+    if (state.gridCols === 'single') return 420;
+    return 294;
+  }
+
   function alignArrow() {
     const trigger = $('#nicheTrigger');
     const panel = $('#nichePanel');
@@ -321,8 +395,7 @@
     const tRect = trigger.getBoundingClientRect();
     const pRect = panel.getBoundingClientRect();
     if (pRect.width <= 0) return;
-    // Anchor is right-aligned; compute against final target width so Grid<->List transitions never lag
-    const targetW = window.innerWidth > 680 ? (state.viewMode === 'list' ? 272 : 344) : pRect.width;
+    const targetW = getTargetPanelWidth();
     const finalLeft = pRect.right - targetW;
     const center = tRect.left + tRect.width / 2 - finalLeft;
     const clamped = Math.max(26, Math.min(targetW - 26, center));
@@ -363,68 +436,310 @@
     $$('.np-tile').forEach((el) => el.classList.remove('is-selected'));
   }
 
-  function setGlyph(file) {
-    state.activeGlyph = file;
-    const url = `url('assets/icons/${file}')`;
-    const mb = $('#menubarGlyph');
-    const hd = $('#panelHeaderGlyph');
-    if (mb) mb.style.setProperty('--glyph-url', url);
-    if (hd) hd.style.setProperty('--glyph-url', url);
+  function applyGlyphStyle() {
+    const url = `url('assets/icons/${state.activeGlyph}')`;
+    const fill = state.logoColorMode === 'solid'
+      ? state.logoSolidColor
+      : state.logoColorMode === 'gradient'
+        ? state.logoGradient
+        : 'currentColor';
+
+    ['#menubarGlyph', '#panelHeaderGlyph', '#prefBannerGlyph'].forEach((id) => {
+      const el = $(id);
+      if (el) {
+        el.style.setProperty('--glyph-url', url);
+        el.style.setProperty('--glyph-fill', fill);
+      }
+    });
   }
 
-  function renderSimulatedDesktop() {
-    const tucked = SIM_APPS.filter((a) => state.tuckedIds.has(a.id));
-    const untucked = SIM_APPS.filter((a) => !state.tuckedIds.has(a.id));
+  function setFooterStatus(text) {
+    const el = $('#npFooterStatus');
+    if (el) el.textContent = text;
+  }
 
-    // 1. Live untucked apps on top macOS menu bar
+  // ========================================================================
+  // ATOMIC POINTER DRAG-AND-DROP ENGINE (Top Bar <-> Alcove <-> Reorder!)
+  // ========================================================================
+
+  const drag = {
+    active: false,
+    started: false,
+    appId: null,
+    origin: null, // 'tucked' | 'menubar' | 'mainstrip'
+    sourceEl: null,
+    startX: 0,
+    startY: 0,
+    overPanel: false,
+    overRelease: false,
+    overTopBar: false,
+    reorderTargetId: null,
+    wasPanelClosed: false
+  };
+
+  function beginDragTracking(e, appId, origin, sourceEl) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    drag.active = true;
+    drag.started = false;
+    drag.appId = appId;
+    drag.origin = origin;
+    drag.sourceEl = sourceEl;
+    drag.startX = e.clientX;
+    drag.startY = e.clientY;
+    drag.overPanel = false;
+    drag.overRelease = false;
+    drag.overTopBar = false;
+    drag.reorderTargetId = null;
+    drag.wasPanelClosed = !state.panelOpen;
+  }
+
+  function onGlobalPointerMove(e) {
+    if (!drag.active) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+
+    if (!drag.started) {
+      if (Math.hypot(dx, dy) < 5) return;
+      drag.started = true;
+      closeMirroredMenu();
+
+      const app = appById[drag.appId];
+      const ghost = $('#dragGhost');
+      if (ghost && app) {
+        ghost.innerHTML = `<img src="${app.icon}" alt="" />`;
+        ghost.hidden = false;
+      }
+      if (drag.sourceEl) drag.sourceEl.classList.add('is-dragging-source');
+
+      if (drag.origin === 'menubar' || drag.origin === 'mainstrip') {
+        // Cmd+Drag Auto-Popup: immediately reveal Niche panel + Top Drop-In Banner!
+        if (!state.panelOpen) setPanelOpen(true);
+        const banner = $('#npTopDropBanner');
+        if (banner && app) {
+          banner.hidden = false;
+          banner.classList.remove('is-hot');
+          banner.textContent = state.lang === 'zh'
+            ? `↓ 拖到此处松手，收纳「${app.zh}」到壁龛`
+            : `↓ Drop here to tuck ${app.en}`;
+        }
+      } else if (drag.origin === 'tucked') {
+        // Tucked Drag: swap Quiet Footer into Bottom Release Pill!
+        const footer = $('#npFooter');
+        const rel = $('#npBottomRelease');
+        if (footer) footer.hidden = true;
+        if (rel) {
+          rel.hidden = false;
+          rel.classList.remove('is-hot');
+          rel.textContent = state.lang === 'zh'
+            ? '↓ 拖至此处或顶部菜单栏放回主栏'
+            : '↓ Drop here or on top bar to restore';
+        }
+      }
+    }
+
+    // Move floating 38x38 ghost smoothly
+    const ghost = $('#dragGhost');
+    if (ghost) {
+      ghost.style.left = `${e.clientX}px`;
+      ghost.style.top = `${e.clientY}px`;
+    }
+
+    const x = e.clientX;
+    const y = e.clientY;
+    const panel = $('#nichePanel');
+    const body = $('#npBody');
+    const topBar = $('#macosMenubar');
+    const topBanner = $('#npTopDropBanner');
+    const bottomRel = $('#npBottomRelease');
+    const mainStrip = $('#npMainBarSection');
+    const app = appById[drag.appId];
+
+    if (drag.origin === 'menubar' || drag.origin === 'mainstrip') {
+      const pRect = panel.getBoundingClientRect();
+      const inside = x >= pRect.left - 14 && x <= pRect.right + 14 && y >= pRect.top - 10 && y <= pRect.bottom + 14;
+      drag.overPanel = inside;
+      panel.classList.toggle('is-drop-targeted', inside);
+      if (topBanner && app) {
+        topBanner.classList.toggle('is-hot', inside);
+        topBanner.textContent = inside
+          ? (state.lang === 'zh' ? `✓ 松手即可收纳「${app.zh}」到壁龛` : `✓ Release to tuck ${app.en}`)
+          : (state.lang === 'zh' ? `↓ 拖到此处松手，收纳「${app.zh}」到壁龛` : `↓ Drop here to tuck ${app.en}`);
+      }
+    } else if (drag.origin === 'tucked') {
+      // Check release zones: Bottom Release Pill, Main Bar Strip, OR Top macOS Menu Bar!
+      const rRect = bottomRel.getBoundingClientRect();
+      const tbRect = topBar.getBoundingClientRect();
+      const msRect = mainStrip && !mainStrip.hidden ? mainStrip.getBoundingClientRect() : null;
+
+      const hitBottom = x >= rRect.left - 10 && x <= rRect.right + 10 && y >= rRect.top - 6 && y <= rRect.bottom + 24;
+      const hitStrip = msRect && x >= msRect.left && x <= msRect.right && y >= msRect.top && y <= msRect.bottom;
+      const hitTop = x >= tbRect.left && x <= tbRect.right && y >= tbRect.top - 12 && y <= tbRect.bottom + 14;
+
+      drag.overRelease = Boolean(hitBottom || hitStrip || hitTop);
+      drag.overTopBar = Boolean(hitTop);
+
+      topBar.classList.toggle('is-drop-target', hitTop);
+      if (mainStrip) mainStrip.classList.toggle('is-hot', Boolean(hitStrip));
+      if (bottomRel) {
+        bottomRel.classList.toggle('is-hot', drag.overRelease);
+        bottomRel.textContent = drag.overRelease
+          ? (state.lang === 'zh' ? '✓ 松手放回主菜单栏' : '✓ Release to restore to menu bar')
+          : (state.lang === 'zh' ? '↓ 拖至此处或顶部菜单栏放回主栏' : '↓ Drop here or on top bar to restore');
+      }
+
+      // Check live reorder target inside tucked body
+      drag.reorderTargetId = null;
+      $$('.np-tile', body).forEach((tile) => {
+        const tid = tile.dataset.app;
+        const rect = tile.getBoundingClientRect();
+        const hit = !drag.overRelease && tid !== drag.appId && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+        tile.classList.toggle('is-reorder-target', hit);
+        if (hit) drag.reorderTargetId = tid;
+      });
+    }
+  }
+
+  function onGlobalPointerUp() {
+    if (!drag.active) return;
+
+    const wasStarted = drag.started;
+    const appId = drag.appId;
+    const origin = drag.origin;
+    const overPanel = drag.overPanel;
+    const overRelease = drag.overRelease;
+    const reorderTargetId = drag.reorderTargetId;
+    const app = appById[appId];
+
+    // Reset drag chrome cleanly
+    drag.active = false;
+    drag.started = false;
+    if (drag.sourceEl) drag.sourceEl.classList.remove('is-dragging-source');
+    const ghost = $('#dragGhost');
+    if (ghost) { ghost.hidden = true; ghost.innerHTML = ''; }
+    $('#nichePanel')?.classList.remove('is-drop-targeted');
+    $('#macosMenubar')?.classList.remove('is-drop-target');
+    $('#npMainBarSection')?.classList.remove('is-hot');
+    const topBanner = $('#npTopDropBanner');
+    if (topBanner) { topBanner.hidden = true; topBanner.classList.remove('is-hot'); }
+    const bottomRel = $('#npBottomRelease');
+    if (bottomRel) { bottomRel.hidden = true; bottomRel.classList.remove('is-hot'); }
+    const footer = $('#npFooter');
+    if (footer) footer.hidden = false;
+    $$('.np-tile.is-reorder-target').forEach((el) => el.classList.remove('is-reorder-target'));
+
+    if (!wasStarted) {
+      // Short click! Trigger normal click action
+      if (origin === 'tucked') {
+        const tile = $(`.np-tile[data-app="${appId}"]`);
+        if (state.activeMenuApp === appId) closeMirroredMenu();
+        else if (tile && app) openMirroredMenu(app, tile, false);
+      } else if (origin === 'menubar' || origin === 'mainstrip') {
+        // Quick hint on click, or tuck smoothly
+        tuckApp(appId);
+      }
+      return;
+    }
+
+    // Completed drag! Commit atomic state change
+    if ((origin === 'menubar' || origin === 'mainstrip') && overPanel) {
+      tuckApp(appId);
+    } else if (origin === 'tucked' && overRelease) {
+      restoreApp(appId);
+    } else if (origin === 'tucked' && reorderTargetId) {
+      reorderTucked(appId, reorderTargetId);
+    }
+  }
+
+  function tuckApp(appId) {
+    const app = appById[appId];
+    if (!app) return;
+    state.mainBarOrder = state.mainBarOrder.filter((id) => id !== appId);
+    if (!state.tuckedOrder.includes(appId)) state.tuckedOrder.push(appId);
+    renderSimulatedDesktop();
+    setFooterStatus(state.lang === 'zh' ? `已收纳「${app.zh}」` : `Tucked ${app.en}`);
+    if (state.settingsOpen && state.settingsTab === 'organize') renderSimSettingsTab();
+  }
+
+  function restoreApp(appId) {
+    const app = appById[appId];
+    if (!app) return;
+    state.tuckedOrder = state.tuckedOrder.filter((id) => id !== appId);
+    if (!state.mainBarOrder.includes(appId)) state.mainBarOrder.push(appId);
+    renderSimulatedDesktop();
+    setFooterStatus(state.lang === 'zh' ? `已放回「${app.zh}」` : `Restored ${app.en}`);
+    if (state.settingsOpen && state.settingsTab === 'organize') renderSimSettingsTab();
+  }
+
+  function reorderTucked(fromId, toId) {
+    const fromIdx = state.tuckedOrder.indexOf(fromId);
+    const toIdx = state.tuckedOrder.indexOf(toId);
+    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+    state.tuckedOrder.splice(fromIdx, 1);
+    state.tuckedOrder.splice(toIdx, 0, fromId);
+    renderSimulatedDesktop();
+    const app = appById[fromId];
+    if (app) setFooterStatus(state.lang === 'zh' ? `已调整「${app.zh}」位置` : `Reordered ${app.en}`);
+  }
+
+  // ========================================================================
+  // RENDER SIMULATED DESKTOP + NICHE ALCOVE PANEL
+  // ========================================================================
+
+  function renderSimulatedDesktop() {
+    const tucked = state.tuckedOrder.map((id) => appById[id]).filter(Boolean);
+    const visible = state.mainBarOrder.map((id) => appById[id]).filter(Boolean);
+
+    // 1. Top macOS Menu Bar live draggable apps
     const liveWrap = $('#mbLiveApps');
     if (liveWrap) {
       liveWrap.innerHTML = '';
-      untucked.forEach((app) => {
+      visible.forEach((app) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'mb-app-status-btn';
-        btn.title = state.lang === 'zh' ? `点击将「${app.zh}」收纳回 Niche` : `Click to tuck ${app.en} into Niche`;
-        btn.textContent = app.id === 'input' ? app.glyph : app.shortBar;
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          state.tuckedIds.add(app.id);
-          renderSimulatedDesktop();
-          setFooterStatus(state.lang === 'zh' ? `已收纳「${app.zh}」` : `Tucked ${app.en}`);
-          if (state.settingsOpen && state.settingsTab === 'organize') renderSimSettingsTab();
-        });
+        btn.title = state.lang === 'zh'
+          ? `拖动「${app.zh}」到 Niche 壁龛即可收纳`
+          : `Drag ${app.en} into Niche to tuck`;
+        btn.innerHTML = `<img src="${app.icon}" alt="${appLabel(app)}" draggable="false" />`;
+        btn.addEventListener('pointerdown', (e) => beginDragTracking(e, app.id, 'menubar', btn));
         liveWrap.appendChild(btn);
       });
     }
 
-    // 2. Update clutter toggle pill in Dock
+    // 2. Dock clutter/tidy toggle
     const toggleBtn = $('#barModeToggleBtn');
     if (toggleBtn) {
-      const span = toggleBtn.querySelector('span');
-      const allTucked = untucked.length === 0;
-      if (span) span.textContent = allTucked ? t('demo.toggleClutter') : t('demo.toggleTidy');
+      const sp = toggleBtn.querySelector('span');
+      const mostlyTucked = tucked.length >= visible.length;
+      if (sp) sp.textContent = mostlyTucked ? t('demo.toggleClutter') : t('demo.toggleTidy');
     }
 
-    // 3. Update Niche panel count & grid/list body
-    const countEl = $('#npCount');
-    if (countEl) {
-      if (state.lang === 'zh') {
-        countEl.textContent = tucked.length > 0 ? `${tucked.length} 项` : '空置';
-      } else {
-        countEl.textContent = tucked.length === 1 ? '1 item' : `${tucked.length} items`;
-      }
-    }
-
+    // 3. Niche panel attributes & count
     const panel = $('#nichePanel');
     const body = $('#npBody');
     if (!panel || !body) return;
+
     panel.setAttribute('data-view', state.viewMode);
+    panel.setAttribute('data-cols', state.gridCols);
+    panel.setAttribute('data-border', state.borderEnabled ? 'on' : 'off');
+    panel.setAttribute('data-shadow', state.shadowEnabled ? 'on' : 'off');
+
+    const colNum = state.gridCols === 'single' ? Math.max(5, Math.min(8, tucked.length || 5)) : Number(state.gridCols);
+    body.style.setProperty('--grid-cols', String(colNum));
+
+    const countEl = $('#npCount');
+    if (countEl) {
+      countEl.textContent = state.lang === 'zh'
+        ? (tucked.length > 0 ? `${tucked.length} 项` : '空置')
+        : (tucked.length === 1 ? '1 item' : `${tucked.length} items`);
+    }
 
     body.innerHTML = '';
     if (tucked.length === 0) {
       const empty = document.createElement('div');
-      empty.style.cssText = 'grid-column: 1 / -1; text-align:center; padding: 10px 0; font-size: 12px; opacity: 0.62;';
-      empty.textContent = state.lang === 'zh' ? '点击顶栏图标即可收纳进来' : 'Click any top-bar icon to tuck it here';
+      empty.style.cssText = 'grid-column: 1 / -1; text-align:center; padding: 14px 0; font-size: 11.5px; opacity: 0.6;';
+      empty.textContent = state.lang === 'zh' ? '从顶部菜单栏拖动图标到此处即可收纳' : 'Drag any icon from the top menu bar here';
       body.appendChild(empty);
     } else {
       tucked.forEach((app) => {
@@ -433,88 +748,106 @@
         btn.className = 'np-tile';
         btn.dataset.app = app.id;
         btn.setAttribute('role', 'listitem');
+        btn.title = appLabel(app);
 
-        const icon = document.createElement('span');
-        icon.className = 'np-tile-icon';
-        icon.style.background = app.bg;
-        if (app.glyphType === 'text') {
-          icon.textContent = app.glyph;
-        } else {
-          icon.innerHTML = app.svg;
+        const img = document.createElement('img');
+        img.src = app.icon;
+        img.alt = appLabel(app);
+        img.className = 'np-tile-img';
+        img.draggable = false;
+        btn.appendChild(img);
+
+        if (app.id === 'input' && app.badge) {
+          const b = document.createElement('span');
+          b.className = 'np-tile-badge';
+          b.textContent = app.badge;
+          btn.appendChild(b);
         }
 
         const name = document.createElement('span');
         name.className = 'np-tile-name';
-        name.textContent = state.lang === 'zh' ? app.zh : app.en;
-
-        btn.append(icon, name);
+        name.textContent = appLabel(app);
+        btn.appendChild(name);
 
         btn.addEventListener('mouseenter', () => {
-          setFooterStatus(state.lang === 'zh' ? app.zh : app.en);
+          if (!drag.started) setFooterStatus(appLabel(app));
         });
         btn.addEventListener('mouseleave', () => {
-          if (!state.activeMenuApp) setFooterStatus(t('demo.ready'));
+          if (!drag.started && !state.activeMenuApp) setFooterStatus(t('demo.ready'));
         });
-        btn.addEventListener('click', (e) => {
+        btn.addEventListener('pointerdown', (e) => beginDragTracking(e, app.id, 'tucked', btn));
+        btn.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
           e.stopPropagation();
-          if (state.activeMenuApp === app.id) {
-            closeMirroredMenu();
-          } else {
-            openMirroredMenu(app, btn);
-          }
+          openMirroredMenu(app, btn, true);
         });
         body.appendChild(btn);
       });
     }
 
+    // 4. Optional Bottom "Main Menu Bar" Quick-Drag Strip
+    const stripSec = $('#npMainBarSection');
+    const stripGrid = $('#npMainBarGrid');
+    if (stripSec && stripGrid) {
+      stripSec.hidden = !state.showMainBarStrip || visible.length === 0;
+      stripGrid.innerHTML = '';
+      visible.forEach((app) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'np-main-chip';
+        chip.title = state.lang === 'zh' ? `向上拖动收纳「${app.zh}」` : `Drag up to tuck ${app.en}`;
+        chip.innerHTML = `<img src="${app.icon}" alt="${appLabel(app)}" draggable="false" />`;
+        chip.addEventListener('pointerdown', (e) => beginDragTracking(e, app.id, 'mainstrip', chip));
+        stripGrid.appendChild(chip);
+      });
+    }
+
+    applyGlyphStyle();
     requestAnimationFrame(alignArrow);
   }
 
-  function setFooterStatus(text) {
-    const el = $('#npFooterStatus');
-    if (el) el.textContent = text;
-  }
-
-  function openMirroredMenu(app, tileEl) {
+  function openMirroredMenu(app, tileEl, managementOnly) {
     const menu = $('#mirroredMenu');
     const panel = $('#nichePanel');
     if (!menu || !panel) return;
 
     state.activeMenuApp = app.id;
     $$('.np-tile').forEach((el) => el.classList.toggle('is-selected', el === tileEl));
-
     menu.innerHTML = '';
-    const curVal = state.demoValues[app.stateKey];
 
-    app.menu.forEach((opt) => {
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = 'mirror-item';
-      row.setAttribute('role', 'menuitem');
+    const hdr = document.createElement('div');
+    hdr.className = 'mirror-header-lbl';
+    hdr.textContent = managementOnly
+      ? (state.lang === 'zh' ? `Niche 管理 · ${app.zh}` : `Niche · ${app.en}`)
+      : appLabel(app);
+    menu.appendChild(hdr);
 
-      const lbl = document.createElement('span');
-      lbl.textContent = state.lang === 'zh' ? opt.zh : opt.en;
-      const chk = document.createElement('span');
-      chk.textContent = opt.id === curVal ? '✓' : '';
-
-      row.append(lbl, chk);
-      row.addEventListener('click', (e) => {
-        e.stopPropagation();
-        state.demoValues[app.stateKey] = opt.id;
-        if (app.id === 'input' && opt.badge) {
-          app.glyph = opt.badge;
-          renderSimulatedDesktop();
-        }
-        setFooterStatus(state.lang === 'zh' ? `已切换：${opt.zh}` : `Switched: ${opt.en}`);
-        closeMirroredMenu();
+    if (!managementOnly) {
+      const curVal = state.demoValues[app.stateKey];
+      app.menu.forEach((opt) => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'mirror-item';
+        row.setAttribute('role', 'menuitem');
+        row.innerHTML = `<span>${state.lang === 'zh' ? opt.zh : opt.en}</span><span>${opt.id === curVal ? '✓' : ''}</span>`;
+        row.addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.demoValues[app.stateKey] = opt.id;
+          if (app.id === 'input' && opt.badge) {
+            app.badge = opt.badge;
+            renderSimulatedDesktop();
+          }
+          setFooterStatus(state.lang === 'zh' ? `已执行：${opt.zh}` : opt.en);
+          closeMirroredMenu();
+          if (state.autoCollapse) setPanelOpen(false);
+        });
+        menu.appendChild(row);
       });
-      menu.appendChild(row);
-    });
 
-    // Divider + "Release back to top menu bar" action (real Niche management action!)
-    const sep = document.createElement('div');
-    sep.className = 'mirror-sep';
-    menu.appendChild(sep);
+      const sep = document.createElement('div');
+      sep.className = 'mirror-sep';
+      menu.appendChild(sep);
+    }
 
     const releaseBtn = document.createElement('button');
     releaseBtn.type = 'button';
@@ -522,82 +855,352 @@
     releaseBtn.textContent = state.lang === 'zh' ? '放回顶部主菜单栏' : 'Restore to Menu Bar';
     releaseBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      state.tuckedIds.delete(app.id);
       closeMirroredMenu();
-      renderSimulatedDesktop();
-      setFooterStatus(state.lang === 'zh' ? `已放回「${app.zh}」` : `Restored ${app.en}`);
-      if (state.settingsOpen && state.settingsTab === 'organize') renderSimSettingsTab();
+      restoreApp(app.id);
     });
     menu.appendChild(releaseBtn);
 
     const tRect = tileEl.getBoundingClientRect();
     const pRect = panel.getBoundingClientRect();
-    const left = Math.max(8, Math.min(pRect.width - 208, tRect.left - pRect.left - 8));
+    const left = Math.max(8, Math.min(pRect.width - 212, tRect.left - pRect.left - 8));
     menu.style.left = `${left}px`;
     menu.hidden = false;
   }
 
-  // Simulated 1:1 Niche Settings Window
+  // ========================================================================
+  // 1:1 SIMULATED 5-TAB MACOS PREFERENCE WINDOW (SettingsWindowController.swift)
+  // ========================================================================
+
   function renderSimSettingsTab() {
     const content = $('#simWinContent');
+    const titleEl = $('#simPrefTitle');
     if (!content) return;
 
-    $$('.sim-tab').forEach((tab) => {
-      tab.classList.toggle('is-active', tab.dataset.simTab === state.settingsTab);
+    const zh = state.lang === 'zh';
+    const tabNames = {
+      general: zh ? '常规' : 'General',
+      appearance: zh ? '外观' : 'Appearance',
+      organize: zh ? '整理' : 'Organize',
+      permissions: zh ? '权限' : 'Permissions',
+      about: zh ? '关于' : 'About'
+    };
+
+    if (titleEl) titleEl.textContent = `Niche · ${tabNames[state.settingsTab]}`;
+    $$('.sim-tb-btn').forEach((btn) => {
+      const act = btn.dataset.simTab === state.settingsTab;
+      btn.classList.toggle('is-active', act);
+      btn.setAttribute('aria-selected', String(act));
     });
 
-    if (state.settingsTab === 'appearance') {
-      const title = state.lang === 'zh' ? '顶部菜单栏图标（实时生效）' : 'Menu Bar Emblem (Live)';
-      content.innerHTML = `<h4 class="sim-section-title">${title}</h4><div class="sim-glyph-grid" id="simGlyphGrid"></div>`;
-      const grid = $('#simGlyphGrid', content);
+    if (state.settingsTab === 'general') {
+      content.innerHTML = `
+        <h4 class="pref-sec-title">${zh ? '菜单栏' : 'Menu Bar'}</h4>
+        <div class="pref-card">
+          <div class="pref-menubar-banner">
+            <div class="pref-mini-bar">
+              <span style="display:inline-flex;align-items:center;gap:6px;"><svg width="10" height="12"><use href="#apple-glyph"/></svg> Finder</span>
+              <span style="display:inline-flex;align-items:center;gap:10px;">
+                <span class="pref-mini-pill"><span class="glyph-mask" id="prefBannerGlyph" style="--glyph-url: url('assets/icons/${state.activeGlyph}')"></span></span>
+                <span>18:20</span>
+              </span>
+            </div>
+          </div>
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title">${zh ? '图标样式' : 'Icon Style'}</span>
+              <span class="pref-row-sub">${zh ? '选择显示在顶部菜单栏的 Niche 图标（实时生效）' : 'Choose the Niche emblem shown in the menu bar (live)'}</span>
+            </div>
+          </div>
+          <div class="pref-logo-row" id="prefLogoRow"></div>
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title">${zh ? '图标颜色' : 'Icon Color'}</span>
+              <span class="pref-row-sub">${zh ? '单色随系统自动反转，也可自定义纯色或渐变' : 'Adapts to macOS menu bar or uses custom color'}</span>
+            </div>
+            <div class="mac-seg" id="prefColorSeg">
+              <button type="button" data-cm="mono" class="${state.logoColorMode === 'mono' ? 'is-active' : ''}">${zh ? '单色' : 'Mono'}</button>
+              <button type="button" data-cm="solid" class="${state.logoColorMode === 'solid' ? 'is-active' : ''}">${zh ? '纯色' : 'Solid'}</button>
+              <button type="button" data-cm="gradient" class="${state.logoColorMode === 'gradient' ? 'is-active' : ''}">${zh ? '渐变' : 'Gradient'}</button>
+            </div>
+          </div>
+          ${state.logoColorMode !== 'mono' ? '<div class="pref-swatches" id="prefSwatches"></div>' : ''}
+        </div>
+
+        <h4 class="pref-sec-title">${zh ? '唤出与交互' : 'Trigger & Interaction'}</h4>
+        <div class="pref-card">
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title">${zh ? '悬停自动展开壁龛' : 'Open Alcove on Hover'}</span>
+              <span class="pref-row-sub">${zh ? '鼠标停留在顶栏 Niche 图标上静默展开' : 'Hover the Niche menu bar icon to reveal quietly'}</span>
+            </div>
+            <button type="button" class="mac-switch" id="swHoverOpen" role="switch" aria-checked="${state.hoverOpen}"></button>
+          </div>
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title">${zh ? '点击图标后自动收起' : 'Auto-Collapse After Click'}</span>
+              <span class="pref-row-sub">${zh ? '关闭后壁龛保持常开，适合连续操作多个后台应用' : 'Keep open when disabled for multiple interactions'}</span>
+            </div>
+            <button type="button" class="mac-switch" id="swAutoCollapse" role="switch" aria-checked="${state.autoCollapse}"></button>
+          </div>
+        </div>
+
+        <h4 class="pref-sec-title">${zh ? '系统与启动' : 'System & Startup'}</h4>
+        <div class="pref-card">
+          <div class="pref-skeleton-row">
+            <div class="skel-lines">
+              <div class="skel-bar" style="width:44%"></div>
+              <div class="skel-bar" style="width:68%;height:7px;opacity:0.7"></div>
+            </div>
+            <div class="skel-pill"></div>
+          </div>
+          <div class="skel-note">${zh ? '登录自启、触控板轻滑手势与全局快捷键在 macOS 客户端中提供' : 'Launch at Login, menu bar scroll gesture & hotkeys are available in the native macOS app'}</div>
+        </div>
+      `;
+
+      const logoRow = $('#prefLogoRow', content);
       NICHE_GLYPHS.forEach((g) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `sim-glyph-card${state.activeGlyph === g.file ? ' is-active' : ''}`;
-        btn.innerHTML = `<span class="glyph-mask" style="--glyph-url: url('assets/icons/${g.file}')"></span><span>${state.lang === 'zh' ? g.zh : g.en}</span>`;
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          setGlyph(g.file);
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `pref-logo-tile${state.activeGlyph === g.file ? ' is-selected' : ''}`;
+        b.title = zh ? g.zh : g.en;
+        b.innerHTML = `<span class="glyph-mask" style="--glyph-url: url('assets/icons/${g.file}')"></span>`;
+        b.addEventListener('click', () => {
+          state.activeGlyph = g.file;
+          applyGlyphStyle();
           renderSimSettingsTab();
         });
-        grid.appendChild(btn);
+        logoRow.appendChild(b);
       });
-    } else if (state.settingsTab === 'organize') {
-      const title = state.lang === 'zh' ? '顶栏与壁龛收纳管理' : 'Tucked & Menu Bar Items';
-      content.innerHTML = `<h4 class="sim-section-title">${title}</h4><div class="sim-org-list" id="simOrgList"></div>`;
-      const list = $('#simOrgList', content);
-      SIM_APPS.forEach((app) => {
-        const isTucked = state.tuckedIds.has(app.id);
-        const row = document.createElement('div');
-        row.className = 'sim-org-row';
-        row.innerHTML = `<span>${state.lang === 'zh' ? app.zh : app.en}</span>`;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'sim-org-btn';
-        btn.textContent = isTucked
-          ? (state.lang === 'zh' ? '放回顶栏' : 'Restore')
-          : (state.lang === 'zh' ? '收纳进壁龛' : 'Tuck');
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (isTucked) state.tuckedIds.delete(app.id);
-          else state.tuckedIds.add(app.id);
+
+      $$('#prefColorSeg button', content).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.logoColorMode = btn.dataset.cm;
+          applyGlyphStyle();
+          renderSimSettingsTab();
+        });
+      });
+
+      const swWrap = $('#prefSwatches', content);
+      if (swWrap) {
+        const list = state.logoColorMode === 'solid' ? SOLID_PRESETS : GRADIENT_PRESETS;
+        list.forEach((val) => {
+          const s = document.createElement('button');
+          s.type = 'button';
+          const sel = state.logoColorMode === 'solid' ? state.logoSolidColor === val : state.logoGradient === val;
+          s.className = `pref-swatch${sel ? ' is-selected' : ''}`;
+          s.style.background = val;
+          s.addEventListener('click', () => {
+            if (state.logoColorMode === 'solid') state.logoSolidColor = val;
+            else state.logoGradient = val;
+            applyGlyphStyle();
+            renderSimSettingsTab();
+          });
+          swWrap.appendChild(s);
+        });
+      }
+
+      $('#swHoverOpen', content)?.addEventListener('click', () => {
+        state.hoverOpen = !state.hoverOpen;
+        renderSimSettingsTab();
+      });
+      $('#swAutoCollapse', content)?.addEventListener('click', () => {
+        state.autoCollapse = !state.autoCollapse;
+        renderSimSettingsTab();
+      });
+      applyGlyphStyle();
+
+    } else if (state.settingsTab === 'appearance') {
+      content.innerHTML = `
+        <h4 class="pref-sec-title">${zh ? '悬浮壁龛' : 'Floating Alcove'}</h4>
+        <div class="pref-card">
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title">${zh ? '细腻描边边框' : 'Hairline Rim Border'}</span>
+              <span class="pref-row-sub">${zh ? '沿圆角与顶部三角箭头连续勾勒 0.5pt 光学轮廓' : 'Traces a continuous 0.5pt edge along panel & arrow'}</span>
+            </div>
+            <button type="button" class="mac-switch" id="swBorder" role="switch" aria-checked="${state.borderEnabled}"></button>
+          </div>
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title">${zh ? '柔和圆角阴影' : 'Soft Drop Shadow'}</span>
+              <span class="pref-row-sub">${zh ? '贴合面板与箭头轮廓的外廓悬浮阴影' : 'Soft exterior shadow matching the popover silhouette'}</span>
+            </div>
+            <button type="button" class="mac-switch" id="swShadow" role="switch" aria-checked="${state.shadowEnabled}"></button>
+          </div>
+          <div class="pref-skeleton-row">
+            <div class="skel-lines">
+              <div class="skel-bar" style="width:38%"></div>
+              <div class="skel-bar" style="width:62%;height:7px;opacity:0.7"></div>
+            </div>
+            <div class="skel-pill" style="width:76px;border-radius:6px"></div>
+          </div>
+          <div class="skel-note">${zh ? '原生 NSGlassEffectView 材质联动在 macOS 26/27 上自动同步系统强度' : 'Native NSGlassEffectView material syncs automatically on macOS 26/27'}</div>
+        </div>
+
+        <h4 class="pref-sec-title">${zh ? '排版与模块' : 'Layout & Modules'}</h4>
+        <div class="pref-card">
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title">${zh ? '网格列数' : 'Grid Columns'}</span>
+              <span class="pref-row-sub">${zh ? '实时调整右侧壁龛面板宽度与排列' : 'Adjusts alcove width and columns live'}</span>
+            </div>
+            <div class="mac-seg" id="prefColsSeg">
+              <button type="button" data-cols="3" class="${state.gridCols === '3' ? 'is-active' : ''}">3</button>
+              <button type="button" data-cols="4" class="${state.gridCols === '4' ? 'is-active' : ''}">4</button>
+              <button type="button" data-cols="5" class="${state.gridCols === '5' ? 'is-active' : ''}">5</button>
+              <button type="button" data-cols="single" class="${state.gridCols === 'single' ? 'is-active' : ''}">${zh ? '单行' : 'Row'}</button>
+            </div>
+          </div>
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title">${zh ? '显示应用名称' : 'Show App Names'}</span>
+              <span class="pref-row-sub">${zh ? '切换为单列名称列表视图' : 'Switches the alcove to single-column list'}</span>
+            </div>
+            <button type="button" class="mac-switch" id="swListMode" role="switch" aria-checked="${state.viewMode === 'list'}"></button>
+          </div>
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title">${zh ? '底部「主菜单栏」快拖区' : 'Bottom "Main Menu Bar" Strip'}</span>
+              <span class="pref-row-sub">${zh ? '在壁龛内展示可见主栏图标，支持上下互拖收纳' : 'Shows visible top-bar apps inside alcove for quick drag'}</span>
+            </div>
+            <button type="button" class="mac-switch" id="swMainStrip" role="switch" aria-checked="${state.showMainBarStrip}"></button>
+          </div>
+        </div>
+      `;
+
+      $('#swBorder', content)?.addEventListener('click', () => {
+        state.borderEnabled = !state.borderEnabled;
+        renderSimulatedDesktop();
+        renderSimSettingsTab();
+      });
+      $('#swShadow', content)?.addEventListener('click', () => {
+        state.shadowEnabled = !state.shadowEnabled;
+        renderSimulatedDesktop();
+        renderSimSettingsTab();
+      });
+      $$('#prefColsSeg button', content).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.gridCols = btn.dataset.cols;
+          state.viewMode = 'grid';
           renderSimulatedDesktop();
           renderSimSettingsTab();
         });
-        row.appendChild(btn);
-        list.appendChild(row);
       });
+      $('#swListMode', content)?.addEventListener('click', () => {
+        state.viewMode = state.viewMode === 'list' ? 'grid' : 'list';
+        renderSimulatedDesktop();
+        renderSimSettingsTab();
+      });
+      $('#swMainStrip', content)?.addEventListener('click', () => {
+        state.showMainBarStrip = !state.showMainBarStrip;
+        renderSimulatedDesktop();
+        renderSimSettingsTab();
+      });
+
+    } else if (state.settingsTab === 'organize') {
+      content.innerHTML = `
+        <h4 class="pref-sec-title">${zh ? '顶栏与壁龛收纳状态（实时同步）' : 'Tucked & Menu Bar Items (Live)'}</h4>
+        <div class="pref-card" id="prefOrgCard"></div>
+        <h4 class="pref-sec-title">${zh ? '快捷操作' : 'Quick Gestures'}</h4>
+        <div class="pref-card">
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title">${zh ? '⌘ + 拖动顶栏图标' : '⌘ + Drag from Menu Bar'}</span>
+              <span class="pref-row-sub">${zh ? 'Niche 自动弹出壁龛，拖入面板松手即收纳隐藏' : 'Niche opens automatically — drop into the panel to tuck'}</span>
+            </div>
+          </div>
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title">${zh ? '向下拖出或右键图标' : 'Drag Out or ⌥ + Right-Click'}</span>
+              <span class="pref-row-sub">${zh ? '放回顶部主菜单栏，或在壁龛内自由拖拽排序' : 'Restore to main menu bar or reorder inside the alcove'}</span>
+            </div>
+          </div>
+        </div>
+      `;
+      const card = $('#prefOrgCard', content);
+      SIM_APPS.forEach((app) => {
+        const isTucked = state.tuckedOrder.includes(app.id);
+        const row = document.createElement('div');
+        row.className = 'pref-row';
+        row.innerHTML = `
+          <span style="display:inline-flex;align-items:center;gap:9px;">
+            <img src="${app.icon}" width="20" height="20" style="border-radius:5px" alt="" />
+            <span class="pref-row-title">${appLabel(app)}</span>
+          </span>
+        `;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'copy-pill';
+        btn.style.cssText = isTucked
+          ? 'background:var(--surface-tint);color:var(--ink);font-size:11px;padding:4px 10px;'
+          : 'background:#0071e3;color:#fff;font-size:11px;padding:4px 10px;';
+        btn.textContent = isTucked ? (zh ? '放回顶栏' : 'Restore') : (zh ? '收纳进壁龛' : 'Tuck');
+        btn.addEventListener('click', () => {
+          if (isTucked) restoreApp(app.id);
+          else tuckApp(app.id);
+        });
+        row.appendChild(btn);
+        card.appendChild(row);
+      });
+
+    } else if (state.settingsTab === 'permissions') {
+      content.innerHTML = `
+        <div class="pref-card">
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title" style="color:#1f9d55;">● ${zh ? '核心权限已就绪' : 'Core Permissions Ready'}</span>
+              <span class="pref-row-sub">${zh ? '零鼠标模拟隐藏、⌘ 拖入自动弹框与就地菜单展开均已激活。' : 'Zero-simulation hiding, ⌘+Drag auto-open, and in-place menus are active.'}</span>
+            </div>
+          </div>
+        </div>
+        <h4 class="pref-sec-title">${zh ? '系统权限' : 'System Permissions'}</h4>
+        <div class="pref-card">
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title">${zh ? '辅助功能' : 'Accessibility'}</span>
+              <span class="pref-row-sub">${zh ? '发现顶栏图标、⌘ 拖入自动弹框与就地展开菜单' : 'Discovers menu bar items, ⌘+Drag & in-place menus'}</span>
+            </div>
+            <span class="perm-ok-pill">${zh ? '已授权' : 'Granted'}</span>
+          </div>
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title">${zh ? '原生隐藏权限' : 'Native Hide Access'}</span>
+              <span class="pref-row-sub">${zh ? 'macOS 27 原生按应用隐藏，零鼠标打扰' : 'Per-app native hiding on macOS 27+'}</span>
+            </div>
+            <span class="perm-ok-pill">${zh ? '已就绪' : 'Ready'}</span>
+          </div>
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title">${zh ? '屏幕录制' : 'Screen Recording'}</span>
+              <span class="pref-row-sub">${zh ? '仅清透玻璃自适应文字配色需要，可选' : 'Optional — adapts glass text contrast'}</span>
+            </div>
+            <span class="perm-ok-pill">${zh ? '可选' : 'Optional'}</span>
+          </div>
+        </div>
+      `;
     } else {
-      const title = state.lang === 'zh' ? '系统权限状态' : 'System Permissions';
-      const granted = state.lang === 'zh' ? '已授权' : 'Granted';
-      const rows = [
-        [state.lang === 'zh' ? '辅助功能' : 'Accessibility', granted],
-        [state.lang === 'zh' ? '原生隐藏 (macOS 27+)' : 'Native Hide (macOS 27+)', granted],
-        [state.lang === 'zh' ? '屏幕录制（可选）' : 'Screen Recording (Optional)', granted]
-      ];
-      content.innerHTML = `<h4 class="sim-section-title">${title}</h4><div class="sim-org-list">${rows
-        .map(([k, v]) => `<div class="sim-org-row"><span>${k}</span><span style="color:#29b866;font-weight:700;font-size:11.5px;">● ${v}</span></div>`)
-        .join('')}</div>`;
+      content.innerHTML = `
+        <div class="pref-card">
+          <div class="pref-row" style="padding:14px;">
+            <span style="display:inline-flex;align-items:center;gap:12px;">
+              <img src="assets/icon.png" width="44" height="44" alt="" />
+              <span class="pref-row-text">
+                <span class="pref-row-title" style="font-size:15px;font-weight:700;">Niche</span>
+                <span class="pref-row-sub">${zh ? '版本' : 'Version'} <span class="release-version-text">${FALLBACK_RELEASE.version}</span> · Pure AppKit · ~19.6 MB</span>
+              </span>
+            </span>
+            <span class="perm-ok-pill">${zh ? '已是最新' : 'Up to date'}</span>
+          </div>
+          <div class="pref-skeleton-row">
+            <div class="skel-lines">
+              <div class="skel-bar" style="width:46%"></div>
+              <div class="skel-bar" style="width:72%;height:7px;opacity:0.7"></div>
+            </div>
+            <div class="skel-pill" style="width:62px;border-radius:6px"></div>
+          </div>
+          <div class="skel-note">${zh ? '自动检查 GitHub Releases、SHA-256 校验与原子更新在原生应用中可用' : 'Automatic GitHub Release checks, SHA-256 verification & atomic swap run in the native app'}</div>
+        </div>
+      `;
     }
   }
 
@@ -606,6 +1209,35 @@
     const win = $('#simSettings');
     if (win) win.hidden = !open;
     if (open) renderSimSettingsTab();
+  }
+
+  // Draggable Settings Window by titlebar (just like real macOS!)
+  function initDraggableSettingsWindow() {
+    const handle = $('#simPrefDragHandle');
+    const win = $('#simSettings');
+    const stage = $('#macScreen');
+    if (!handle || !win || !stage) return;
+
+    let moving = false, sx = 0, sy = 0, origL = 28, origT = 48;
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      moving = true;
+      sx = e.clientX;
+      sy = e.clientY;
+      origL = win.offsetLeft;
+      origT = win.offsetTop;
+      handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener('pointermove', (e) => {
+      if (!moving) return;
+      const maxL = Math.max(8, stage.clientWidth - win.offsetWidth - 8);
+      const maxT = Math.max(36, stage.clientHeight - win.offsetHeight - 16);
+      const nl = Math.max(8, Math.min(maxL, origL + (e.clientX - sx)));
+      const nt = Math.max(36, Math.min(maxT, origT + (e.clientY - sy)));
+      win.style.left = `${nl}px`;
+      win.style.top = `${nt}px`;
+    });
+    handle.addEventListener('pointerup', () => { moving = false; });
   }
 
   // Clipboard helper
@@ -654,7 +1286,7 @@
 
   async function hydrateLatestRelease() {
     applyReleaseData(FALLBACK_RELEASE);
-    const KEY = 'niche-latest-release-v2';
+    const KEY = 'niche-latest-release-v3';
     try {
       const raw = sessionStorage.getItem(KEY);
       if (raw) {
@@ -692,7 +1324,6 @@
     } catch (e) {}
   }
 
-  // Scroll effects: sticky header shadow, wallpaper parallax, reveal observer
   function initMotion() {
     const header = $('#siteHeader');
     const wp = $('#macWallpaper');
@@ -742,55 +1373,53 @@
     setInterval(updateClock, 30000);
     hydrateLatestRelease();
     initMotion();
+    initDraggableSettingsWindow();
 
     window.addEventListener('resize', alignArrow);
+    window.addEventListener('pointermove', onGlobalPointerMove);
+    window.addEventListener('pointerup', onGlobalPointerUp);
 
     $$('.lang-btn').forEach((b) => b.addEventListener('click', () => applyLanguage(b.dataset.langChoice)));
+    $('#themeToggle')?.addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark'));
 
-    const themeBtn = $('#themeToggle');
-    if (themeBtn) themeBtn.addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark'));
-
-    // Simulated Niche trigger in top bar & Dock
+    // Niche menu bar trigger (click + optional hover-open from Settings!)
     const trigger = $('#nicheTrigger');
     if (trigger) {
       trigger.addEventListener('click', (e) => {
         e.stopPropagation();
         setPanelOpen(!state.panelOpen);
       });
-    }
-
-    const dockNiche = $('#dockNicheBtn');
-    if (dockNiche) {
-      dockNiche.addEventListener('click', (e) => {
-        e.stopPropagation();
-        setPanelOpen(true);
+      trigger.addEventListener('mouseenter', () => {
+        if (state.hoverOpen && !state.panelOpen) setPanelOpen(true);
       });
     }
 
-    // Grid <-> List View Toggle inside simulated Niche panel
-    const viewToggle = $('#npViewToggle');
-    if (viewToggle) {
-      viewToggle.addEventListener('click', (e) => {
-        e.stopPropagation();
-        closeMirroredMenu();
-        state.viewMode = state.viewMode === 'grid' ? 'list' : 'grid';
-        renderSimulatedDesktop();
-      });
-    }
+    $('#dockNicheBtn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setPanelOpen(true);
+    });
 
-    // Settings gear inside simulated Niche panel
-    const settingsBtn = $('#npSettingsBtn');
-    if (settingsBtn) {
-      settingsBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        setSettingsOpen(!state.settingsOpen);
-      });
-    }
+    $('#dockSettingsBtn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setSettingsOpen(!state.settingsOpen);
+    });
 
-    const closeSim = $('#closeSimSettings');
-    if (closeSim) closeSim.addEventListener('click', () => setSettingsOpen(false));
+    $('#npViewToggle')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeMirroredMenu();
+      state.viewMode = state.viewMode === 'grid' ? 'list' : 'grid';
+      renderSimulatedDesktop();
+      if (state.settingsOpen && state.settingsTab === 'appearance') renderSimSettingsTab();
+    });
 
-    $$('.sim-tab').forEach((tab) => {
+    $('#npSettingsBtn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setSettingsOpen(!state.settingsOpen);
+    });
+
+    $('#closeSimSettings')?.addEventListener('click', () => setSettingsOpen(false));
+
+    $$('.sim-tb-btn').forEach((tab) => {
       tab.addEventListener('click', (e) => {
         e.stopPropagation();
         state.settingsTab = tab.dataset.simTab;
@@ -798,25 +1427,24 @@
       });
     });
 
-    // Cluttered Bar <-> Tuck into Niche demo button in Dock
-    const clutterToggle = $('#barModeToggleBtn');
-    if (clutterToggle) {
-      clutterToggle.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const allTucked = state.tuckedIds.size === SIM_APPS.length;
-        if (allTucked) {
-          state.tuckedIds.clear();
-          setPanelOpen(false);
-        } else {
-          SIM_APPS.forEach((a) => state.tuckedIds.add(a.id));
-          setPanelOpen(true);
-        }
-        renderSimulatedDesktop();
-        if (state.settingsOpen && state.settingsTab === 'organize') renderSimSettingsTab();
-      });
-    }
+    // Cluttered Bar <-> Tuck All demo button in Dock
+    $('#barModeToggleBtn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const mostlyTucked = state.tuckedOrder.length >= state.mainBarOrder.length;
+      if (mostlyTucked) {
+        state.mainBarOrder = SIM_APPS.map((a) => a.id);
+        state.tuckedOrder = [];
+        setPanelOpen(false);
+      } else {
+        state.tuckedOrder = SIM_APPS.slice(0, 10).map((a) => a.id);
+        state.mainBarOrder = SIM_APPS.slice(10).map((a) => a.id);
+        setPanelOpen(true);
+      }
+      renderSimulatedDesktop();
+      if (state.settingsOpen && state.settingsTab === 'organize') renderSimSettingsTab();
+    });
 
-    // Interactive DMG "DRAG ->" animation button
+    // DMG DRAG demo animation
     const dragBtn = $('#dmgDragDemoBtn');
     const dmgStage = $('#dmgStage');
     if (dragBtn && dmgStage) {
@@ -827,19 +1455,14 @@
       });
     }
 
-    // Copy buttons
-    const copyPrimary = $('#copyPrimaryCmd');
-    if (copyPrimary) {
-      copyPrimary.addEventListener('click', () => {
-        const code = $('#xattrCmd');
-        if (code) copyText(code.textContent.trim(), copyPrimary);
-      });
-    }
+    $('#copyPrimaryCmd')?.addEventListener('click', () => {
+      const code = $('#xattrCmd');
+      if (code) copyText(code.textContent.trim(), $('#copyPrimaryCmd'));
+    });
 
-    const copySudo = $('#copySudoCmd');
-    if (copySudo) {
-      copySudo.addEventListener('click', () => copyText(copySudo.dataset.copyText || '', copySudo));
-    }
+    $('#copySudoCmd')?.addEventListener('click', () => {
+      copyText($('#copySudoCmd').dataset.copyText || '', $('#copySudoCmd'));
+    });
 
     document.addEventListener('click', () => closeMirroredMenu());
     document.addEventListener('keydown', (e) => {
@@ -847,6 +1470,15 @@
         if (state.activeMenuApp) closeMirroredMenu();
         else if (state.settingsOpen) setSettingsOpen(false);
         else if (state.panelOpen) setPanelOpen(false);
+      }
+      if (state.settingsOpen && e.metaKey) {
+        const tabs = ['general', 'appearance', 'organize', 'permissions', 'about'];
+        const idx = Number(e.key) - 1;
+        if (idx >= 0 && idx < tabs.length) {
+          e.preventDefault();
+          state.settingsTab = tabs[idx];
+          renderSimSettingsTab();
+        }
       }
     });
   }
