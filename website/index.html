@@ -200,6 +200,7 @@
                 title="Click or drag icons here to tuck into Niche"
               >
                 <span class="glyph-mask" id="menubarGlyph" style="--glyph-url: url('assets/icons/Niche-Peek.svg')"></span>
+                <span class="mb-niche-dot" id="menubarUnreadDot" aria-hidden="true"></span>
               </button>
 
               <!-- Native macOS Status Icons -->
@@ -305,26 +306,30 @@
                 <span class="sim-pref-spacer"></span>
               </div>
 
-              <!-- Exact 5-Tab Centered NSToolbar (.preference iconAndLabel style!) -->
+              <!-- Exact 6-Tab Centered NSToolbar (.preference iconAndLabel style!) -->
               <div class="sim-toolbar" role="tablist" aria-label="Settings Panes">
                 <button type="button" class="sim-tb-btn is-active" data-sim-tab="general" role="tab" aria-selected="true">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
                   <span data-i18n="sim.tabGeneral">General</span>
                 </button>
                 <button type="button" class="sim-tb-btn" data-sim-tab="appearance" role="tab" aria-selected="false">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18.37 2.63L14 7l-1.59-1.59a2 2 0 0 0-2.82 0L8 7l9 9 1.59-1.59a2 2 0 0 0 0-2.82L17 10l4.37-4.37a2.12 2.12 0 1 0-3-3z"/><path d="M9 8c-2 3-4 3.5-7 4l8 10c2-1 6-5 6-7"/></svg>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18.37 2.63L14 7l-1.59-1.59a2 2 0 0 0-2.82 0L8 7l9 9 1.59-1.59a2 2 0 0 0 0-2.82L17 10l4.37-4.37a2.12 2.12 0 1 0-3-3z"/><path d="M9 8c-2 3-4 3.5-7 4l8 10c2-1 6-5 6-7"/></svg>
                   <span data-i18n="sim.tabAppearance">Appearance</span>
                 </button>
                 <button type="button" class="sim-tb-btn" data-sim-tab="organize" role="tab" aria-selected="false">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
                   <span data-i18n="sim.tabOrganize">Organize</span>
                 </button>
+                <button type="button" class="sim-tb-btn" data-sim-tab="ignore" role="tab" aria-selected="false">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                  <span data-i18n="sim.tabIgnore">Ignore</span>
+                </button>
                 <button type="button" class="sim-tb-btn" data-sim-tab="permissions" role="tab" aria-selected="false">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
                   <span data-i18n="sim.tabPerms">Permissions</span>
                 </button>
                 <button type="button" class="sim-tb-btn" data-sim-tab="about" role="tab" aria-selected="false">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
                   <span data-i18n="sim.tabAbout">About</span>
                 </button>
               </div>
@@ -357,7 +362,7 @@
 
         <p class="interactive-hint">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 1.5l10.5 6.2-4.8 1.2-2.2 4.6L3 1.5z"/></svg>
-          <span data-i18n="demo.psst">Psst… drag icons between the top bar and Niche, reorder inside Niche, or open the 5-tab Settings!</span>
+          <span data-i18n="demo.psst">Psst… drag icons between the top bar and Niche, reorder inside Niche, or open the 6-tab Settings!</span>
         </p>
         <p class="preview-disclaimer" data-i18n="demo.disclaimer">
           Note: This interactive preview may not reflect the latest release in real time; please refer to the downloaded macOS app.
@@ -388,8 +393,8 @@
               <line x1="17" y1="36" x2="34" y2="36" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" opacity="0.35"/>
             </svg>
           </div>
-          <h2 data-i18n="feat.2t">One quiet icon</h2>
-          <p data-i18n="feat.2d">No extra divider arrows, no notch clipping — reclaim the breathing room at the top.</p>
+          <h2 data-i18n="feat.2t">One icon, unread badges</h2>
+          <p data-i18n="feat.2d">No divider arrows, no notch clipping — surface unread red badges even while apps stay tucked.</p>
         </article>
 
         <article class="feat-item reveal">
@@ -399,8 +404,8 @@
               <path d="M50 48H22M50 48l-7-7M50 48l-7 7" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" class="drag-bot"/>
             </svg>
           </div>
-          <h2 data-i18n="feat.3t">⌘+Drag &amp; in-place menus</h2>
-          <p data-i18n="feat.3d">Drag icons straight between the menu bar and Niche, and open app menus right in place.</p>
+          <h2 data-i18n="feat.3t">Live drag &amp; quiet clicks</h2>
+          <p data-i18n="feat.3d">Drag between top bar and Niche with live slot preview, ignore unwanted apps, and open menus cleanly.</p>
         </article>
 
         <article class="feat-item reveal">

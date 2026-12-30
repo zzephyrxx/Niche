@@ -530,6 +530,7 @@ html[lang="zh-CN"] .hero-h1 {
 }
 
 .mb-niche-btn {
+  position: relative;
   border: 0;
   background: transparent;
   width: 28px;
@@ -543,6 +544,19 @@ html[lang="zh-CN"] .hero-h1 {
   transition: background-color 0.15s ease;
 }
 .mb-niche-btn:hover, .mb-niche-btn.is-open { background: rgba(255, 255, 255, 0.22); }
+
+.mb-niche-dot {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ff453a;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+.mb-niche-dot[hidden] { display: none; }
 
 .mb-sys-icon { display: inline-flex; align-items: center; opacity: 0.94; }
 .mb-clock { font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: -0.01em; margin-left: 2px; }
@@ -743,6 +757,26 @@ html[lang="zh-CN"] .hero-h1 {
   pointer-events: none;
 }
 .niche-panel[data-view="list"] .np-tile-badge { position: static; margin-left: auto; order: 3; }
+
+/* v0.2.0 Unread Red Notification Badge */
+.np-unread-badge {
+  position: absolute;
+  top: 0px;
+  right: 4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3.5px;
+  border-radius: 999px;
+  background: #ff3b30;
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+.niche-panel[data-view="list"] .np-unread-badge { position: static; margin-left: auto; order: 3; }
 
 .np-tile-name {
   display: none;
@@ -949,19 +983,19 @@ html[lang="zh-CN"] .hero-h1 {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 3px;
 }
 
 .sim-tb-btn {
   border: 0;
   background: transparent;
-  padding: 5px 12px 4px;
+  padding: 5px 9px 4px;
   border-radius: 8px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 500;
   color: var(--ink-secondary);
   transition: background-color 0.14s ease, color 0.14s ease;

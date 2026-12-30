@@ -9,7 +9,7 @@
 极致轻量、纯原生 AppKit 打造的 macOS 菜单栏收纳与液态玻璃隐藏工具（支持 macOS 15 Sequoia – macOS 27 Golden Gate）。
 
 <p>
-  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://zzephyrxx.github.io/Niche/">官方网站</a>
+  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://zzephyrxx.github.io/Niche/">官方网站</a> · <a href="CHANGELOG.md">更新日志</a>
 </p>
 
 <p>
@@ -50,31 +50,22 @@
   <table>
     <tr>
       <td align="center" width="50%">
-        <img src="assets/screenshots/alcove-light-zh.png" alt="Niche 悬浮液态玻璃壁龛（浅色）" width="100%" /><br />
-        <sub><strong>液态玻璃悬浮壁龛 · 浅色模式</strong></sub>
+        <img src="assets/screenshots/alcove-light.png" alt="Niche 悬浮液态玻璃壁龛（浅色）" width="100%" /><br />
+        <sub><strong>液态玻璃悬浮壁龛 · 浅色模式</strong>（未读红点 &amp; 顶栏更新微胶囊）</sub>
       </td>
       <td align="center" width="50%">
-        <img src="assets/screenshots/alcove-dark-zh.png" alt="Niche 悬浮液态玻璃壁龛（深色）" width="100%" /><br />
+        <img src="assets/screenshots/alcove-dark.png" alt="Niche 悬浮液态玻璃壁龛（深色）" width="100%" /><br />
         <sub><strong>液态玻璃悬浮壁龛 · 深色模式</strong></sub>
       </td>
     </tr>
-  </table>
-</p>
-
-<p align="center">
-  <table>
     <tr>
-      <td align="center" width="33.3%">
-        <img src="assets/screenshots/settings-general-zh.png" alt="Niche 设置 — 常规" width="100%" /><br />
-        <sub><strong>常规</strong> · 顶栏图标预览与即时中英切换</sub>
+      <td align="center" width="50%">
+        <img src="assets/screenshots/settings-appearance.png" alt="Niche 6 页设置 — 外观" width="100%" /><br />
+        <sub><strong>外观</strong> · 液态玻璃材质、一行铺平与图标间距</sub>
       </td>
-      <td align="center" width="33.3%">
-        <img src="assets/screenshots/settings-appearance-zh.png" alt="Niche 设置 — 外观" width="100%" /><br />
-        <sub><strong>外观</strong> · 原生液态玻璃材质与灵活网格</sub>
-      </td>
-      <td align="center" width="33.3%">
-        <img src="assets/screenshots/settings-about-zh.png" alt="Niche 设置 — 关于与自动更新" width="100%" /><br />
-        <sub><strong>关于</strong> · 内置 GitHub Release 自动更新</sub>
+      <td align="center" width="50%">
+        <img src="assets/screenshots/settings-ignore.png" alt="Niche 6 页设置 — 忽略应用" width="100%" /><br />
+        <sub><strong>忽略</strong> · 左右双栏拖拽排除不需要管理的应用</sub>
       </td>
     </tr>
   </table>
@@ -96,23 +87,22 @@ macOS 顶部菜单栏里常常堆满输入法、截图工具、显示器亮度�
 ## ✨ 核心特性
 
 - **零鼠标模拟原生隐藏（macOS 27+）**
-  - 接入 macOS 27 原生按应用菜单栏可见性配置，收纳时由系统隐藏图标，无需额外的 `»` 分隔符；macOS 15–26 自动回退兼容模式。
-- **原生液态玻璃主题 · 同步系统强度**
-  - 原生采用 macOS 26/27 `NSGlassEffectView`，一体勾勒圆角面板与顶部突出三角箭头，实时联动系统 `NSGlassTintAmount` 液态玻璃程度与「降低透明度」；提供 `跟随系统` / `清透玻璃` / `柔雾微透` 三档材质。
-- **无框悬浮图标、实时退出同步 & 原生输入法支持**
-  - 收纳栏统一使用 2× Retina 原色应用图标，并通过内核 `kqueue` 实时监听应用退出——在壁龛内退出应用后图标即刻消失，无需重开面板。
-  - 一等支持系统与第三方输入法（`TextInputMenuAgent`），直接读取系统 `TISInputSource` 原生应用/菜单栏图标（零自绘），点击即在图标处就地切换。
-- **在收纳栏图标下方展开菜单**
-  - 左键、右键和 Control 点按直接转发给对应菜单栏图标；`⌥` + 右键打开 Niche 的分组与收纳管理菜单。
-  - 可读取的标准文字菜单在被点击图标下方直接展开，子菜单按需读取；允许移动的独立弹窗自动对齐图标边缘；无法移动或完整镜像的自定义面板保留在应用原位置，关闭后自动收回。
-- **直觉化双向拖拽与轻量分组**
-  - 按住 `⌘` 从顶栏直接拖入壁龛，或从底部「主菜单栏」区拖入即可隐藏；拖至释放区、下方主栏或顶栏即放回。
-  - 支持自由拖拽排序、自定义分组与原子化 JSON 持久化（`~/Library/Application Support/Niche/layout.json`）。
-- **内置 GitHub Release 自动更新**
-  - 纯 Foundation 实现的轻量更新器，零第三方框架依赖：自动检测 `zzephyrxx/Niche` 新版本、校验 SHA-256，并支持原子替换与自动重启（异常时自动回滚）。
-- **宽敞简约的 5 页偏好设置 & 中英双语即时切换**
-  - 提供「常规 / 外观 / 整理 / 权限 / 关于」五页设置，内置 9 款极简 SVG 顶栏图标实时预览与悬浮壁龛效果预览。
-  - 默认跟随 macOS 系统语言，并支持在「设置 → 常规」中即时切换 **简体中文 / English**（无需重启 Niche）；关闭设置窗即刻释放内存。
+  - 接入 macOS 27 原生按应用菜单栏可见性配置，支持仅授权单个配置文件（免完全磁盘访问），无需额外 `»` 分隔符；macOS 15–26 自动回退兼容模式。
+- **原生液态玻璃 & 灵活排版**
+  - 原生采用 macOS 26/27 `NSGlassEffectView`，一体勾勒圆角面板与顶部突出三角箭头，实时联动系统 `NSGlassTintAmount` 与「降低透明度」（`跟随系统` / `清透玻璃` / `柔雾微透`）；新增 **图标间距**（紧贴 / 紧凑 / 标准）、真正的 **一行** 铺平模式与 **清爽界面** 开关。
+- **隐藏应用未读红点、实时退出同步 & 原生输入法**
+  - 微信、QQ、邮件等应用收纳后仍在图标右上角显示未读红点数字，并支持在顶栏 Niche 图标上叠加自适应深浅模式的细微红点提醒。
+  - 通过内核 `kqueue` 实时监听应用退出（退出即消失）；一等支持系统与第三方输入法（`TISInputSource`）就地切换。
+- **更安静的就地点击 & 稳妥弹窗处理**
+  - 左键、右键与 Control 点按更直接安静，弹窗展开期间稳妥置顶不提前关闭；支持 `⌥ + 左键` / `⇧ + 单击` 透传唤出高级菜单，`⌥ + 右键` 打开 Niche 管理菜单。
+- **实时腾位拖拽排序、轻量分组 & 忽略应用页**
+  - 按住 `⌘` 从顶栏直接拖入壁龛（可在设置中自由开关），分组内/跨分组及拖回底部 **「顶栏显示」** 区均支持实时空位预览并落位排序。
+  - 新增独立 **设置 → 忽略** 双栏管理页，支持拖拽或点 `+` 选取 `.app` 排除不需要显示的应用，壁龛内亦支持 `⌥ + 右键` 一键忽略。
+- **暂停隐藏、安全重启 & 内置自动更新**
+  - 右键顶栏 Niche 图标可一键 **暂停隐藏** 或 **重启 Niche**；退出后按住 `Option (⌥)` 启动可随时应急恢复全部隐藏图标。
+  - 纯 Foundation 更新器有新版时在壁龛顶栏亮起轻量 `↑ vX.Y.Z` 微胶囊（右键可暂不提示），自动校验 SHA-256 并支持原子替换与回滚。
+- **宽敞简约的 6 页偏好设置 & 中英双语即时切换**
+  - 提供「常规 / 外观 / 整理 / 忽略 / 权限 / 关于」六页设置，默认跟随系统语言并支持免重启即时切换中英文，关闭设置窗即刻释放内存。
 
 ---
 
@@ -164,11 +154,12 @@ Niche 坚持 **100% 本地优先**，无任何埋点、统计或数据收集。�
 
 | 操作 | 效果 |
 | :--- | :--- |
-| **点击顶栏 Niche 图标** | 在菜单栏下方展开 / 收起液态玻璃壁龛面板 |
-| **左键 / 右键 / Control 点按图标** | 将点击操作直接转发给原菜单栏应用 |
-| **`⌥` + 右键点按图标** | 打开 Niche 分组与收纳管理菜单 |
-| **按住 `⌘` 从顶栏拖入 Niche** | 将顶栏应用图标直接收纳进壁龛 |
-| **将图标拖出至释放区 / 主栏** | 将应用图标放回顶部主菜单栏 |
+| **点击 / 悬停顶栏 Niche 图标** | 点击固定常显直到点击外部；悬停用于随手查看、移开自动收起 |
+| **右键顶栏 Niche 图标** | 快速 **暂停隐藏**、**重启 Niche** 或打开偏好设置 |
+| **左键 / 右键 / Control 点按图标** | 转发点击给原应用；`⌥ + 左键` / `⇧ + 单击` 透传唤出高级菜单 |
+| **`⌥` + 右键点按图标** | 打开 Niche 分组、放回顶栏与 **在 Niche 中忽略** 菜单 |
+| **按住 `⌘` 从顶栏拖入 Niche** | 自动展开壁龛收纳；壁龛内或底部 **「顶栏显示」** 区均支持实时空位预览排序 |
+| **按住 `Option (⌥)` 启动 Niche** | 应急恢复全部被隐藏的菜单栏图标 |
 
 ---
 
@@ -206,7 +197,7 @@ Niche/
 ├── Sources/
 │   ├── NicheCore/            # 数据模型、分组排序、原子 JSON 持久化、ControlCenter plist 编解码、Release 解析模型
 │   ├── NicheMenuBarEngine/   # macOS 27 原生隐藏、AX 发现、菜单就地镜像、TIS 输入法桥接、GitHub 自动更新器
-│   ├── NicheUI/              # 纯 AppKit 液态玻璃壁龛面板、悬浮图标网格/列表、5 页偏好设置窗口
+│   ├── NicheUI/              # 纯 AppKit 液态玻璃壁龛面板、悬浮图标网格/列表、6 页偏好设置窗口
 │   └── NicheApp/             # 应用生命周期、登录自启与 --self-test 自检
 ├── Tests/
 │   └── NicheCoreTests/       # Swift Testing 单元测试与交互测试套件

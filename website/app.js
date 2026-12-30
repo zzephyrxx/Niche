@@ -42,7 +42,7 @@
     },
     {
       id: 'chatgpt', en: 'ChatGPT', zh: 'ChatGPT', icon: 'assets/apps/chatgpt.png',
-      stateKey: 'gptMode',
+      unread: '3', stateKey: 'gptMode',
       menu: [
         { id: 'chat', en: 'Open Companion Bar  ⌥Space', zh: '唤出伴随聊天气泡  ⌥Space' },
         { id: 'voice', en: 'Start Voice Chat', zh: '开始语音对话' },
@@ -175,19 +175,20 @@
       'demo.mainBarHint': 'Drag up to tuck',
       'demo.toggleClutter': 'Show Cluttered Bar',
       'demo.toggleTidy': 'Tuck All into Niche',
-      'demo.psst': 'Psst… drag any icon between the top menu bar and Niche, drag inside to reorder, or click the gear for 5-tab Settings!',
+      'demo.psst': 'Psst… drag any icon between the top menu bar and Niche, drag inside to reorder, or click the gear for 6-tab Settings!',
       'demo.disclaimer': 'Note: This interactive preview may not reflect the latest release in real time; please refer to the downloaded macOS app.',
       'sim.tabGeneral': 'General',
       'sim.tabAppearance': 'Appearance',
       'sim.tabOrganize': 'Organize',
+      'sim.tabIgnore': 'Ignore',
       'sim.tabPerms': 'Permissions',
       'sim.tabAbout': 'About',
       'feat.1t': 'Zero-simulation hiding',
-      'feat.1d': 'Native per-app menu bar visibility on macOS 27+ with automatic macOS 15–26 compatibility.',
-      'feat.2t': 'One quiet icon',
-      'feat.2d': 'No extra divider arrows, no notch clipping — reclaim the breathing room at the top.',
-      'feat.3t': '⌘+Drag & in-place menus',
-      'feat.3d': 'Drag icons straight between the menu bar and Niche, and open app menus right in place.',
+      'feat.1d': 'Native per-app menu bar visibility on macOS 27+ with single-file access & macOS 15–26 fallback.',
+      'feat.2t': 'One icon, unread badges',
+      'feat.2d': 'No divider arrows, no notch clipping — surface unread red badges even while apps stay tucked.',
+      'feat.3t': 'Live drag & quiet clicks',
+      'feat.3d': 'Drag between top bar and Niche with live slot preview, ignore unwanted apps, and open menus cleanly.',
       'feat.4t': 'Pure native app',
       'feat.4d': '100% Pure AppKit & Swift 6. Zero Electron, zero telemetry, feather-light footprint.',
       'dmg.ribbon': 'Hide the clutter. Keep the calm.',
@@ -243,19 +244,20 @@
       'demo.mainBarHint': '向上拖入收纳',
       'demo.toggleClutter': '全部放回顶栏对比',
       'demo.toggleTidy': '一键全部收纳进 Niche',
-      'demo.psst': '真实可拖拽！按住顶栏图标直接拖进壁龛，或在壁龛内自由拖拽排序、向下拖出放回顶栏，点齿轮体验 5 页真实设置。',
+      'demo.psst': '真实可拖拽！按住顶栏图标直接拖进壁龛，或在壁龛内自由拖拽排序、向下拖出放回顶栏，点齿轮体验 6 页真实设置。',
       'demo.disclaimer': '注：此处为网页交互预览，最新版本的界面与效果可能尚未实时更新至此，请以实际下载版本为准。',
       'sim.tabGeneral': '常规',
       'sim.tabAppearance': '外观',
       'sim.tabOrganize': '整理',
+      'sim.tabIgnore': '忽略',
       'sim.tabPerms': '权限',
       'sim.tabAbout': '关于',
       'feat.1t': '零模拟原生隐藏',
-      'feat.1d': 'macOS 27+ 接入系统原生按应用隐藏配置，macOS 15–26 自动回退兼容模式。',
-      'feat.2t': '顶栏唯一图标',
-      'feat.2d': '无需多余 » 分隔符，彻底告别 MacBook 刘海屏裁切，让顶栏重回呼吸感。',
-      'feat.3t': '⌘ 拖拽与就地菜单',
-      'feat.3d': '按住 ⌘ 拖入顶栏图标即收纳、拖出即放回；轻点图标即可就地展开原应用菜单。',
+      'feat.1d': 'macOS 27+ 支持单文件授权原生按应用隐藏，macOS 15–26 自动回退兼容模式。',
+      'feat.2t': '唯一图标 · 未读红点',
+      'feat.2d': '告别多余分隔符与刘海裁切；收纳后依然可在壁龛与顶栏看到未读红点提醒。',
+      'feat.3t': '实时腾位拖拽与忽略',
+      'feat.3d': '拖拽排序实时预览空位，支持独立「忽略」页排除无关应用，点击更安静稳妥。',
       'feat.4t': '纯原生应用',
       'feat.4d': '100% 纯 AppKit + Swift 6 打造，无 Electron 负担、无任何数据埋点，轻盈克制。',
       'dmg.ribbon': '藏起杂乱，保留从容。',
@@ -300,6 +302,7 @@
     borderEnabled: true,
     shadowEnabled: true,
     showMainBarStrip: true,
+    showBadges: true,
     hoverOpen: false,
     autoCollapse: false,
     logoColorMode: 'mono', // 'mono' | 'solid' | 'gradient'
@@ -312,6 +315,7 @@
     // Ordered arrays for authentic live reordering & drag-and-drop!
     tuckedOrder: ['input', 'chatgpt', 'gemini', 'clash', 'ghostty', 'localsend', 'maccy', 'monitor', 'stats', 'pixpin'],
     mainBarOrder: ['iina', 'keka', 'dockdoor', 'obsidian'],
+    ignoredIds: new Set(),
     demoValues: {
       inputMode: 'pinyin', gptMode: 'chat', geminiMode: 'ask', clashMode: 'rule',
       ghosttyMode: 'quick', lsMode: 'recv', maccyMode: 'cmd', monMode: '75',
@@ -673,8 +677,15 @@
   // ========================================================================
 
   function renderSimulatedDesktop() {
-    const tucked = state.tuckedOrder.map((id) => appById[id]).filter(Boolean);
-    const visible = state.mainBarOrder.map((id) => appById[id]).filter(Boolean);
+    const tucked = state.tuckedOrder.filter((id) => !state.ignoredIds.has(id)).map((id) => appById[id]).filter(Boolean);
+    const visible = state.mainBarOrder.filter((id) => !state.ignoredIds.has(id)).map((id) => appById[id]).filter(Boolean);
+
+    // Adaptive top-bar unread indicator dot (v0.2.0)
+    const dotEl = $('#menubarUnreadDot');
+    if (dotEl) {
+      const hasUnread = state.showBadges && tucked.some((a) => Boolean(a.unread));
+      dotEl.hidden = !hasUnread;
+    }
 
     // 1. Top macOS Menu Bar live draggable apps
     const liveWrap = $('#mbLiveApps');
@@ -748,6 +759,13 @@
           b.className = 'np-tile-badge';
           b.textContent = app.badge;
           btn.appendChild(b);
+        }
+
+        if (state.showBadges && app.unread) {
+          const ub = document.createElement('span');
+          ub.className = 'np-unread-badge';
+          ub.textContent = app.unread;
+          btn.appendChild(ub);
         }
 
         const name = document.createElement('span');
@@ -846,6 +864,20 @@
     });
     menu.appendChild(releaseBtn);
 
+    const ignoreBtn = document.createElement('button');
+    ignoreBtn.type = 'button';
+    ignoreBtn.className = 'mirror-item';
+    ignoreBtn.textContent = state.lang === 'zh' ? '在 Niche 中忽略' : 'Ignore in Niche';
+    ignoreBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeMirroredMenu();
+      state.ignoredIds.add(app.id);
+      renderSimulatedDesktop();
+      setFooterStatus(state.lang === 'zh' ? `已忽略「${app.zh}」` : `Ignored ${app.en}`);
+      if (state.settingsOpen && (state.settingsTab === 'ignore' || state.settingsTab === 'organize')) renderSimSettingsTab();
+    });
+    menu.appendChild(ignoreBtn);
+
     const tRect = tileEl.getBoundingClientRect();
     const pRect = panel.getBoundingClientRect();
     const left = Math.max(8, Math.min(pRect.width - 212, tRect.left - pRect.left - 8));
@@ -867,6 +899,7 @@
       general: zh ? '常规' : 'General',
       appearance: zh ? '外观' : 'Appearance',
       organize: zh ? '整理' : 'Organize',
+      ignore: zh ? '忽略' : 'Ignore',
       permissions: zh ? '权限' : 'Permissions',
       about: zh ? '关于' : 'About'
     };
@@ -927,6 +960,13 @@
               <span class="pref-row-sub">${zh ? '关闭后壁龛保持常开，适合连续操作多个后台应用' : 'Keep open when disabled for multiple interactions'}</span>
             </div>
             <button type="button" class="mac-switch" id="swAutoCollapse" role="switch" aria-checked="${state.autoCollapse}"></button>
+          </div>
+          <div class="pref-row">
+            <div class="pref-row-text">
+              <span class="pref-row-title">${zh ? '透出隐藏应用未读红点' : 'Show Hidden App Badges'}</span>
+              <span class="pref-row-sub">${zh ? '收纳后仍显示未读红点数字，并在顶栏叠加细微提示红点' : 'Display unread badges on tucked icons & menu bar dot'}</span>
+            </div>
+            <button type="button" class="mac-switch" id="swShowBadges" role="switch" aria-checked="${state.showBadges}"></button>
           </div>
         </div>
 
@@ -991,6 +1031,11 @@
       });
       $('#swAutoCollapse', content)?.addEventListener('click', () => {
         state.autoCollapse = !state.autoCollapse;
+        renderSimSettingsTab();
+      });
+      $('#swShowBadges', content)?.addEventListener('click', () => {
+        state.showBadges = !state.showBadges;
+        renderSimulatedDesktop();
         renderSimSettingsTab();
       });
       applyGlyphStyle();
@@ -1129,6 +1174,40 @@
         card.appendChild(row);
       });
 
+    } else if (state.settingsTab === 'ignore') {
+      content.innerHTML = `
+        <h4 class="pref-sec-title">${zh ? '忽略的应用（不显示也不隐藏）' : 'Ignored Apps (Never Shown or Hidden)'}</h4>
+        <div class="pref-card" id="prefIgnoreCard"></div>
+        <div class="skel-note" style="border:0;padding:0 4px;">${zh ? '适合排除已在应用内关闭菜单栏图标但仍被系统检测的程序；原生客户端支持左右双栏拖拽与 + 选取任意 .app。' : 'Exclude apps you do not want Niche to manage; native app adds dual-column drag-and-drop and a + .app picker.'}</div>
+      `;
+      const card = $('#prefIgnoreCard', content);
+      SIM_APPS.forEach((app) => {
+        const isIgnored = state.ignoredIds.has(app.id);
+        const row = document.createElement('div');
+        row.className = 'pref-row';
+        row.innerHTML = `
+          <span style="display:inline-flex;align-items:center;gap:9px;opacity:${isIgnored ? '0.52' : '1'};">
+            <img src="${app.icon}" width="20" height="20" style="border-radius:5px" alt="" />
+            <span class="pref-row-title">${appLabel(app)}</span>
+          </span>
+        `;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'copy-pill';
+        btn.style.cssText = isIgnored
+          ? 'background:#0071e3;color:#fff;font-size:11px;padding:4px 10px;'
+          : 'background:var(--surface-tint);color:var(--ink);font-size:11px;padding:4px 10px;';
+        btn.textContent = isIgnored ? (zh ? '移出忽略' : 'Unignore') : (zh ? '忽略' : 'Ignore');
+        btn.addEventListener('click', () => {
+          if (isIgnored) state.ignoredIds.delete(app.id);
+          else state.ignoredIds.add(app.id);
+          renderSimulatedDesktop();
+          renderSimSettingsTab();
+        });
+        row.appendChild(btn);
+        card.appendChild(row);
+      });
+
     } else if (state.settingsTab === 'permissions') {
       content.innerHTML = `
         <div class="pref-card">
@@ -1257,11 +1336,34 @@
     } catch (e) {}
   }
 
-  // Live GitHub Latest Release Hydration
+  // Semantic version comparison so cached/older payloads NEVER downgrade Latest Release
+  let activeReleaseVersion = FALLBACK_RELEASE.version;
+
+  function parseSemver(tag) {
+    const clean = String(tag || '').trim().replace(/^v/i, '').split('-')[0];
+    const parts = clean.split('.').map((n) => parseInt(n, 10) || 0);
+    return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+  }
+
+  function compareSemver(a, b) {
+    const pa = parseSemver(a);
+    const pb = parseSemver(b);
+    for (let i = 0; i < 3; i += 1) {
+      if (pa[i] !== pb[i]) return pa[i] - pb[i];
+    }
+    return 0;
+  }
+
+  // Live GitHub Latest Release Hydration (same-origin release.json + GitHub API, never downgrades!)
   function applyReleaseData(data) {
-    if (!data) return;
+    if (!data || !data.version) return;
+    if (compareSemver(data.version, activeReleaseVersion) < 0) return;
+    activeReleaseVersion = data.version;
+
     $$('.release-version-text').forEach((el) => { el.textContent = data.version; });
-    $$('.release-size-text').forEach((el) => { el.textContent = data.sizeText; });
+    if (data.sizeText) {
+      $$('.release-size-text').forEach((el) => { el.textContent = data.sizeText; });
+    }
     ['#heroDownloadBtn', '#cardDownloadBtn', '#footerDownloadBtn'].forEach((id) => {
       const a = $(id);
       if (a && data.dmgUrl) a.href = data.dmgUrl;
@@ -1271,22 +1373,26 @@
   }
 
   async function hydrateLatestRelease() {
+    // Clear legacy cache key that could hold pre-v0.2.0 metadata
+    try { sessionStorage.removeItem('niche-latest-release-v3'); } catch (e) {}
     applyReleaseData(FALLBACK_RELEASE);
-    const KEY = 'niche-latest-release-v3';
+
+    // 1. Primary: same-origin release.json synced automatically by GitHub Actions on every Release (zero rate limit!)
     try {
-      const raw = sessionStorage.getItem(KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Date.now() - parsed.ts < 10 * 60 * 1000 && parsed.data) {
-          applyReleaseData(parsed.data);
-          return;
+      const localRes = await fetch(`./release.json?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-store' });
+      if (localRes.ok) {
+        const localData = await localRes.json();
+        if (localData && localData.version && localData.dmgUrl) {
+          applyReleaseData(localData);
         }
       }
     } catch (e) {}
 
+    // 2. Secondary: live GitHub Releases API in case a brand-new release was published seconds ago
     try {
       const res = await fetch('https://api.github.com/repos/zzephyrxx/Niche/releases/latest', {
-        headers: { Accept: 'application/vnd.github+json' }
+        headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store'
       });
       if (!res.ok) return;
       const json = await res.json();
@@ -1294,19 +1400,17 @@
       const dmg = assets.find((a) => /\.dmg$/i.test(a.name || '')) || assets[0];
       if (!dmg) return;
 
-      const sizeText = dmg.size ? `${(dmg.size / (1024 * 1024)).toFixed(1)} MB` : FALLBACK_RELEASE.sizeText;
+      const sizeText = dmg.size ? `${(dmg.size / (1024 * 1024)).toFixed(1)} MB` : '';
       const sha256 = (typeof dmg.digest === 'string' && dmg.digest.startsWith('sha256:'))
         ? dmg.digest.slice(7)
-        : FALLBACK_RELEASE.sha256;
+        : '';
 
-      const data = {
-        version: json.tag_name || FALLBACK_RELEASE.version,
-        dmgUrl: dmg.browser_download_url || FALLBACK_RELEASE.dmgUrl,
+      applyReleaseData({
+        version: json.tag_name,
+        dmgUrl: dmg.browser_download_url,
         sizeText,
         sha256
-      };
-      applyReleaseData(data);
-      try { sessionStorage.setItem(KEY, JSON.stringify({ ts: Date.now(), data })); } catch (e) {}
+      });
     } catch (e) {}
   }
 
@@ -1494,7 +1598,7 @@
         else if (state.panelOpen) setPanelOpen(false);
       }
       if (state.settingsOpen && e.metaKey) {
-        const tabs = ['general', 'appearance', 'organize', 'permissions', 'about'];
+        const tabs = ['general', 'appearance', 'organize', 'ignore', 'permissions', 'about'];
         const idx = Number(e.key) - 1;
         if (idx >= 0 && idx < tabs.length) {
           e.preventDefault();

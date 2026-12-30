@@ -9,7 +9,7 @@
 Ultra-lightweight, pure AppKit menu bar manager with native Liquid Glass (macOS 15 Sequoia – macOS 27 Golden Gate).
 
 <p>
-  <strong>English</strong> · <a href="README_zh-CN.md">简体中文</a> · <a href="https://zzephyrxx.github.io/Niche/">Website</a>
+  <strong>English</strong> · <a href="README_zh-CN.md">简体中文</a> · <a href="https://zzephyrxx.github.io/Niche/">Website</a> · <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 <p>
@@ -50,31 +50,22 @@ Ultra-lightweight, pure AppKit menu bar manager with native Liquid Glass (macOS 
   <table>
     <tr>
       <td align="center" width="50%">
-        <img src="assets/screenshots/alcove-light-en.png" alt="Niche Floating Liquid Glass Alcove (Light)" width="100%" /><br />
-        <sub><strong>Liquid Glass Alcove · Light</strong></sub>
+        <img src="assets/screenshots/alcove-light.png" alt="Niche Floating Liquid Glass Alcove (Light)" width="100%" /><br />
+        <sub><strong>Liquid Glass Alcove · Light</strong> (Unread badges &amp; header update pill)</sub>
       </td>
       <td align="center" width="50%">
-        <img src="assets/screenshots/alcove-dark-en.png" alt="Niche Floating Liquid Glass Alcove (Dark)" width="100%" /><br />
+        <img src="assets/screenshots/alcove-dark.png" alt="Niche Floating Liquid Glass Alcove (Dark)" width="100%" /><br />
         <sub><strong>Liquid Glass Alcove · Dark</strong></sub>
       </td>
     </tr>
-  </table>
-</p>
-
-<p align="center">
-  <table>
     <tr>
-      <td align="center" width="33.3%">
-        <img src="assets/screenshots/settings-general-en.png" alt="Niche Settings — General" width="100%" /><br />
-        <sub><strong>General</strong> · Menu bar icon &amp; instant language switch</sub>
+      <td align="center" width="50%">
+        <img src="assets/screenshots/settings-appearance.png" alt="Niche 6-Tab Settings — Appearance" width="100%" /><br />
+        <sub><strong>Appearance</strong> · Liquid Glass, 1-Row layout &amp; Icon Spacing</sub>
       </td>
-      <td align="center" width="33.3%">
-        <img src="assets/screenshots/settings-appearance-en.png" alt="Niche Settings — Appearance" width="100%" /><br />
-        <sub><strong>Appearance</strong> · Liquid Glass materials &amp; grid layouts</sub>
-      </td>
-      <td align="center" width="33.3%">
-        <img src="assets/screenshots/settings-about-en.png" alt="Niche Settings — About & Auto-Updates" width="100%" /><br />
-        <sub><strong>About</strong> · Built-in GitHub Release auto-updater</sub>
+      <td align="center" width="50%">
+        <img src="assets/screenshots/settings-ignore.png" alt="Niche 6-Tab Settings — Ignore Apps" width="100%" /><br />
+        <sub><strong>Ignore</strong> · Dual-column drag &amp; drop exclusion manager</sub>
       </td>
     </tr>
   </table>
@@ -96,23 +87,22 @@ Your macOS menu bar quickly fills up with input methods, screenshot tools, displ
 ## ✨ Features
 
 - **Native Zero-Simulation Hiding (macOS 27+)**
-  - Integrates with macOS 27's per-app menu bar visibility settings so tucked apps are hidden natively by the system — no extra `»` divider needed. Automatically falls back to compatibility mode on macOS 15–26.
-- **Native Liquid Glass · Synced with System Material**
-  - Uses native macOS 26/27 `NSGlassEffectView` sculpted into a single seamless protruding-arrow popover silhouette with automatic adaptation to `NSGlassTintAmount` and **Reduce Transparency**. Choose from `Follow System`, `Clear Glass`, or `Soft Matte`.
-- **Crisp Floating App Icons, Real-Time Exit Sync & Input Methods**
-  - Displays 2× Retina full-color app icons in the alcove and removes exited apps immediately via kernel `kqueue` monitoring — no reopen needed.
-  - First-class support for system and third-party input methods (`TextInputMenuAgent`) via native `TISInputSource` icons — click directly in place to switch.
-- **In-Place Menu & Popover Mirroring**
-  - Left-click, right-click, and Control-click forward directly to the underlying menu bar item; `⌥` + Right-click opens Niche's own grouping and management menu.
-  - Readable standard menus expand right below the clicked alcove icon; movable popovers align neatly to the icon edge; custom panels that cannot be relocated fall back gracefully to the app's native position and auto-rehide on dismiss.
-- **Intuitive Two-Way Drag & Lightweight Grouping**
-  - Hold `⌘` and drag directly from the top menu bar into the alcove (or drag from the bottom *Main Menu Bar* strip) to hide; drag back out to restore.
-  - Reorder freely, organize into lightweight custom groups, and persist atomically to `~/Library/Application Support/Niche/layout.json`.
-- **Built-in GitHub Release Auto-Updater**
-  - Pure-Foundation updater checks `zzephyrxx/Niche` releases, verifies SHA-256 checksums, and performs atomic self-replacement + relaunch with automatic rollback — zero third-party frameworks.
-- **Spacious 5-Tab Preferences & Full Bilingual UI (`English` / `简体中文`)**
-  - Clean *General / Appearance / Organize / Permissions / About* tabs with live menu-bar icon preview (9 built-in SVG glyphs) and live Liquid Glass preview.
-  - Follows macOS system language automatically and switches instantly between English and Simplified Chinese without relaunching. Memory is released immediately when the window closes.
+  - Uses macOS 27's per-app menu bar visibility settings with single-file authorization (no Full Disk Access needed) — zero extra `»` dividers; automatically falls back to compatibility mode on macOS 15–26.
+- **Native Liquid Glass & Flexible Layout**
+  - Uses native macOS 26/27 `NSGlassEffectView` sculpted into one seamless protruding-arrow silhouette synced with `NSGlassTintAmount` and **Reduce Transparency** (`Follow System` / `Clear Glass` / `Soft Matte`), plus **Icon Spacing** (`Tight` / `Compact` / `Standard`), true **1 Row** mode, and a **Clean Interface** toggle.
+- **Unread Red Badges, Real-Time Exit Sync & Input Methods**
+  - Surfaces unread red badges at the top-right of tucked icons (WeChat, QQ, Mail, Chat apps, etc.) and an optional adaptive unread dot on Niche's own menu bar icon.
+  - Exited apps vanish instantly via kernel `kqueue` monitoring; first-class `TISInputSource` icons for system and third-party input methods.
+- **Quieter In-Place Clicks & Rock-Solid Popups**
+  - Left/right/Control-click forwards calmly with minimal cursor flicker; popups stay cleanly on top without premature dismissal. Hold `⌥ + Left-Click` or `⇧ + Click` for alternate menus; `⌥ + Right-Click` opens Niche's management menu.
+- **Live Animated Reordering, Groups & Ignore List**
+  - Hold `⌘` to drag from the top bar into Niche (toggleable in Settings), reorder within/across groups or drop back into **Shown in Menu Bar** with live slot previews.
+  - Exclude unwanted or iconless apps in the dedicated **Settings → Ignore** dual-column tab or via `⌥ + Right-Click`.
+- **Safe Recovery, Pause Hiding & Built-in Auto-Updater**
+  - Right-click Niche's menu bar icon to **Pause Hiding** or **Restart Niche**; hold `Option (⌥)` while launching for emergency restore.
+  - Pure-Foundation GitHub Release updater surfaces a tiny `↑ vX.Y.Z` header micro-pill, verifies SHA-256 checksums, and performs atomic self-replacement with rollback.
+- **6-Tab Preferences & Full Bilingual UI (`English` / `简体中文`)**
+  - Clean *General / Appearance / Organize / Ignore / Permissions / About* tabs with instant language switching (no relaunch) and immediate memory release on close.
 
 ---
 
@@ -164,11 +154,12 @@ Niche is **100% local-first** with zero analytics, telemetry, or data collection
 
 | Action | Behavior |
 | :--- | :--- |
-| **Click Niche icon** | Toggle the Liquid Glass alcove panel below the menu bar |
-| **Left / Right / Control-click an icon** | Forward interaction to that app's menu bar item |
-| **`⌥` + Right-click an icon** | Open Niche's grouping & management context menu |
-| **`⌘` + Drag from top bar into Niche** | Tuck a menu bar icon directly into the alcove |
-| **Drag icon to release zone / main bar** | Restore the app back to the top menu bar |
+| **Click / Hover Niche icon** | Click pins Niche open until you click outside; hover peeks and auto-closes cleanly |
+| **Right-click Niche icon** | Quick menu to **Pause Hiding**, **Restart Niche**, or open Settings |
+| **Left / Right / Control-click an icon** | Forward interaction to that app; `⌥ + Left-Click` / `⇧ + Click` passes through alternate menus |
+| **`⌥` + Right-click an icon** | Open Niche's grouping, restore, and **Ignore in Niche** menu |
+| **`⌘` + Drag from top bar into Niche** | Auto-opens Niche to tuck an icon; drag inside or to **Shown in Menu Bar** with live slot preview |
+| **Hold `Option (⌥)` at launch** | Emergency restore all hidden menu bar icons |
 
 ---
 
@@ -206,7 +197,7 @@ Niche/
 ├── Sources/
 │   ├── NicheCore/            # Models, grouping, atomic JSON store, ControlCenter plist codec, GitHub release model
 │   ├── NicheMenuBarEngine/   # Native hiding (macOS 27+), AX discovery, menu mirroring, TIS input bridge, auto-updater
-│   ├── NicheUI/              # Pure AppKit Liquid Glass alcove panel, floating icon grid/list, 5-tab Settings window
+│   ├── NicheUI/              # Pure AppKit Liquid Glass alcove panel, floating icon grid/list, 6-tab Settings window
 │   └── NicheApp/             # App lifecycle, login item management, and --self-test harness
 ├── Tests/
 │   └── NicheCoreTests/       # Swift Testing unit & interaction test suite

@@ -6,6 +6,8 @@ on:
     paths:
       - "website/**"
       - ".github/workflows/pages.yml"
+  release:
+    types: [published, edited, released]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +28,49 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Sync latest release metadata into website/release.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, pathlib
+
+          repo = os.environ["REPO"]
+          token = os.environ["GH_TOKEN"]
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/releases/latest",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {token}",
+                  "User-Agent": "niche-pages-sync",
+              },
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  rel = json.loads(resp.read().decode("utf-8"))
+              assets = rel.get("assets") or []
+              dmg = next((a for a in assets if str(a.get("name", "")).lower().endswith(".dmg")), None)
+              if dmg:
+                  size = dmg.get("size") or 0
+                  size_text = f"{size / (1024 * 1024):.1f} MB" if size else ""
+                  digest = str(dmg.get("digest") or "")
+                  sha256 = digest[7:] if digest.startswith("sha256:") else ""
+                  out = {
+                      "version": rel.get("tag_name") or "",
+                      "dmgUrl": dmg.get("browser_download_url") or f"https://github.com/{repo}/releases/latest",
+                      "sizeText": size_text,
+                      "sha256": sha256,
+                      "publishedAt": rel.get("published_at") or "",
+                  }
+                  pathlib.Path("website/release.json").write_text(
+                      json.dumps(out, indent=2) + "\n", encoding="utf-8"
+                  )
+                  print("Synced release.json ->", out["version"], out["dmgUrl"])
+          except Exception as exc:
+              print("Warning: keeping committed release.json:", exc)
+          PY
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
