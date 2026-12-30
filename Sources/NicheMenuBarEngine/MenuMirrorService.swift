@@ -64,7 +64,7 @@ final class MenuSelectionTarget: NSObject, NSMenuDelegate {
             guard let self, let menu else { return }
             menu.removeAllItems()
             if nodes.isEmpty {
-                let item = NSMenuItem(title: "在原应用中展开…", action: #selector(self.openOriginal(_:)), keyEquivalent: "")
+                let item = NSMenuItem(title: L10n.t("在原应用中展开…", "Open in Original App…"), action: #selector(self.openOriginal(_:)), keyEquivalent: "")
                 item.target = self
                 item.representedObject = path
                 menu.addItem(item)
@@ -157,9 +157,15 @@ enum MenuMirrorService {
         guard let resolved = click.resolve(mode) else {
             if mode == .hidden { return .needsReveal }
             if click.item.appPath?.contains("/AppTranslocation/") == true {
-                return .failed("未找到「\(click.item.displayLabel)」图标，应用正从隔离路径运行")
+                return .failed(L10n.t(
+                    "未找到「\(click.item.displayLabel)」图标，应用正从隔离路径运行",
+                    "\(click.item.displayLabel) icon unavailable — app is running from App Translocation"
+                ))
             }
-            return .failed("未找到「\(click.item.displayLabel)」图标，请检查应用的菜单栏设置")
+            return .failed(L10n.t(
+                "未找到「\(click.item.displayLabel)」图标，请检查应用的菜单栏设置",
+                "\(click.item.displayLabel) icon not found — check the app's menu bar settings"
+            ))
         }
         let status = resolved.element.element
         let pid = resolved.pid
@@ -191,7 +197,7 @@ enum MenuMirrorService {
         let bar = AXDiscoveryService.copyAXFrameStatic(status)
         let delivery = click.send(to: status, ownerPID: pid, mode: mode)
         guard delivery != .failed else {
-            return mode == .hidden ? .needsReveal : .failed("无法触发图标，请检查可见性和辅助功能权限")
+            return mode == .hidden ? .needsReveal : .failed(L10n.t("无法触发图标，请检查可见性和辅助功能权限", "Unable to click icon — check visibility and Accessibility permission"))
         }
 
         // A secondary mouse-up completes the click. Start restoring the bar
@@ -394,13 +400,13 @@ enum MenuMirrorService {
 
     /// Only reached by explicitly choosing “在原应用中展开…” for a dynamic branch.
     static func openOriginal(_ path: MenuPath, click: StatusItemClick, mode: StatusItemClick.Mode) -> MenuMirrorProbeResult {
-        guard let resolved = click.resolve(mode) else { return .failed("未找到原应用图标") }
+        guard let resolved = click.resolve(mode) else { return .failed(L10n.t("未找到原应用图标", "Original app icon not found")) }
         let status = resolved.element.element
         let pid = resolved.pid
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.12)
         let before = visibleWindows(for: pid)
-        guard click.send(to: status, ownerPID: pid, mode: mode) != .failed else { return .failed("无法展开原菜单") }
+        guard click.send(to: status, ownerPID: pid, mode: mode) != .failed else { return .failed(L10n.t("无法展开原菜单", "Unable to open original menu")) }
         let deadline = ContinuousClock.now + .milliseconds(750)
         repeat {
             if let open = findOpenAXMenu(statusElem: status, axApp: app, pid: pid, before: before) {
@@ -484,7 +490,7 @@ enum MenuMirrorService {
                     target: target
                 )
                 if node.deferredSubmenu {
-                    let placeholder = NSMenuItem(title: "正在读取…", action: nil, keyEquivalent: "")
+                    let placeholder = NSMenuItem(title: L10n.t("正在读取…", "Loading…"), action: nil, keyEquivalent: "")
                     placeholder.isEnabled = false
                     submenu.addItem(placeholder)
                     submenu.delegate = target

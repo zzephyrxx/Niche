@@ -70,7 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                    name: NSWindow.didMoveNotification, object: buttonWindow)
         }
         engine.hider.onTriggerClicked = { [weak self] in
-            self?.toggleAlcove(reason: "点击")
+            self?.toggleAlcove(reason: L10n.t("点击", "Click"))
         }
         engine.hider.onTriggerRightClicked = { [weak self] in
             self?.showTriggerContextMenu()
@@ -151,7 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.isTopBarDragActive = true
             self.didAutoOpenForTopBarDrag = !self.panel.isVisible
             if !self.panel.isVisible {
-                self.openAlcove(reason: "顶栏拖入")
+                self.openAlcove(reason: L10n.t("顶栏拖入", "Top-bar drag"))
             }
             self.alcoveVC.showTopBarDropInBanner(for: grabbed)
         }
@@ -211,7 +211,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         engine.inputSources.refresh()
         engine.syncNativeInputSourceIcons()
         engine.hider.updateTriggerAppearance(isOpen: true)
-        engine.setStatus("\(reason)唤出 · \(String(format: "%.1f", engine.lastDiscoveryMs))ms")
+        engine.setStatus(L10n.t(
+            "\(reason)唤出 · \(String(format: "%.1f", engine.lastDiscoveryMs))ms",
+            "\(reason) · \(String(format: "%.1f", engine.lastDiscoveryMs))ms"
+        ))
         panel.applyGlassTheme(store.settings.glassTheme)
         panel.applyPanelChrome(
             borderEnabled: store.settings.panelBorderEnabled,
@@ -235,14 +238,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showTriggerContextMenu() {
         let menu = NSMenu()
         if case .readyToInstall(let release, _, _) = updater.state {
-            menu.addItem(withTitle: "重启以更新至 \(release.tagName)…", action: #selector(menuInstallReadyUpdate), keyEquivalent: "")
+            menu.addItem(withTitle: L10n.t("重启以更新至 \(release.tagName)…", "Restart to Update to \(release.tagName)…"), action: #selector(menuInstallReadyUpdate), keyEquivalent: "")
             menu.addItem(.separator())
         }
-        menu.addItem(withTitle: panel.isVisible ? "收起壁龛" : "展开 Niche 壁龛", action: #selector(menuToggleAlcove), keyEquivalent: "")
-        menu.addItem(withTitle: "偏好设置…", action: #selector(menuOpenSettings), keyEquivalent: ",")
-        menu.addItem(withTitle: "检查更新…", action: #selector(menuCheckForUpdates), keyEquivalent: "")
+        menu.addItem(withTitle: panel.isVisible ? L10n.t("收起壁龛", "Hide Niche Alcove") : L10n.t("展开 Niche 壁龛", "Open Niche Alcove"), action: #selector(menuToggleAlcove), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.t("偏好设置…", "Settings…"), action: #selector(menuOpenSettings), keyEquivalent: ",")
+        menu.addItem(withTitle: L10n.t("检查更新…", "Check for Updates…"), action: #selector(menuCheckForUpdates), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 Niche", action: #selector(menuQuit), keyEquivalent: "q")
+        menu.addItem(withTitle: L10n.t("退出 Niche", "Quit Niche"), action: #selector(menuQuit), keyEquivalent: "q")
         for item in menu.items {
             item.target = self
         }
@@ -251,7 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         engine.hider.triggerItem.menu = nil
     }
 
-    @objc private func menuToggleAlcove() { toggleAlcove(reason: "菜单") }
+    @objc private func menuToggleAlcove() { toggleAlcove(reason: L10n.t("菜单", "Menu")) }
     @objc private func menuOpenSettings() { openSettingsWindow() }
     @objc private func menuCheckForUpdates() {
         openSettingsWindow()
@@ -305,7 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             borderEnabled: store.settings.panelBorderEnabled,
             shadowEnabled: store.settings.panelShadowEnabled
         )
-        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1.0"
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1.1"
         print("========== Niche v\(ver) Native macOS 27 Self-Test ==========")
         print("OS: \(ProcessInfo.processInfo.operatingSystemVersionString)")
         print("Backend: \(engine.backend.backendName)")

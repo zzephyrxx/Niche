@@ -12,7 +12,9 @@ public final class LayoutStore {
     public init(storageURL: URL? = nil) {
         let resolvedURL = storageURL ?? Self.defaultStorageURL()
         self.storageURL = resolvedURL
-        self.document = Self.load(from: resolvedURL) ?? NicheLayoutDocument()
+        let loaded = Self.load(from: resolvedURL) ?? NicheLayoutDocument()
+        self.document = loaded
+        L10n.setLanguage(loaded.settings.appLanguage)
     }
 
     public static func defaultStorageURL() -> URL {
@@ -25,6 +27,7 @@ public final class LayoutStore {
         get { document.settings }
         set {
             document.settings = newValue
+            L10n.setLanguage(newValue.appLanguage)
             persistAndNotify()
         }
     }
@@ -107,7 +110,7 @@ public final class LayoutStore {
     @discardableResult
     public func addGroup(name: String) -> NicheGroup {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let group = NicheGroup(name: trimmed.isEmpty ? "新分组" : trimmed)
+        let group = NicheGroup(name: trimmed.isEmpty ? L10n.t("新分组", "New Group") : trimmed)
         document.groups.append(group)
         persistAndNotify()
         return group

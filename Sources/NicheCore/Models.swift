@@ -43,7 +43,7 @@ public struct MenuBarItem: Identifiable, Equatable, Sendable {
     }
 
     public var displayLabel: String {
-        if isInputMethodItem { return "输入法" }
+        if isInputMethodItem { return L10n.t("输入法", "Input Method") }
         if !appName.isEmpty { return appName }
         if !axDescription.isEmpty { return axDescription }
         if !axTitle.isEmpty { return axTitle }
@@ -102,17 +102,19 @@ public struct NicheLogoOption: Identifiable, Hashable, Sendable {
 
     public static let defaultLogoID = "Niche-Peek"
 
-    public static let builtIn: [NicheLogoOption] = [
-        NicheLogoOption(id: "Niche-Peek", displayName: "探头"),
-        NicheLogoOption(id: "Niche-Grid", displayName: "方格"),
-        NicheLogoOption(id: "Niche-Open", displayName: "下探"),
-        NicheLogoOption(id: "Niche-Stack", displayName: "叠层"),
-        NicheLogoOption(id: "Niche-Fold", displayName: "收折"),
-        NicheLogoOption(id: "Niche-Dots", displayName: "双点"),
-        NicheLogoOption(id: "Niche-More", displayName: "三点"),
-        NicheLogoOption(id: "Niche-Trace", displayName: "极简线"),
-        NicheLogoOption(id: "Niche-Blank", displayName: "纯廓")
-    ]
+    public static var builtIn: [NicheLogoOption] {
+        [
+            NicheLogoOption(id: "Niche-Peek", displayName: L10n.t("探头", "Peek")),
+            NicheLogoOption(id: "Niche-Grid", displayName: L10n.t("方格", "Grid")),
+            NicheLogoOption(id: "Niche-Open", displayName: L10n.t("下探", "Open")),
+            NicheLogoOption(id: "Niche-Stack", displayName: L10n.t("叠层", "Stack")),
+            NicheLogoOption(id: "Niche-Fold", displayName: L10n.t("收折", "Fold")),
+            NicheLogoOption(id: "Niche-Dots", displayName: L10n.t("双点", "Dots")),
+            NicheLogoOption(id: "Niche-More", displayName: L10n.t("三点", "More")),
+            NicheLogoOption(id: "Niche-Trace", displayName: L10n.t("极简线", "Trace")),
+            NicheLogoOption(id: "Niche-Blank", displayName: L10n.t("纯廓", "Blank"))
+        ]
+    }
 }
 
 public enum LogoColorMode: String, Codable, CaseIterable, Sendable {
@@ -122,9 +124,9 @@ public enum LogoColorMode: String, Codable, CaseIterable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .monochrome: return "单色"
-        case .solid: return "自定义纯色"
-        case .gradient: return "自定义渐变色"
+        case .monochrome: return L10n.t("单色", "Monochrome")
+        case .solid: return L10n.t("自定义纯色", "Solid Color")
+        case .gradient: return L10n.t("自定义渐变色", "Gradient")
         }
     }
 }
@@ -156,10 +158,10 @@ public enum TriggerIconStyle: String, Codable, CaseIterable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .nicheGrid: return "壁龛方格"
-        case .drawer: return "极简抽屉"
-        case .minimalDots: return "几何微点"
-        case .subtleChevron: return "下探微箭"
+        case .nicheGrid: return L10n.t("壁龛方格", "Niche Grid")
+        case .drawer: return L10n.t("极简抽屉", "Drawer")
+        case .minimalDots: return L10n.t("几何微点", "Dots")
+        case .subtleChevron: return L10n.t("下探微箭", "Chevron")
         }
     }
 
@@ -189,17 +191,17 @@ public enum GlassThemeStyle: String, Codable, CaseIterable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .auto: return "跟随系统"
-        case .clear: return "清透玻璃"
-        case .tinted: return "柔雾微透"
+        case .auto: return L10n.t("跟随系统", "Follow System")
+        case .clear: return L10n.t("清透玻璃", "Clear Glass")
+        case .tinted: return L10n.t("柔雾微透", "Soft Matte")
         }
     }
 
     public var shortCaption: String {
         switch self {
-        case .auto: return "原生交互液态玻璃"
-        case .clear: return "纯净高透玻璃"
-        case .tinted: return "高可读柔雾"
+        case .auto: return L10n.t("原生交互液态玻璃", "Native Interactive Liquid Glass")
+        case .clear: return L10n.t("纯净高透玻璃", "Pure Clear Liquid Glass")
+        case .tinted: return L10n.t("高可读柔雾", "High-Legibility Soft Matte")
         }
     }
 
@@ -226,11 +228,11 @@ public enum GridColumnLayoutMode: String, Codable, CaseIterable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .fixed3: return "3 列"
-        case .fixed4: return "4 列"
-        case .fixed5: return "5 列"
-        case .singleRow: return "一行"
-        case .custom: return "自定义"
+        case .fixed3: return L10n.t("3 列", "3 Cols")
+        case .fixed4: return L10n.t("4 列", "4 Cols")
+        case .fixed5: return L10n.t("5 列", "5 Cols")
+        case .singleRow: return L10n.t("一行", "1 Row")
+        case .custom: return L10n.t("自定义", "Custom")
         }
     }
 
@@ -259,6 +261,7 @@ public struct NicheSettings: Codable, Equatable, Sendable {
     public var panelShadowEnabled: Bool
     public var launchAtLogin: Bool
     public var autoUpdateEnabled: Bool
+    public var appLanguage: AppLanguage
     public var triggerIconStyle: TriggerIconStyle
     public var logoID: String
     public var logoColorMode: LogoColorMode
@@ -289,6 +292,7 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         panelShadowEnabled: Bool = true,
         launchAtLogin: Bool = false,
         autoUpdateEnabled: Bool = true,
+        appLanguage: AppLanguage = .system,
         triggerIconStyle: TriggerIconStyle = .nicheGrid,
         logoID: String = NicheLogoOption.defaultLogoID,
         logoColorMode: LogoColorMode = .monochrome,
@@ -310,6 +314,7 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         self.panelShadowEnabled = panelShadowEnabled
         self.launchAtLogin = launchAtLogin
         self.autoUpdateEnabled = autoUpdateEnabled
+        self.appLanguage = appLanguage
         self.triggerIconStyle = triggerIconStyle
         self.logoID = logoID
         self.logoColorMode = logoColorMode
@@ -335,6 +340,7 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         panelShadowEnabled = try c.decodeIfPresent(Bool.self, forKey: .panelShadowEnabled) ?? true
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
         autoUpdateEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoUpdateEnabled) ?? true
+        appLanguage = (try? c.decodeIfPresent(AppLanguage.self, forKey: .appLanguage)) ?? .system
         triggerIconStyle = try c.decodeIfPresent(TriggerIconStyle.self, forKey: .triggerIconStyle) ?? .nicheGrid
         logoID = try c.decodeIfPresent(String.self, forKey: .logoID) ?? NicheLogoOption.defaultLogoID
         logoColorMode = try c.decodeIfPresent(LogoColorMode.self, forKey: .logoColorMode) ?? .monochrome

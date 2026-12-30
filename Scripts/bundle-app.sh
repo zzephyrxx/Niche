@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_CONFIG="${1:-release}"
 APP_NAME="Niche"
 APP_BUNDLE="$ROOT_DIR/build/${APP_NAME}.app"
-VERSION="${NICHE_VERSION:-0.1.0}"
+VERSION="${NICHE_VERSION:-0.1.1}"
 BUILD_NUMBER="${NICHE_BUILD_NUMBER:-1}"
 SIGN_IDENTITY="${NICHE_SIGN_IDENTITY:-}"
 RUN_TEST_APP=false
@@ -55,7 +55,12 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>zh_CN</string>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>zh-Hans</string>
+        <string>en</string>
+    </array>
     <key>CFBundleDisplayName</key>
     <string>Niche</string>
     <key>CFBundleExecutable</key>

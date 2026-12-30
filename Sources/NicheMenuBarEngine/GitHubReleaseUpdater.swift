@@ -67,11 +67,11 @@ public final class GitHubReleaseUpdater {
     }
 
     public var currentVersionString: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1.1"
     }
 
     public var currentVersion: SemanticVersion {
-        SemanticVersion(parsing: currentVersionString) ?? SemanticVersion(major: 0, minor: 1, patch: 0)
+        SemanticVersion(parsing: currentVersionString) ?? SemanticVersion(major: 0, minor: 1, patch: 1)
     }
 
     public var latestReleaseAPIURL: URL {
@@ -149,14 +149,14 @@ public final class GitHubReleaseUpdater {
                 let (data, response) = try await URLSession.shared.data(for: req)
                 guard !Task.isCancelled else { return }
                 guard let http = response as? HTTPURLResponse else {
-                    self.state = .failed(message: "无法解析 GitHub 服务器响应")
+                    self.state = .failed(message: L10n.t("无法解析 GitHub 服务器响应", "Invalid response from GitHub"))
                     return
                 }
 
                 UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastCheckDefaultsKey)
 
                 if http.statusCode == 404 {
-                    self.state = .upToDate(checkedAt: Date(), note: "仓库暂未发布 Release")
+                    self.state = .upToDate(checkedAt: Date(), note: L10n.t("仓库暂未发布 Release", "No releases published yet"))
                     return
                 }
                 if http.statusCode == 403 || http.statusCode == 429 {
@@ -166,16 +166,16 @@ public final class GitHubReleaseUpdater {
                         self.handleResolvedReleaseResult(fallbackOutcome, curVersion: curVersion)
                         return
                     }
-                    self.state = .failed(message: "GitHub API 限流，请稍后再试")
+                    self.state = .failed(message: L10n.t("GitHub API 限流，请稍后再试", "GitHub API rate-limited — try again later"))
                     return
                 }
                 guard (200...299).contains(http.statusCode) else {
-                    self.state = .failed(message: "检查更新失败（HTTP \(http.statusCode)）")
+                    self.state = .failed(message: L10n.t("检查更新失败（HTTP \(http.statusCode)）", "Update check failed (HTTP \(http.statusCode))"))
                     return
                 }
 
                 guard let release = try GitHubReleaseParser.parseRelease(from: data) else {
-                    self.state = .failed(message: "无法解析 Release 版本号")
+                    self.state = .failed(message: L10n.t("无法解析 Release 版本号", "Could not parse release version"))
                     return
                 }
                 self.handleResolvedReleaseResult(.release(release), curVersion: curVersion)
@@ -186,7 +186,7 @@ public final class GitHubReleaseUpdater {
                     // Stay quiet on background offline failure so idle UX never flashes red errors
                     self.state = .idle
                 } else {
-                    self.state = .failed(message: "网络连接失败：\(error.localizedDescription)")
+                    self.state = .failed(message: L10n.t("网络连接失败：\(error.localizedDescription)", "Network error: \(error.localizedDescription)"))
                 }
             }
         }
@@ -200,7 +200,7 @@ public final class GitHubReleaseUpdater {
     private func handleResolvedReleaseResult(_ result: ResolvedReleaseFetch, curVersion: SemanticVersion) {
         switch result {
         case .noReleasesPublished:
-            state = .upToDate(checkedAt: Date(), note: "仓库暂未发布 Release")
+            state = .upToDate(checkedAt: Date(), note: L10n.t("仓库暂未发布 Release", "No releases published yet"))
         case .release(let release):
             if release.isDraft || release.isPrerelease || release.version <= curVersion {
                 state = .upToDate(checkedAt: Date(), note: nil)
@@ -315,7 +315,7 @@ public final class GitHubReleaseUpdater {
                 guard (200...299).contains(status) else {
                     Task { @MainActor [weak self] in
                         self?.cleanupDownloadSession()
-                        self?.state = .failed(message: "下载更新失败（HTTP \(status)）")
+                        self?.state = .failed(message: L10n.t("下载更新失败（HTTP \(status)）", "Download failed (HTTP \(status))"))
                     }
                     return
                 }
@@ -330,7 +330,7 @@ public final class GitHubReleaseUpdater {
                     guard let self else { return }
                     self.cleanupDownloadSession()
                     guard let pkgURL = persistedURL else {
-                        self.state = .failed(message: "保存下载安装包失败")
+                        self.state = .failed(message: L10n.t("保存下载安装包失败", "Failed to save downloaded package"))
                         return
                     }
                     await self.verifyAndStage(release: release, package: package, localPackageURL: pkgURL)
@@ -344,7 +344,7 @@ public final class GitHubReleaseUpdater {
                     if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
                         self.state = .available(release: release, package: package)
                     } else {
-                        self.state = .failed(message: "下载失败：\(error.localizedDescription)")
+                        self.state = .failed(message: L10n.t("下载失败：\(error.localizedDescription)", "Download failed: \(error.localizedDescription)"))
                     }
                 }
             }
@@ -381,7 +381,7 @@ public final class GitHubReleaseUpdater {
         guard case .readyToInstall(let release, let stagedAppURL, let packageURL) = state else { return }
 
         guard FileManager.default.fileExists(atPath: stagedAppURL.path) else {
-            state = .failed(message: "已暂存的更新文件不存在，请重新检查更新")
+            state = .failed(message: L10n.t("已暂存的更新文件不存在，请重新检查更新", "Staged update is missing — please check again"))
             return
         }
 
@@ -399,7 +399,7 @@ public final class GitHubReleaseUpdater {
             } else {
                 NSWorkspace.shared.activateFileViewerSelecting([stagedAppURL])
             }
-            state = .failed(message: "当前运行位置不可直接覆盖，已为你打开新版安装包")
+            state = .failed(message: L10n.t("当前运行位置不可直接覆盖，已为你打开新版安装包", "Current location is not writable — opened installer instead"))
             return
         }
 
@@ -416,7 +416,7 @@ public final class GitHubReleaseUpdater {
                 NSApp.terminate(nil)
             }
         } catch {
-            state = .failed(message: "启动更新安装程序失败：\(error.localizedDescription)")
+            state = .failed(message: L10n.t("启动更新安装程序失败：\(error.localizedDescription)", "Failed to launch installer: \(error.localizedDescription)"))
         }
     }
 
@@ -714,13 +714,13 @@ public final class GitHubReleaseUpdater {
 
         var errorDescription: String? {
             switch self {
-            case .checksumMismatch: return "安装包 SHA-256 校验未通过，已中止更新"
-            case .dmgMountFailed: return "挂载更新 DMG 镜像失败"
-            case .appNotFoundInPackage: return "更新安装包中未找到 Niche.app"
-            case .unsupportedPackageFormat: return "不支持的更新包格式"
-            case .invalidBundleIdentifier: return "更新包应用标识不匹配（非 dev.niche.app）"
-            case .codeSignatureInvalid: return "更新包签名校验未通过"
-            case .extractionFailed: return "解压更新安装包失败"
+            case .checksumMismatch: return L10n.t("安装包 SHA-256 校验未通过，已中止更新", "SHA-256 checksum mismatch — update aborted")
+            case .dmgMountFailed: return L10n.t("挂载更新 DMG 镜像失败", "Failed to mount update DMG")
+            case .appNotFoundInPackage: return L10n.t("更新安装包中未找到 Niche.app", "Niche.app not found in update package")
+            case .unsupportedPackageFormat: return L10n.t("不支持的更新包格式", "Unsupported update package format")
+            case .invalidBundleIdentifier: return L10n.t("更新包应用标识不匹配（非 dev.niche.app）", "Bundle identifier mismatch (expected dev.niche.app)")
+            case .codeSignatureInvalid: return L10n.t("更新包签名校验未通过", "Code signature verification failed")
+            case .extractionFailed: return L10n.t("解压更新安装包失败", "Failed to extract update package")
             }
         }
     }

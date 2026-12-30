@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import NicheCore
 
 /// Handles Hover (with safe vertical bridge corridor) and Menu Bar scroll gestures.
 @MainActor
@@ -83,7 +84,7 @@ public final class TriggerController {
                         if !self.isDragSuspendedProvider(),
                            let tf = self.triggerFrameProvider(),
                            tf.insetBy(dx: -5, dy: -4).contains(NSEvent.mouseLocation) {
-                            self.onOpenRequested("悬停")
+                            self.onOpenRequested(L10n.t("悬停", "Hover"))
                         }
                         self.pendingOpenTask = nil
                     }
@@ -111,7 +112,7 @@ public final class TriggerController {
                     try? await Task.sleep(nanoseconds: UInt64(self.hoverCloseDelay * 1_000_000_000))
                     guard !Task.isCancelled else { return }
                     if !self.isDragSuspendedProvider() {
-                        self.onCloseRequested("移出")
+                        self.onCloseRequested(L10n.t("移出", "Exit"))
                     }
                     self.pendingCloseTask = nil
                 }
@@ -129,10 +130,10 @@ public final class TriggerController {
 
         if deltaY < -2.5 && !isPanelOpenProvider() {
             lastScrollTriggerTime = now
-            onOpenRequested("菜单栏手势")
+            onOpenRequested(L10n.t("菜单栏手势", "Scroll gesture"))
         } else if deltaY > 2.5 && isPanelOpenProvider() {
             lastScrollTriggerTime = now
-            onCloseRequested("菜单栏手势")
+            onCloseRequested(L10n.t("菜单栏手势", "Scroll gesture"))
         }
     }
 }

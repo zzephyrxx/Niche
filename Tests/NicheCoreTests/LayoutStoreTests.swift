@@ -459,4 +459,59 @@ struct LayoutStoreTests {
         #expect(updatedCounts.contains(0))
         engine.setPanelVisibleForExitWatch(false)
     }
+
+    @Test("Bilingual localization switches live between Chinese and English and persists AppLanguage")
+    func bilingualLocalizationLiveSwitchAndPersistence() throws {
+        let (dir, url) = try makeTempStorage()
+        defer {
+            L10n.setLanguage(.system)
+            try? FileManager.default.removeItem(at: dir)
+        }
+
+        let store = LayoutStore(storageURL: url)
+        #expect(store.settings.appLanguage == .system)
+
+        // Switch live to English
+        var s = store.settings
+        s.appLanguage = .en
+        store.settings = s
+        #expect(L10n.currentLanguage == .en)
+        #expect(L10n.isChinese == false)
+        #expect(GlassThemeStyle.allCases.map(\.displayName) == ["Follow System", "Clear Glass", "Soft Matte"])
+        #expect(GridColumnLayoutMode.allCases.map(\.displayName) == ["3 Cols", "4 Cols", "5 Cols", "1 Row", "Custom"])
+        #expect(LogoColorMode.monochrome.displayName == "Monochrome")
+        #expect(NicheLogoOption.builtIn.first?.displayName == "Peek")
+        #expect(L10n.displayGroupName("壁龛收纳") == "Alcove")
+        #expect(L10n.displayGroupName("常驻后台") == "Background")
+        #expect(L10n.displayGroupName("Custom Group") == "Custom Group")
+
+        let ime = MenuBarItem(
+            key: ItemKey(bundleID: MenuBarItem.inputMethodBundleID, instanceIndex: 0),
+            pid: 999,
+            appName: "TextInputMenuAgent",
+            axTitle: "",
+            axDescription: "",
+            frame: .zero,
+            actions: ["AXPress"],
+            isSystemItem: true,
+            isOutsideApplications: false,
+            appPath: nil,
+            isInHiddenZone: true
+        )
+        #expect(ime.displayLabel == "Input Method")
+
+        // Reload from disk preserves `.en`
+        let reloaded = LayoutStore(storageURL: url)
+        #expect(reloaded.settings.appLanguage == .en)
+        #expect(L10n.currentLanguage == .en)
+
+        // Switch live to Simplified Chinese
+        var zh = reloaded.settings
+        zh.appLanguage = .zhHans
+        reloaded.settings = zh
+        #expect(L10n.isChinese == true)
+        #expect(GlassThemeStyle.allCases.map(\.displayName) == ["跟随系统", "清透玻璃", "柔雾微透"])
+        #expect(L10n.displayGroupName("Alcove") == "壁龛收纳")
+        #expect(ime.displayLabel == "输入法")
+    }
 }

@@ -51,7 +51,11 @@ public final class MenuBarEngine {
 
     public private(set) var items: [MenuBarItem] = []
     public private(set) var lastDiscoveryMs: Double = 0
-    public private(set) var lastStatusMessage: String = "拖入图标即隐藏收纳"
+    private var explicitStatusMessage: String?
+
+    public var lastStatusMessage: String {
+        explicitStatusMessage ?? L10n.t("拖入图标即隐藏收纳", "Drag icons here to hide")
+    }
 
     private var activePopupWatchTasks: [String: Task<Void, Never>] = [:]
     private var exitWatchSources: [pid_t: DispatchSourceProcess] = [:]
@@ -192,7 +196,7 @@ public final class MenuBarEngine {
             let synthesized = MenuBarItem(
                 key: resolvedKey,
                 pid: running.processIdentifier,
-                appName: resolvedBid == MenuBarItem.inputMethodBundleID ? "输入法" : (running.localizedName ?? resolvedBid),
+                appName: resolvedBid == MenuBarItem.inputMethodBundleID ? L10n.t("输入法", "Input Method") : (running.localizedName ?? resolvedBid),
                 axTitle: "",
                 axDescription: "",
                 frame: .zero,
@@ -264,7 +268,7 @@ public final class MenuBarEngine {
                     let visibleItem = MenuBarItem(
                         key: ItemKey(bundleID: chosenBid, instanceIndex: 0),
                         pid: running.processIdentifier,
-                        appName: chosenBid == MenuBarItem.inputMethodBundleID ? "输入法" : (running.localizedName ?? chosenBid),
+                        appName: chosenBid == MenuBarItem.inputMethodBundleID ? L10n.t("输入法", "Input Method") : (running.localizedName ?? chosenBid),
                         axTitle: "",
                         axDescription: "",
                         frame: .zero,
@@ -357,7 +361,7 @@ public final class MenuBarEngine {
 
         if backend.usesNativePerAppHiding {
             guard nativeHider.hasAccess else {
-                setStatus("请先授权「完全磁盘访问」以无感隐藏顶栏图标")
+                setStatus(L10n.t("请先授权「完全磁盘访问」以无感隐藏顶栏图标", "Grant Full Disk Access to hide menu bar icons silently"))
                 onNativePermissionRequired?()
                 return
             }
@@ -371,7 +375,7 @@ public final class MenuBarEngine {
             items[idx].isInHiddenZone = true
         }
         store.tuckItem(key: item.id, intoGroupID: groupID)
-        setStatus("已收纳「\(item.displayLabel)」")
+        setStatus(L10n.t("已收纳「\(item.displayLabel)」", "Tucked \(item.displayLabel)"))
         onItemsUpdated?(items)
 
         hider.setLegacySpacerCollapsed(false, hasHiddenItems: true)
@@ -395,13 +399,13 @@ public final class MenuBarEngine {
             for idx in items.indices where hiddenFamily.contains(items[idx].key.bundleID) {
                 items[idx].isInHiddenZone = true
             }
-            setStatus("已收纳并隐藏「\(item.displayLabel)」")
+            setStatus(L10n.t("已收纳并隐藏「\(item.displayLabel)」", "Tucked & hidden \(item.displayLabel)"))
             onItemsUpdated?(items)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
                 self?.refresh(forceFullScan: false)
             }
         } else {
-            setStatus("隐藏失败，请检查「完全磁盘访问」权限")
+            setStatus(L10n.t("隐藏失败，请检查「完全磁盘访问」权限", "Failed to hide — check Full Disk Access permission"))
             onNativePermissionRequired?()
         }
     }
@@ -423,7 +427,7 @@ public final class MenuBarEngine {
             for idx in items.indices where family.contains(items[idx].key.bundleID) {
                 items[idx].isInHiddenZone = false
             }
-            setStatus("已放回主菜单栏：「\(item.displayLabel)」")
+            setStatus(L10n.t("已放回主菜单栏：「\(item.displayLabel)」", "Restored \(item.displayLabel) to menu bar"))
             onItemsUpdated?(items)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
                 self?.refresh(forceFullScan: false)
@@ -436,7 +440,7 @@ public final class MenuBarEngine {
             items[idx].isInHiddenZone = false
         }
         store.releaseItem(key: item.id)
-        setStatus("已放回主菜单栏：「\(item.displayLabel)」")
+        setStatus(L10n.t("已放回主菜单栏：「\(item.displayLabel)」", "Restored \(item.displayLabel) to menu bar"))
         onItemsUpdated?(items)
 
         hider.setLegacySpacerCollapsed(false, hasHiddenItems: true)
@@ -461,7 +465,7 @@ public final class MenuBarEngine {
     ) {
         guard !isInvokingItem else {
             completion(InvokeOutcome(itemID: item.id, method: "Busy", success: false,
-                                     latencyMs: 0, detail: "正在处理上一次点击"))
+                                     latencyMs: 0, detail: L10n.t("正在处理上一次点击", "Still handling previous click")))
             return
         }
         invokingBundleID = item.key.bundleID
@@ -474,13 +478,13 @@ public final class MenuBarEngine {
         }
 
         guard AXDiscoveryService.isAccessibilityTrusted else {
-            finish("Accessibility", success: false, detail: "请在系统设置中授权 Niche 辅助功能")
+            finish("Accessibility", success: false, detail: L10n.t("请在系统设置中授权 Niche 辅助功能", "Enable Accessibility for Niche in System Settings"))
             return
         }
         let bid = item.key.bundleID
         let candidates = resolveCandidatePIDs(for: item)
         guard !candidates.isEmpty else {
-            finish("Unavailable", success: false, detail: "应用已退出或重启，请重新打开收纳栏")
+            finish("Unavailable", success: false, detail: L10n.t("应用已退出或重启，请重新打开收纳栏", "App quit or restarted — reopen Niche"))
             return
         }
         let native = backend.usesNativePerAppHiding && item.isInHiddenZone
@@ -495,8 +499,8 @@ public final class MenuBarEngine {
             lastButton: discovery.lastButton(for: item),
             candidatePIDs: candidates
         )
-        let button = rightClick ? "右键" : "左键"
-        setStatus("正在\(button)点击「\(item.displayLabel)」…")
+        let button = rightClick ? L10n.t("右键", "Right-clicking") : L10n.t("左键", "Clicking")
+        setStatus(L10n.t("正在\(button)点击「\(item.displayLabel)」…", "\(button) \(item.displayLabel)…"))
         for b in Set([bid] + (cachedBundleAliases[bid] ?? [])) {
             activePopupWatchTasks.removeValue(forKey: b)?.cancel()
         }
@@ -577,7 +581,13 @@ public final class MenuBarEngine {
                     // Keep only the live per-button handle. Re-read every command and
                     // checkmark on the next click, discard invalid references on failure.
                     if !ok { menuReferences[click.key] = nil }
-                    outcome = ("AXMenuMirror", ok, ok ? "已执行「\(selection.1.last ?? item.displayLabel)」" : "菜单已变化或操作失败")
+                    outcome = (
+                        "AXMenuMirror",
+                        ok,
+                        ok
+                            ? L10n.t("已执行「\(selection.1.last ?? item.displayLabel)」", "Ran \(selection.1.last ?? item.displayLabel)")
+                            : L10n.t("菜单已变化或操作失败", "Menu changed or action failed")
+                    )
                 case .original(let path):
                     menuReferences[click.key] = nil
                     if mode != .hidden || reveal(),
@@ -585,26 +595,34 @@ public final class MenuBarEngine {
                            MenuMirrorService.openOriginal(path, click: click, mode: mode)
                        }).value {
                         popup = (id, ownerPID)
-                        outcome = ("NativePopup", true, "已展开原应用菜单")
+                        outcome = ("NativePopup", true, L10n.t("已展开原应用菜单", "Opened native menu"))
                     } else {
-                        outcome = ("Unconfirmed", false, "无法展开原应用菜单")
+                        outcome = ("Unconfirmed", false, L10n.t("无法展开原应用菜单", "Unable to open native menu"))
                     }
                 case nil:
-                    outcome = ("Cancelled", true, "已收起菜单")
+                    outcome = ("Cancelled", true, L10n.t("已收起菜单", "Menu dismissed"))
                 }
             case .native(let opened, let ownerPID, let positioned):
                 popup = (opened, ownerPID)
-                outcome = ("NativePopup", true, positioned ? "已展开「\(item.displayLabel)」" : "应用面板可见，无法移动")
+                outcome = (
+                    "NativePopup",
+                    true,
+                    positioned
+                        ? L10n.t("已展开「\(item.displayLabel)」", "Opened \(item.displayLabel)")
+                        : L10n.t("应用面板可见，无法移动", "Panel opened at app's native position")
+                )
             case .unconfirmed:
                 // Never repeat a potentially successful direct action on the same click.
                 if mode == .hidden { retryVisibly.insert(click.key) }
                 // Some custom popovers close with their anchor. On the next
                 // explicit click keep it until dismissal for this button only.
                 if native && mode == .revealed && rightClick { waitForMenuDismissal.insert(click.key) }
-                let detail = mode == .hidden ? "未检测到面板，再点一次将临时显示图标" : "已发送\(button)点击，未检测到可见面板"
+                let detail = mode == .hidden
+                    ? L10n.t("未检测到面板，再点一次将临时显示图标", "No panel detected — click again to briefly reveal icon")
+                    : L10n.t("已发送\(button)点击，未检测到可见面板", "Click sent — no visible panel detected")
                 outcome = ("Unconfirmed", false, detail)
             case .needsReveal:
-                outcome = ("Reveal", false, "无法临时显示图标，请检查原生隐藏权限")
+                outcome = ("Reveal", false, L10n.t("无法临时显示图标，请检查原生隐藏权限", "Unable to reveal icon — check Native Hide permission"))
             case .failed(let reason):
                 outcome = ("Unavailable", false, reason)
             }
@@ -708,19 +726,19 @@ public final class MenuBarEngine {
         if let parent = ControlCenterPlistCodec.enclosingAppInfo(forAppPath: item.appPath),
            let runningParent = NSRunningApplication.runningApplications(withBundleIdentifier: parent.bundleID).first {
             runningParent.activate(options: [.activateAllWindows])
-            setStatus("已切换到「\(runningParent.localizedName ?? item.displayLabel)」")
+            setStatus(L10n.t("已切换到「\(runningParent.localizedName ?? item.displayLabel)」", "Switched to \(runningParent.localizedName ?? item.displayLabel)"))
             return
         }
         if let app = NSRunningApplication(processIdentifier: item.pid)
             ?? NSRunningApplication.runningApplications(withBundleIdentifier: item.key.bundleID).first {
             app.activate(options: [.activateAllWindows])
-            setStatus("已切换到「\(item.displayLabel)」")
+            setStatus(L10n.t("已切换到「\(item.displayLabel)」", "Switched to \(item.displayLabel)"))
             return
         }
         if let path = item.appPath {
             let launchPath = ControlCenterPlistCodec.enclosingAppInfo(forAppPath: path)?.appPath ?? path
             NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: launchPath), configuration: .init())
-            setStatus("正在打开「\(item.displayLabel)」")
+            setStatus(L10n.t("正在打开「\(item.displayLabel)」", "Opening \(item.displayLabel)"))
         }
     }
 
@@ -855,7 +873,7 @@ public final class MenuBarEngine {
                 }
                 guard !Task.isCancelled else { return }
                 if self.nativeHider.isBundleAllowed(bid) != false {
-                    self.setStatus("未能重新隐藏「\(item.displayLabel)」，请检查原生隐藏权限")
+                    self.setStatus(L10n.t("未能重新隐藏「\(item.displayLabel)」，请检查原生隐藏权限", "Could not re-hide \(item.displayLabel) — check Native Hide permission"))
                 }
             } else if self.activePopupWatchTasks.count == 1 {
                 self.hider.setLegacySpacerCollapsed(true, hasHiddenItems: self.hasHiddenItems)
@@ -882,7 +900,7 @@ public final class MenuBarEngine {
     }
 
     public func setStatus(_ text: String) {
-        lastStatusMessage = text
-        onStatusMessage?(text)
+        explicitStatusMessage = text.isEmpty ? nil : text
+        onStatusMessage?(lastStatusMessage)
     }
 }

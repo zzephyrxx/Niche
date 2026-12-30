@@ -28,6 +28,7 @@ Ultra-lightweight, pure AppKit menu bar manager with native Liquid Glass (macOS 
 </p>
 
 <p>
+  <a href="#-screenshots">Screenshots</a> •
   <a href="#-download--installation">Download</a> •
   <a href="#-features">Features</a> •
   <a href="#-privacy--permissions">Privacy & Permissions</a> •
@@ -37,6 +38,44 @@ Ultra-lightweight, pure AppKit menu bar manager with native Liquid Glass (macOS 
 </p>
 
 </div>
+
+---
+
+## 📸 Screenshots
+
+<p align="center">
+  <table>
+    <tr>
+      <td align="center" width="50%">
+        <img src="assets/screenshots/alcove-light-en.png" alt="Niche Floating Liquid Glass Alcove (Light)" width="100%" /><br />
+        <sub><strong>Liquid Glass Alcove · Light</strong></sub>
+      </td>
+      <td align="center" width="50%">
+        <img src="assets/screenshots/alcove-dark-en.png" alt="Niche Floating Liquid Glass Alcove (Dark)" width="100%" /><br />
+        <sub><strong>Liquid Glass Alcove · Dark</strong></sub>
+      </td>
+    </tr>
+  </table>
+</p>
+
+<p align="center">
+  <table>
+    <tr>
+      <td align="center" width="33.3%">
+        <img src="assets/screenshots/settings-general-en.png" alt="Niche Settings — General" width="100%" /><br />
+        <sub><strong>General</strong> · Menu bar icon &amp; instant language switch</sub>
+      </td>
+      <td align="center" width="33.3%">
+        <img src="assets/screenshots/settings-appearance-en.png" alt="Niche Settings — Appearance" width="100%" /><br />
+        <sub><strong>Appearance</strong> · Liquid Glass materials &amp; grid layouts</sub>
+      </td>
+      <td align="center" width="33.3%">
+        <img src="assets/screenshots/settings-about-en.png" alt="Niche Settings — About & Auto-Updates" width="100%" /><br />
+        <sub><strong>About</strong> · Built-in GitHub Release auto-updater</sub>
+      </td>
+    </tr>
+  </table>
+</p>
 
 ---
 
@@ -56,9 +95,9 @@ Your macOS menu bar quickly fills up with input methods, screenshot tools, displ
 - **Native Zero-Simulation Hiding (macOS 27+)**
   - Integrates with macOS 27's per-app menu bar visibility settings so tucked apps are hidden natively by the system — no extra `»` divider needed. Automatically falls back to compatibility mode on macOS 15–26.
 - **Native Liquid Glass · Synced with System Material**
-  - Uses native macOS 26/27 `NSGlassEffectView` with crisp frameless geometry and automatic adaptation to `NSGlassTintAmount` and **Reduce Transparency**. Choose from `Follow System`, `Clear Glass`, `Standard Glass`, or `Frosted Glass`.
-- **Crisp Floating App Icons & First-Class Input Method Support**
-  - Displays 2× Retina full-color app icons in the alcove.
+  - Uses native macOS 26/27 `NSGlassEffectView` sculpted into a single seamless protruding-arrow popover silhouette with automatic adaptation to `NSGlassTintAmount` and **Reduce Transparency**. Choose from `Follow System`, `Clear Glass`, or `Soft Matte`.
+- **Crisp Floating App Icons, Real-Time Exit Sync & Input Methods**
+  - Displays 2× Retina full-color app icons in the alcove and removes exited apps immediately via kernel `kqueue` monitoring — no reopen needed.
   - First-class support for system and third-party input methods (`TextInputMenuAgent`) via native `TISInputSource` icons — click directly in place to switch.
 - **In-Place Menu & Popover Mirroring**
   - Left-click, right-click, and Control-click forward directly to the underlying menu bar item; `⌥` + Right-click opens Niche's own grouping and management menu.
@@ -68,8 +107,9 @@ Your macOS menu bar quickly fills up with input methods, screenshot tools, displ
   - Reorder freely, organize into lightweight custom groups, and persist atomically to `~/Library/Application Support/Niche/layout.json`.
 - **Built-in GitHub Release Auto-Updater**
   - Pure-Foundation updater checks `zzephyrxx/Niche` releases, verifies SHA-256 checksums, and performs atomic self-replacement + relaunch with automatic rollback — zero third-party frameworks.
-- **Spacious 5-Tab Preferences**
-  - Clean *General / Appearance / Organize / Permissions / About* tabs with live menu-bar icon preview (9 built-in SVG glyphs) and live Liquid Glass preview. Memory is released immediately when the window closes.
+- **Spacious 5-Tab Preferences & Full Bilingual UI (`English` / `简体中文`)**
+  - Clean *General / Appearance / Organize / Permissions / About* tabs with live menu-bar icon preview (9 built-in SVG glyphs) and live Liquid Glass preview.
+  - Follows macOS system language automatically and switches instantly between English and Simplified Chinese without relaunching. Memory is released immediately when the window closes.
 
 ---
 
@@ -180,9 +220,9 @@ Niche/
 - [x] In-place AX menu mirroring & first-class input method switching
 - [x] Two-way `⌘`+Drag organization & custom groups
 - [x] Built-in GitHub Release auto-updater with SHA-256 verification
+- [x] Full English / Chinese in-app localization (live switching without relaunch)
 - [ ] Universal (`arm64` + `x86_64`) release binaries
 - [ ] Homebrew Cask distribution (`brew install --cask niche`)
-- [ ] Full English / Chinese in-app localization
 
 ---
 

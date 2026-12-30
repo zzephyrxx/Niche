@@ -16,11 +16,11 @@ private enum SettingsPaneID: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .general: return "常规"
-        case .appearance: return "外观"
-        case .organize: return "整理"
-        case .permissions: return "权限"
-        case .about: return "关于"
+        case .general: return L10n.t("常规", "General")
+        case .appearance: return L10n.t("外观", "Appearance")
+        case .organize: return L10n.t("整理", "Organize")
+        case .permissions: return L10n.t("权限", "Permissions")
+        case .about: return L10n.t("关于", "About")
         }
     }
 
@@ -57,23 +57,27 @@ private enum NicheSettingsChrome {
     static let licenseURL = "https://github.com/zzephyrxx/Niche/blob/main/LICENSE"
     static let issuesURL = "https://github.com/zzephyrxx/Niche/issues"
 
-    static let solidPresets: [(name: String, hex: String)] = [
-        ("海蓝", "#3B82F6"),
-        ("靛紫", "#6366F1"),
-        ("翡翠", "#10B981"),
-        ("琥珀", "#F59E0B"),
-        ("珊瑚", "#F43F5E"),
-        ("青碧", "#06B6D4"),
-        ("石墨", "#334155")
-    ]
+    static var solidPresets: [(name: String, hex: String)] {
+        [
+            (L10n.t("海蓝", "Ocean Blue"), "#3B82F6"),
+            (L10n.t("靛紫", "Indigo"), "#6366F1"),
+            (L10n.t("翡翠", "Emerald"), "#10B981"),
+            (L10n.t("琥珀", "Amber"), "#F59E0B"),
+            (L10n.t("珊瑚", "Coral"), "#F43F5E"),
+            (L10n.t("青碧", "Cyan"), "#06B6D4"),
+            (L10n.t("石墨", "Slate"), "#334155")
+        ]
+    }
 
-    static let gradientPresets: [(name: String, startHex: String, endHex: String)] = [
-        ("极光", "#3B82F6", "#8B5CF6"),
-        ("落日", "#F97316", "#EC4899"),
-        ("翡翠", "#06B6D4", "#10B981"),
-        ("紫霞", "#6366F1", "#EC4899"),
-        ("晨金", "#F59E0B", "#EF4444")
-    ]
+    static var gradientPresets: [(name: String, startHex: String, endHex: String)] {
+        [
+            (L10n.t("极光", "Aurora"), "#3B82F6", "#8B5CF6"),
+            (L10n.t("落日", "Sunset"), "#F97316", "#EC4899"),
+            (L10n.t("翡翠", "Emerald"), "#06B6D4", "#10B981"),
+            (L10n.t("紫霞", "Violet"), "#6366F1", "#EC4899"),
+            (L10n.t("晨金", "Solar"), "#F59E0B", "#EF4444")
+        ]
+    }
 
     static var cardBackground: NSColor {
         NSColor(name: nil) { appearance in
@@ -659,7 +663,7 @@ private final class CustomLogoTileView: NSView {
         wantsLayer = true
         layer?.cornerRadius = 9
         layer?.cornerCurve = .continuous
-        toolTip = "\(option.displayName)（\(option.id)）"
+        toolTip = L10n.isChinese ? "\(option.displayName)（\(option.id)）" : "\(option.displayName) (\(option.id))"
 
         iconView.imageScaling = .scaleProportionallyDown
         let side: CGFloat = 21
@@ -735,12 +739,14 @@ private final class LogoExpandToggleTile: NSView {
         wantsLayer = true
         layer?.cornerRadius = 9
         layer?.cornerCurve = .continuous
-        toolTip = expanded ? "收起更多图标" : "展开其余 \(hiddenCount) 款图标"
+        toolTip = expanded
+            ? L10n.t("收起更多图标", "Collapse Icons")
+            : L10n.t("展开其余 \(hiddenCount) 款图标", "Show \(hiddenCount) More Icons")
 
         let cfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
         iconView.image = NSImage(
             systemSymbolName: expanded ? "chevron.up" : "ellipsis",
-            accessibilityDescription: expanded ? "收起" : "展开更多"
+            accessibilityDescription: expanded ? L10n.t("收起", "Collapse") : L10n.t("展开更多", "Show More")
         )?.withSymbolConfiguration(cfg)
         iconView.imageScaling = .scaleProportionallyDown
         iconView.contentTintColor = .secondaryLabelColor
@@ -875,7 +881,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             backing: .buffered,
             defer: false
         )
-        win.title = "Niche 设置"
+        win.title = L10n.t("Niche 设置", "Niche Settings")
         win.toolbarStyle = .preference
         win.backgroundColor = .windowBackgroundColor
         win.isReleasedWhenClosed = false
@@ -989,8 +995,20 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         selectPane(pane, animated: true)
     }
 
+    private func refreshToolbarLabels() {
+        guard let items = window?.toolbar?.items else { return }
+        for item in items {
+            if let pane = SettingsPaneID.allCases.first(where: { $0.toolbarID == item.itemIdentifier }) {
+                item.label = pane.title
+                item.paletteLabel = pane.title
+                item.toolTip = pane.title
+            }
+        }
+    }
+
     private func selectPane(_ pane: SettingsPaneID, animated: Bool) {
         activePane = pane
+        refreshToolbarLabels()
         window?.toolbar?.selectedItemIdentifier = pane.toolbarID
         window?.title = "Niche · \(pane.title)"
 
@@ -1053,9 +1071,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         let s = store.settings
         var y = NicheSettingsChrome.topPadding
 
-        // Section 1: 菜单栏 (Unified card with full-bleed top menu bar banner!)
+        // Section 1: Menu Bar (Unified card with full-bleed top menu bar banner)
         y = addSection(
-            title: "菜单栏",
+            title: L10n.t("菜单栏", "Menu Bar"),
             trailing: nil,
             footer: nil,
             to: canvas,
@@ -1077,12 +1095,12 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             card.addSubview(bannerSep)
             cy += 0.5
 
-            // Row 1: 图标样式 (inline compact 3-logo + expand tile)
+            // Row 1: Icon Style (inline compact 3-logo + expand tile)
             let allLogos = NicheLogoRenderer.shared.availableLogos()
             let compactStrip = buildCompactLogoStrip(allLogos: allLogos, settings: s)
             cy = appendStandardRow(
-                title: "图标样式",
-                detail: "选择显示在顶部菜单栏的 Niche 图标",
+                title: L10n.t("图标样式", "Icon Style"),
+                detail: L10n.t("选择显示在顶部菜单栏的 Niche 图标", "Choose the Niche icon shown in the menu bar"),
                 control: compactStrip,
                 into: card,
                 cardW: cardW,
@@ -1099,16 +1117,22 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
 
-            // Row 2: 图标颜色
+            // Row 2: Icon Color
             let colorSeg = makeSegmented(
-                labels: ["单色", "纯色", "渐变"],
+                labels: [
+                    L10n.t("单色", "Mono"),
+                    L10n.t("纯色", "Solid"),
+                    L10n.t("渐变", "Gradient")
+                ],
                 selected: LogoColorMode.allCases.firstIndex(of: s.logoColorMode) ?? 0,
-                width: 192,
+                width: L10n.isChinese ? 192 : 212,
                 action: #selector(logoColorModeChanged(_:))
             )
             cy = appendStandardRow(
-                title: "图标颜色",
-                detail: s.logoColorMode == .monochrome ? "自动跟随系统菜单栏浅 / 深色" : "菜单栏将以自定义彩色显示",
+                title: L10n.t("图标颜色", "Icon Color"),
+                detail: s.logoColorMode == .monochrome
+                    ? L10n.t("自动跟随系统菜单栏浅 / 深色", "Automatically adapts to Light & Dark menu bar")
+                    : L10n.t("菜单栏将以自定义彩色显示", "Displays your custom color in the menu bar"),
                 control: colorSeg,
                 into: card,
                 cardW: cardW,
@@ -1127,9 +1151,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             return cy
         } + NicheSettingsChrome.sectionSpacing
 
-        // Section 2: 唤出与交互 (Clean NSSwitch rows + dependent hover-delay child row)
+        // Section 2: Trigger & Interaction (Clean NSSwitch rows + dependent hover-delay child row)
         y = addSection(
-            title: "唤出与交互",
+            title: L10n.t("唤出与交互", "Trigger & Interaction"),
             trailing: nil,
             footer: nil,
             to: canvas,
@@ -1139,8 +1163,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             let hoverSwitch = makeSwitch(isOn: s.hoverTriggerEnabled, action: #selector(toggleHover(_:)))
             cy = appendStandardRow(
-                title: "悬停自动展开壁龛",
-                detail: "鼠标停留在 Niche 图标上静默展开，移开自动收起",
+                title: L10n.t("悬停自动展开壁龛", "Open Alcove on Hover"),
+                detail: L10n.t("鼠标停留在 Niche 图标上静默展开，移开自动收起", "Hover the Niche icon to reveal quietly; moves away to hide"),
                 control: hoverSwitch,
                 into: card,
                 cardW: cardW,
@@ -1170,7 +1194,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 hoverDelayLabel = delayLbl
 
                 cy = appendChildKeyValueRow(
-                    title: "悬停防误触延迟",
+                    title: L10n.t("悬停防误触延迟", "Hover Delay"),
                     detail: nil,
                     control: sliderWrap,
                     into: card,
@@ -1185,8 +1209,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             let scrollSwitch = makeSwitch(isOn: s.scrollGestureEnabled, action: #selector(toggleScroll(_:)))
             cy = appendStandardRow(
-                title: "菜单栏轻滑手势",
-                detail: "在顶部菜单栏轻滑触控板或滚轮唤出与收起",
+                title: L10n.t("菜单栏轻滑手势", "Menu Bar Scroll Gesture"),
+                detail: L10n.t("在顶部菜单栏轻滑触控板或滚轮唤出与收起", "Scroll on the top menu bar to toggle the alcove"),
                 control: scrollSwitch,
                 into: card,
                 cardW: cardW,
@@ -1197,8 +1221,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             let autoCloseSwitch = makeSwitch(isOn: s.autoCloseAfterClick, action: #selector(toggleAutoClose(_:)))
             cy = appendStandardRow(
-                title: "点击图标后自动收起",
-                detail: "关闭后壁龛保持常开，适合连续操作多个后台应用",
+                title: L10n.t("点击图标后自动收起", "Auto-Collapse After Click"),
+                detail: L10n.t("关闭后壁龛保持常开，适合连续操作多个后台应用", "Keep open when disabled for interacting with multiple apps"),
                 control: autoCloseSwitch,
                 into: card,
                 cardW: cardW,
@@ -1208,23 +1232,47 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             return cy
         } + NicheSettingsChrome.sectionSpacing
 
-        // Section 3: 启动
+        // Section 3: System & Startup (Language + Launch at Login)
         y = addSection(
-            title: "启动",
+            title: L10n.t("系统与启动", "System & Startup"),
             trailing: nil,
             footer: nil,
             to: canvas,
             y: y
         ) { card, cardW in
+            var cy: CGFloat = 0
+
+            let langSeg = makeSegmented(
+                labels: [
+                    L10n.t("跟随系统", "System"),
+                    "简体中文",
+                    "English"
+                ],
+                selected: AppLanguage.allCases.firstIndex(of: s.appLanguage) ?? 0,
+                width: L10n.isChinese ? 226 : 218,
+                action: #selector(languageChanged(_:))
+            )
+            cy = appendStandardRow(
+                title: L10n.t("界面语言", "Language"),
+                detail: L10n.t("即时切换界面语言，无需重启 Niche", "Applies immediately without relaunching"),
+                control: langSeg,
+                into: card,
+                cardW: cardW,
+                y: cy
+            )
+
+            cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+
             let loginSwitch = makeSwitch(isOn: s.launchAtLogin, action: #selector(toggleLaunchAtLogin(_:)))
-            return appendStandardRow(
-                title: "登录 macOS 时自动启动",
-                detail: "登录后自动常驻菜单栏",
+            cy = appendStandardRow(
+                title: L10n.t("登录 macOS 时自动启动", "Launch at Login"),
+                detail: L10n.t("登录后自动常驻菜单栏", "Start Niche quietly when you log in to macOS"),
                 control: loginSwitch,
                 into: card,
                 cardW: cardW,
-                y: 0
+                y: cy
             )
+            return cy
         } + NicheSettingsChrome.bottomPadding
 
         canvas.frame = NSRect(x: 0, y: 0, width: NicheSettingsChrome.contentWidth, height: y)
@@ -1243,9 +1291,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             .prefix(8)
             .map { ($0.displayLabel, engine.iconCapture.icon(for: $0)) }
 
-        // Section 1: 悬浮壁龛 (Live protruding-arrow stage + material + rim + shadow)
+        // Section 1: Floating Alcove (Live protruding-arrow stage + material + rim + shadow)
         y = addSection(
-            title: "悬浮壁龛",
+            title: L10n.t("悬浮壁龛", "Floating Alcove"),
             trailing: nil,
             footer: nil,
             to: canvas,
@@ -1269,11 +1317,11 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             let glassSeg = makeSegmented(
                 labels: GlassThemeStyle.allCases.map(\.displayName),
                 selected: GlassThemeStyle.allCases.firstIndex(of: s.glassTheme) ?? 0,
-                width: 246,
+                width: L10n.isChinese ? 246 : 292,
                 action: #selector(glassThemeSegChanged(_:))
             )
             let (nextY, detailLbl) = appendStandardRowReturningDetail(
-                title: "材质",
+                title: L10n.t("材质", "Material"),
                 detail: glassNoteText(for: s.glassTheme),
                 control: glassSeg,
                 into: card,
@@ -1287,8 +1335,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             let borderSwitch = makeSwitch(isOn: s.panelBorderEnabled, action: #selector(togglePanelBorder(_:)))
             cy = appendStandardRow(
-                title: "细腻描边边框",
-                detail: "沿圆角与顶部三角箭头连续勾勒 0.5pt 光学轮廓",
+                title: L10n.t("细腻描边边框", "Hairline Rim Border"),
+                detail: L10n.t("沿圆角与顶部三角箭头连续勾勒 0.5pt 光学轮廓", "Traces a continuous 0.5pt edge along the panel & arrow"),
                 control: borderSwitch,
                 into: card,
                 cardW: cardW,
@@ -1299,8 +1347,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             let shadowSwitch = makeSwitch(isOn: s.panelShadowEnabled, action: #selector(togglePanelShadow(_:)))
             cy = appendStandardRow(
-                title: "柔和圆角阴影",
-                detail: "贴合面板与箭头轮廓的外廓悬浮阴影",
+                title: L10n.t("柔和圆角阴影", "Soft Drop Shadow"),
+                detail: L10n.t("贴合面板与箭头轮廓的外廓悬浮阴影", "Casts a soft exterior shadow matching the panel silhouette"),
                 control: shadowSwitch,
                 into: card,
                 cardW: cardW,
@@ -1310,9 +1358,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             return cy
         } + NicheSettingsChrome.sectionSpacing
 
-        // Section 2: 排版与模块
+        // Section 2: Layout & Modules
         y = addSection(
-            title: "排版与模块",
+            title: L10n.t("排版与模块", "Layout & Modules"),
             trailing: nil,
             footer: nil,
             to: canvas,
@@ -1323,11 +1371,11 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             let colSeg = makeSegmented(
                 labels: GridColumnLayoutMode.allCases.map(\.displayName),
                 selected: GridColumnLayoutMode.allCases.firstIndex(of: s.gridColumnMode) ?? 1,
-                width: 288,
+                width: L10n.isChinese ? 288 : 308,
                 action: #selector(gridColsChanged(_:))
             )
             cy = appendStandardRow(
-                title: "网格列数",
+                title: L10n.t("网格列数", "Grid Columns"),
                 detail: nil,
                 control: colSeg,
                 into: card,
@@ -1337,16 +1385,16 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             if s.gridColumnMode == .custom {
                 cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
-                let stepWrap = FlippedView(frame: NSRect(x: 0, y: 0, width: 78, height: 24))
-                let valLbl = NSTextField(labelWithString: "\(s.gridColumns) 列")
+                let stepWrap = FlippedView(frame: NSRect(x: 0, y: 0, width: 88, height: 24))
+                let valLbl = NSTextField(labelWithString: L10n.t("\(s.gridColumns) 列", "\(s.gridColumns) cols"))
                 valLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold)
                 valLbl.textColor = .labelColor
                 valLbl.alignment = .right
-                valLbl.frame = NSRect(x: 0, y: 3, width: 48, height: 18)
+                valLbl.frame = NSRect(x: 0, y: 3, width: 58, height: 18)
                 stepWrap.addSubview(valLbl)
                 customGridValueLabel = valLbl
 
-                let stepper = NSStepper(frame: NSRect(x: 56, y: 0, width: 19, height: 24))
+                let stepper = NSStepper(frame: NSRect(x: 66, y: 0, width: 19, height: 24))
                 stepper.minValue = 2
                 stepper.maxValue = 12
                 stepper.increment = 1
@@ -1357,8 +1405,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 stepWrap.addSubview(stepper)
 
                 cy = appendChildKeyValueRow(
-                    title: "每行显示图标数",
-                    detail: "支持 2–12 列",
+                    title: L10n.t("每行显示图标数", "Icons per Row"),
+                    detail: L10n.t("支持 2–12 列", "Supports 2–12 columns"),
                     control: stepWrap,
                     into: card,
                     cardW: cardW,
@@ -1372,8 +1420,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             let listSwitch = makeSwitch(isOn: s.showAppNames, action: #selector(toggleShowNames(_:)))
             cy = appendStandardRow(
-                title: "显示应用名称",
-                detail: "切换为单列列表视图",
+                title: L10n.t("显示应用名称", "Show App Names"),
+                detail: L10n.t("切换为单列列表视图", "Switches the alcove to a single-column list"),
                 control: listSwitch,
                 into: card,
                 cardW: cardW,
@@ -1384,8 +1432,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             let mainDrawerSwitch = makeSwitch(isOn: s.showMainBarDrawerInAlcove, action: #selector(toggleMainBarDrawer(_:)))
             cy = appendStandardRow(
-                title: "底部「主菜单栏」快拖区",
-                detail: "在壁龛内展示可见主栏图标，支持上下互拖收纳与放回",
+                title: L10n.t("底部「主菜单栏」快拖区", "Bottom \"Main Menu Bar\" Strip"),
+                detail: L10n.t("在壁龛内展示可见主栏图标，支持上下互拖收纳与放回", "Shows visible menu bar icons inside the alcove for quick drag"),
                 control: mainDrawerSwitch,
                 into: card,
                 cardW: cardW,
@@ -1396,8 +1444,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             let imeSwitch = makeSwitch(isOn: s.showInputSourceModule, action: #selector(toggleInputModule(_:)))
             cy = appendStandardRow(
-                title: "独立输入法快捷切换条",
-                detail: "已将原生输入法图标拖入壁龛时可关闭保持极简",
+                title: L10n.t("独立输入法快捷切换条", "Quick Input Method Strip"),
+                detail: L10n.t("已将原生输入法图标拖入壁龛时可关闭保持极简", "Hide if you already tucked the native Input Method icon"),
                 control: imeSwitch,
                 into: card,
                 cardW: cardW,
@@ -1417,10 +1465,17 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         let canvas = SettingsWindowCanvas(frame: NSRect(x: 0, y: 0, width: NicheSettingsChrome.contentWidth, height: 520))
         var y = NicheSettingsChrome.topPadding
 
+        let groupCountText = L10n.t(
+            "\(store.groups.count) 个分组",
+            store.groups.count == 1 ? "1 group" : "\(store.groups.count) groups"
+        )
         y = addSection(
-            title: "壁龛分组",
-            trailing: "\(store.groups.count) 个分组",
-            footer: "仅有一个分组时，悬浮壁龛将自动隐藏分组标题以保持极简。",
+            title: L10n.t("壁龛分组", "Alcove Groups"),
+            trailing: groupCountText,
+            footer: L10n.t(
+                "仅有一个分组时，悬浮壁龛将自动隐藏分组标题以保持极简。",
+                "Group headers are automatically hidden when only one group exists."
+            ),
             to: canvas,
             y: y
         ) { card, cardW in
@@ -1453,23 +1508,27 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
 
             let barH: CGFloat = 46
-            let addBtn = makeButton("新建分组", action: #selector(addGroupClicked))
-            addBtn.frame = NSRect(x: NicheSettingsChrome.rowHorizontalPadding, y: cy + 9, width: 88, height: 28)
+            let addBtn = makeButton(L10n.t("新建分组", "New Group"), action: #selector(addGroupClicked))
+            addBtn.sizeToFit()
+            addBtn.frame = NSRect(x: NicheSettingsChrome.rowHorizontalPadding, y: cy + 9, width: max(addBtn.frame.width + 14, 88), height: 28)
             card.addSubview(addBtn)
 
-            let renameBtn = makeButton("重命名", action: #selector(renameGroupClicked))
-            renameBtn.frame = NSRect(x: addBtn.frame.maxX + 8, y: cy + 9, width: 74, height: 28)
+            let renameBtn = makeButton(L10n.t("重命名", "Rename"), action: #selector(renameGroupClicked))
+            renameBtn.sizeToFit()
+            renameBtn.frame = NSRect(x: addBtn.frame.maxX + 8, y: cy + 9, width: max(renameBtn.frame.width + 14, 74), height: 28)
             card.addSubview(renameBtn)
 
-            let delBtn = makeButton("删除", action: #selector(deleteGroupClicked))
-            delBtn.frame = NSRect(x: cardW - NicheSettingsChrome.rowHorizontalPadding - 64, y: cy + 9, width: 64, height: 28)
+            let delBtn = makeButton(L10n.t("删除", "Delete"), action: #selector(deleteGroupClicked))
+            delBtn.sizeToFit()
+            let delW = max(delBtn.frame.width + 14, 64)
+            delBtn.frame = NSRect(x: cardW - NicheSettingsChrome.rowHorizontalPadding - delW, y: cy + 9, width: delW, height: 28)
             card.addSubview(delBtn)
 
             return cy + barH
         } + NicheSettingsChrome.sectionSpacing
 
         y = addSection(
-            title: "快捷操作",
+            title: L10n.t("快捷操作", "Quick Gestures"),
             trailing: nil,
             footer: nil,
             to: canvas,
@@ -1477,9 +1536,18 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         ) { card, cardW in
             var cy: CGFloat = 0
             let tips: [(String, String)] = [
-                ("⌘ + 拖动顶栏图标", "Niche 自动弹出壁龛，拖入面板松手即收纳隐藏"),
-                ("左键 / 右键单击图标", "在点击位置就地镜像展开菜单或重定位应用弹窗"),
-                ("向下拖出或 ⌥ + 右键", "放回主菜单栏，或跨分组自由排序")
+                (
+                    L10n.t("⌘ + 拖动顶栏图标", "⌘ + Drag from Menu Bar"),
+                    L10n.t("Niche 自动弹出壁龛，拖入面板松手即收纳隐藏", "Niche opens automatically — drop into the panel to tuck & hide")
+                ),
+                (
+                    L10n.t("左键 / 右键单击图标", "Left / Right Click an Icon"),
+                    L10n.t("在点击位置就地镜像展开菜单或重定位应用弹窗", "Opens the menu right in place or aligns the app's popover")
+                ),
+                (
+                    L10n.t("向下拖出或 ⌥ + 右键", "Drag Out or ⌥ + Right-Click"),
+                    L10n.t("放回主菜单栏，或跨分组自由排序", "Restore to the main menu bar or reorder across groups")
+                )
             ]
             for (idx, tip) in tips.enumerated() {
                 if idx > 0 { cy = appendInsetDivider(into: card, cardW: cardW, y: cy) }
@@ -1522,15 +1590,17 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         iconSym.contentTintColor = coreReady ? NicheSettingsChrome.healthyGreen : NicheSettingsChrome.warningAmber
         summaryCard.addSubview(iconSym)
 
-        let sumTitle = NSTextField(labelWithString: coreReady ? "核心权限已就绪" : "需要授权以启用完整能力")
+        let sumTitle = NSTextField(labelWithString: coreReady
+            ? L10n.t("核心权限已就绪", "Core Permissions Ready")
+            : L10n.t("需要授权以启用完整能力", "Permissions Needed for Full Functionality"))
         sumTitle.font = NSFont.systemFont(ofSize: 14.5, weight: .semibold)
         sumTitle.textColor = .labelColor
         sumTitle.frame = NSRect(x: 50, y: 14, width: NicheSettingsChrome.cardWidth - 66, height: 19)
         summaryCard.addSubview(sumTitle)
 
         let sumDetail = NSTextField(labelWithString: coreReady
-            ? "零鼠标模拟隐藏、⌘ 拖入自动弹框与就地菜单展开均已激活。"
-            : "请在下方开启「辅助功能」与「原生隐藏权限」，Niche 将自动刷新状态。")
+            ? L10n.t("零鼠标模拟隐藏、⌘ 拖入自动弹框与就地菜单展开均已激活。", "Zero-simulation hiding, ⌘+Drag auto-open, and in-place menus are active.")
+            : L10n.t("请在下方开启「辅助功能」与「原生隐藏权限」，Niche 将自动刷新状态。", "Enable Accessibility and Native Hide Access below; status updates automatically."))
         sumDetail.font = NSFont.systemFont(ofSize: 12, weight: .regular)
         sumDetail.textColor = .secondaryLabelColor
         sumDetail.lineBreakMode = .byTruncatingTail
@@ -1540,26 +1610,32 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         canvas.addSubview(summaryCard)
         y += summaryCard.frame.height + NicheSettingsChrome.sectionSpacing
 
-        // Section 1: 系统权限
+        // Section 1: System Permissions
         y = addSection(
-            title: "系统权限",
+            title: L10n.t("系统权限", "System Permissions"),
             trailing: nil,
             footer: (!axOK || !srOK)
-                ? "本地自签名版本覆盖更新后，若系统开关已开但未生效，可点击「重置」清除旧记录重新确认。"
-                : "点击右侧「设置」可随时前往系统隐私设置查看授权状态。",
+                ? L10n.t(
+                    "本地自签名版本覆盖更新后，若系统开关已开但未生效，可点击「重置」清除旧记录重新确认。",
+                    "After updating an ad-hoc signed build, click Reset if a macOS toggle looks enabled yet isn't taking effect."
+                )
+                : L10n.t(
+                    "点击右侧「设置」可随时前往系统隐私设置查看授权状态。",
+                    "Click Settings on the right anytime to inspect macOS privacy settings."
+                ),
             to: canvas,
             y: y
         ) { card, cardW in
             var cy: CGFloat = 0
 
             let axButtons: [(String, Selector)] = axOK
-                ? [("设置", #selector(openAXSettings))]
-                : [("授权", #selector(openAXSettings)), ("重置", #selector(repairStaleAXPermissionClicked))]
+                ? [(L10n.t("设置", "Settings"), #selector(openAXSettings))]
+                : [(L10n.t("授权", "Grant"), #selector(openAXSettings)), (L10n.t("重置", "Reset"), #selector(repairStaleAXPermissionClicked))]
             cy = appendStandardRow(
-                title: "辅助功能",
-                detail: "发现顶栏图标、⌘ 拖入自动弹框与就地展开菜单",
+                title: L10n.t("辅助功能", "Accessibility"),
+                detail: L10n.t("发现顶栏图标、⌘ 拖入自动弹框与就地展开菜单", "Discovers menu bar items, ⌘+Drag, and in-place menus"),
                 control: makeStatusControlGroup(
-                    statusText: axOK ? "已授权" : "需授权",
+                    statusText: axOK ? L10n.t("已授权", "Granted") : L10n.t("需授权", "Required"),
                     healthy: axOK,
                     buttons: axButtons
                 ),
@@ -1571,13 +1647,13 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
 
             let fdaButtons: [(String, Selector)] = fdaOK
-                ? [("设置", #selector(openFDASettings))]
-                : [("选文件…", #selector(requestScopedPlistAccess)), ("磁盘访问", #selector(openFDASettings))]
+                ? [(L10n.t("设置", "Settings"), #selector(openFDASettings))]
+                : [(L10n.t("选文件…", "Select File…"), #selector(requestScopedPlistAccess)), (L10n.t("磁盘访问", "Full Disk"), #selector(openFDASettings))]
             cy = appendStandardRow(
-                title: "原生隐藏权限",
-                detail: "macOS 27 原生按应用隐藏，零鼠标打扰",
+                title: L10n.t("原生隐藏权限", "Native Hide Access"),
+                detail: L10n.t("macOS 27 原生按应用隐藏，零鼠标打扰", "Per-app native hiding on macOS 27+, zero cursor drag"),
                 control: makeStatusControlGroup(
-                    statusText: fdaOK ? "已就绪" : "未授权",
+                    statusText: fdaOK ? L10n.t("已就绪", "Ready") : L10n.t("未授权", "Not Set"),
                     healthy: fdaOK,
                     buttons: fdaButtons
                 ),
@@ -1589,13 +1665,13 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
 
             let srButtons: [(String, Selector)] = srOK
-                ? [("设置", #selector(openSRSettings))]
-                : [("检测", #selector(verifyOrOpenSRSettings)), ("重置", #selector(repairStaleSRPermissionClicked))]
+                ? [(L10n.t("设置", "Settings"), #selector(openSRSettings))]
+                : [(L10n.t("检测", "Check"), #selector(verifyOrOpenSRSettings)), (L10n.t("重置", "Reset"), #selector(repairStaleSRPermissionClicked))]
             cy = appendStandardRow(
-                title: "屏幕录制",
-                detail: "仅清透玻璃自适应文字配色需要，可选",
+                title: L10n.t("屏幕录制", "Screen Recording"),
+                detail: L10n.t("仅清透玻璃自适应文字配色需要，可选", "Optional — adapts Clear Glass text contrast to backdrop"),
                 control: makeStatusControlGroup(
-                    statusText: srOK ? "已授权" : "未生效",
+                    statusText: srOK ? L10n.t("已授权", "Granted") : L10n.t("未生效", "Inactive"),
                     healthy: srOK,
                     buttons: srButtons
                 ),
@@ -1607,9 +1683,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             return cy
         } + NicheSettingsChrome.sectionSpacing
 
-        // Section 2: 运行环境
+        // Section 2: Runtime Environment
         y = addSection(
-            title: "运行环境",
+            title: L10n.t("运行环境", "Runtime Environment"),
             trailing: nil,
             footer: nil,
             to: canvas,
@@ -1617,10 +1693,10 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         ) { card, cardW in
             var cy: CGFloat = 0
 
-            cy = appendKeyValueRow(title: "底层引擎", value: engine.backend.backendName, mono: true, into: card, cardW: cardW, y: cy)
+            cy = appendKeyValueRow(title: L10n.t("底层引擎", "Engine"), value: engine.backend.backendName, mono: true, into: card, cardW: cardW, y: cy)
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
             cy = appendKeyValueRow(
-                title: "物理内存占用",
+                title: L10n.t("物理内存占用", "Memory Footprint"),
                 value: String(format: "%.1f MB · Pure AppKit", MemoryTelemetry.physicalFootprintMB()),
                 mono: true,
                 into: card,
@@ -1630,14 +1706,15 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
             let glassSummary = SystemGlassEnvironment.localizedSummary()
                 .replacingOccurrences(of: "系统液态玻璃：", with: "")
-            cy = appendKeyValueRow(title: "系统液态玻璃", value: glassSummary, mono: false, into: card, cardW: cardW, y: cy)
+                .replacingOccurrences(of: "Liquid Glass: ", with: "")
+            cy = appendKeyValueRow(title: L10n.t("系统液态玻璃", "System Liquid Glass"), value: glassSummary, mono: false, into: card, cardW: cardW, y: cy)
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
 
-            let revealBtn = makeButton("在访达中显示…", action: #selector(revealConfigInFinder))
+            let revealBtn = makeButton(L10n.t("在访达中显示…", "Reveal in Finder…"), action: #selector(revealConfigInFinder))
             revealBtn.sizeToFit()
             revealBtn.frame.size = NSSize(width: revealBtn.frame.width + 8, height: 26)
             cy = appendStandardRow(
-                title: "本地配置文件",
+                title: L10n.t("本地配置文件", "Config File"),
                 detail: "~/Library/Application Support/Niche/layout.json",
                 control: revealBtn,
                 into: card,
@@ -1684,7 +1761,10 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         canvas.addSubview(appName)
         y += 26
 
-        let tagline = NSTextField(labelWithString: "给常驻后台的菜单栏应用，一方安静克制的壁龛")
+        let tagline = NSTextField(labelWithString: L10n.t(
+            "给常驻后台的菜单栏应用，一方安静克制的壁龛",
+            "A quiet, restrained alcove for your always-on menu bar apps"
+        ))
         tagline.font = NSFont.systemFont(ofSize: 12.5, weight: .regular)
         tagline.textColor = .secondaryLabelColor
         tagline.alignment = .center
@@ -1702,10 +1782,10 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         canvas.addSubview(verLabel)
         y += 22
 
-        // Section 1: 软件更新 (GitHub Release Auto-Update + Check Now)
+        // Section 1: Software Updates (GitHub Release Auto-Update + Check Now)
         let s = store.settings
         y = addSection(
-            title: "软件更新",
+            title: L10n.t("软件更新", "Software Updates"),
             trailing: "GitHub Releases",
             footer: nil,
             to: canvas,
@@ -1715,8 +1795,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             let autoSwitch = makeSwitch(isOn: s.autoUpdateEnabled, action: #selector(toggleAutoUpdate(_:)))
             cy = appendStandardRow(
-                title: "自动更新",
-                detail: "定期检查 GitHub Release，发现新版本后自动下载准备更新",
+                title: L10n.t("自动更新", "Automatic Updates"),
+                detail: L10n.t("定期检查 GitHub Release，发现新版本后自动下载准备更新", "Periodically checks GitHub Releases and pre-downloads updates"),
                 control: autoSwitch,
                 into: card,
                 cardW: cardW,
@@ -1766,7 +1846,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             case .available(let release, _), .readyToInstall(let release, _, _):
                 cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
                 let noteText = release.shortReleaseSummary
-                let viewBtn = makeButton("查看日志", action: #selector(openLatestReleasePage))
+                let viewBtn = makeButton(L10n.t("查看日志", "Release Notes"), action: #selector(openLatestReleasePage))
                 viewBtn.sizeToFit()
                 viewBtn.frame.size = NSSize(width: max(viewBtn.frame.width + 6, 72), height: 24)
                 cy = appendChildKeyValueRow(
@@ -1785,38 +1865,45 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             return cy
         } + 18
 
-        // Section 2: 项目信息
+        // Section 2: Project Info
         y = addSection(
-            title: "项目信息",
+            title: L10n.t("项目信息", "Project Info"),
             trailing: nil,
             footer: nil,
             to: canvas,
             y: y
         ) { card, cardW in
             var cy: CGFloat = 0
-            cy = appendKeyValueRow(title: "设计理念", value: "单图标零打扰 · 原生液态玻璃 · 轻量常驻", mono: false, into: card, cardW: cardW, y: cy)
+            cy = appendKeyValueRow(
+                title: L10n.t("设计理念", "Philosophy"),
+                value: L10n.t("单图标零打扰 · 原生液态玻璃 · 轻量常驻", "Single Icon · Native Liquid Glass · Lightweight"),
+                mono: false,
+                into: card,
+                cardW: cardW,
+                y: cy
+            )
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
-            cy = appendKeyValueRow(title: "运行系统", value: ProcessInfo.processInfo.operatingSystemVersionString, mono: false, into: card, cardW: cardW, y: cy)
+            cy = appendKeyValueRow(title: L10n.t("运行系统", "macOS"), value: ProcessInfo.processInfo.operatingSystemVersionString, mono: false, into: card, cardW: cardW, y: cy)
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
-            cy = appendKeyValueRow(title: "开源协议", value: "MIT License", mono: false, into: card, cardW: cardW, y: cy)
+            cy = appendKeyValueRow(title: L10n.t("开源协议", "License"), value: "MIT License", mono: false, into: card, cardW: cardW, y: cy)
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
 
-            let openBtn = makeButton("打开配置目录…", action: #selector(openDataFolder))
+            let openBtn = makeButton(L10n.t("打开配置目录…", "Open Data Folder…"), action: #selector(openDataFolder))
             openBtn.sizeToFit()
             openBtn.frame.size = NSSize(width: openBtn.frame.width + 8, height: 28)
-            cy = appendStandardRow(title: "数据目录", detail: nil, control: openBtn, into: card, cardW: cardW, y: cy)
+            cy = appendStandardRow(title: L10n.t("数据目录", "Data Folder"), detail: nil, control: openBtn, into: card, cardW: cardW, y: cy)
             return cy
         } + 16
 
         // FanBar-style quiet centered open-source link footer
-        let freeTxt = NSTextField(labelWithString: "Niche 免费开源")
+        let freeTxt = NSTextField(labelWithString: L10n.t("Niche 免费开源", "Niche is free & open source"))
         freeTxt.font = NSFont.systemFont(ofSize: 11.5, weight: .regular)
         freeTxt.textColor = .tertiaryLabelColor
         freeTxt.sizeToFit()
 
-        let ghLink = QuietFooterLinkButton(title: "GitHub 仓库", symbol: "star", target: self, action: #selector(openGitHubRepo))
-        let licLink = QuietFooterLinkButton(title: "MIT 许可", target: self, action: #selector(openLicensePage))
-        let issLink = QuietFooterLinkButton(title: "反馈建议", target: self, action: #selector(openIssuesPage))
+        let ghLink = QuietFooterLinkButton(title: L10n.t("GitHub 仓库", "GitHub"), symbol: "star", target: self, action: #selector(openGitHubRepo))
+        let licLink = QuietFooterLinkButton(title: L10n.t("MIT 许可", "MIT License"), target: self, action: #selector(openLicensePage))
+        let issLink = QuietFooterLinkButton(title: L10n.t("反馈建议", "Feedback"), target: self, action: #selector(openIssuesPage))
 
         func makeDot() -> NSTextField {
             let d = NSTextField(labelWithString: "·")
@@ -1841,102 +1928,113 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         return canvas
     }
 
+    private func makeSpinnerStatusView(_ text: String) -> NSView {
+        let lbl = NSTextField(labelWithString: text)
+        lbl.font = NSFont.systemFont(ofSize: 12)
+        lbl.textColor = .secondaryLabelColor
+        lbl.sizeToFit()
+        let wrapW = 26 + lbl.frame.width + 4
+        let wrap = FlippedView(frame: NSRect(x: 0, y: 0, width: wrapW, height: 28))
+        let spin = NSProgressIndicator(frame: NSRect(x: 4, y: 6, width: 16, height: 16))
+        spin.style = .spinning
+        spin.controlSize = .small
+        spin.startAnimation(nil)
+        wrap.addSubview(spin)
+        lbl.frame = NSRect(x: 26, y: 6, width: lbl.frame.width + 4, height: 16)
+        wrap.addSubview(lbl)
+        return wrap
+    }
+
     private func buildUpdateStatusRowSpec(
         state: GitHubReleaseUpdater.UpdateState,
         currentVersion: String
     ) -> (title: String, detail: String, control: NSView) {
         switch state {
         case .idle:
-            let btn = makeButton("检查更新", action: #selector(checkForUpdatesClicked))
+            let btn = makeButton(L10n.t("检查更新", "Check for Updates"), action: #selector(checkForUpdatesClicked))
             btn.sizeToFit()
             btn.frame.size = NSSize(width: max(btn.frame.width + 12, 86), height: 28)
-            return ("检测更新", "当前版本 v\(currentVersion) · 检查 GitHub 最新版本", btn)
+            return (
+                L10n.t("检测更新", "Update Check"),
+                L10n.t("当前版本 v\(currentVersion) · 检查 GitHub 最新版本", "Current v\(currentVersion) · Check GitHub Releases"),
+                btn
+            )
 
         case .checking:
-            let wrap = FlippedView(frame: NSRect(x: 0, y: 0, width: 78, height: 28))
-            let spin = NSProgressIndicator(frame: NSRect(x: 6, y: 6, width: 16, height: 16))
-            spin.style = .spinning
-            spin.controlSize = .small
-            spin.startAnimation(nil)
-            wrap.addSubview(spin)
-            let lbl = NSTextField(labelWithString: "检查中…")
-            lbl.font = NSFont.systemFont(ofSize: 12)
-            lbl.textColor = .secondaryLabelColor
-            lbl.frame = NSRect(x: 26, y: 6, width: 52, height: 16)
-            wrap.addSubview(lbl)
-            return ("正在检查更新", "正在连接 GitHub Release (zzephyrxx/Niche)", wrap)
+            return (
+                L10n.t("正在检查更新", "Checking for Updates"),
+                L10n.t("正在连接 GitHub Release (zzephyrxx/Niche)", "Connecting to GitHub Releases (zzephyrxx/Niche)"),
+                makeSpinnerStatusView(L10n.t("检查中…", "Checking…"))
+            )
 
         case .upToDate(_, let note):
-            let detail = note.map { "当前版本 v\(currentVersion) · \($0)" } ?? "当前版本 v\(currentVersion) · 刚刚检查"
+            let detail = note.map { L10n.t("当前版本 v\(currentVersion) · \($0)", "Current v\(currentVersion) · \($0)") }
+                ?? L10n.t("当前版本 v\(currentVersion) · 刚刚检查", "Current v\(currentVersion) · Checked just now")
             let ctrl = makeStatusControlGroup(
-                statusText: "已是最新",
+                statusText: L10n.t("已是最新", "Up to Date"),
                 healthy: true,
-                buttons: [("检查更新", #selector(checkForUpdatesClicked))],
+                buttons: [(L10n.t("检查更新", "Check Again"), #selector(checkForUpdatesClicked))],
                 regularButtons: true
             )
-            return ("检测更新", detail, ctrl)
+            return (L10n.t("检测更新", "Update Check"), detail, ctrl)
 
         case .available(let release, let pkg):
-            let actionTitle = pkg != nil ? "下载更新" : "前往下载"
+            let actionTitle = pkg != nil
+                ? L10n.t("下载更新", "Download")
+                : L10n.t("前往下载", "View Release")
             let btn = makeButton(actionTitle, action: #selector(downloadUpdateClicked))
             btn.bezelColor = .controlAccentColor
             btn.sizeToFit()
             btn.frame.size = NSSize(width: max(btn.frame.width + 12, 88), height: 28)
             let detail = pkg != nil
-                ? "检测到 \(release.tagName)（当前 v\(currentVersion)）"
-                : "检测到 \(release.tagName)，请前往 GitHub 下载"
-            return ("发现新版本", detail, btn)
+                ? L10n.t("检测到 \(release.tagName)（当前 v\(currentVersion)）", "\(release.tagName) available (current v\(currentVersion))")
+                : L10n.t("检测到 \(release.tagName)，请前往 GitHub 下载", "\(release.tagName) available on GitHub")
+            return (L10n.t("发现新版本", "Update Available"), detail, btn)
 
         case .downloading(let release, let progress, _, _):
             let pct = Int((progress * 100.0).rounded())
-            let btn = makeButton("取消", action: #selector(cancelUpdateDownloadClicked))
+            let btn = makeButton(L10n.t("取消", "Cancel"), action: #selector(cancelUpdateDownloadClicked))
             btn.sizeToFit()
             btn.frame.size = NSSize(width: max(btn.frame.width + 12, 64), height: 28)
-            return ("正在下载 \(release.tagName)", "自动下载安装包中… \(pct)%", btn)
+            return (
+                L10n.t("正在下载 \(release.tagName)", "Downloading \(release.tagName)"),
+                L10n.t("自动下载安装包中… \(pct)%", "Downloading update package… \(pct)%"),
+                btn
+            )
 
         case .verifying(let release):
-            let wrap = FlippedView(frame: NSRect(x: 0, y: 0, width: 78, height: 28))
-            let spin = NSProgressIndicator(frame: NSRect(x: 6, y: 6, width: 16, height: 16))
-            spin.style = .spinning
-            spin.controlSize = .small
-            spin.startAnimation(nil)
-            wrap.addSubview(spin)
-            let lbl = NSTextField(labelWithString: "校验中…")
-            lbl.font = NSFont.systemFont(ofSize: 12)
-            lbl.textColor = .secondaryLabelColor
-            lbl.frame = NSRect(x: 26, y: 6, width: 52, height: 16)
-            wrap.addSubview(lbl)
-            return ("正在准备更新", "正在校验 \(release.tagName) 完整性与签名", wrap)
+            return (
+                L10n.t("正在准备更新", "Preparing Update"),
+                L10n.t("正在校验 \(release.tagName) 完整性与签名", "Verifying checksum and signature for \(release.tagName)"),
+                makeSpinnerStatusView(L10n.t("校验中…", "Verifying…"))
+            )
 
         case .readyToInstall(let release, _, _):
-            let btn = makeButton("重启并更新", action: #selector(installReadyUpdateClicked))
+            let btn = makeButton(L10n.t("重启并更新", "Relaunch & Update"), action: #selector(installReadyUpdateClicked))
             btn.bezelColor = .controlAccentColor
             btn.sizeToFit()
             btn.frame.size = NSSize(width: max(btn.frame.width + 12, 98), height: 28)
-            return ("新版本 \(release.tagName) 已就绪", "已完成自动下载与校验，点击即可替换重启", btn)
+            return (
+                L10n.t("新版本 \(release.tagName) 已就绪", "\(release.tagName) Ready to Install"),
+                L10n.t("已完成自动下载与校验，点击即可替换重启", "Downloaded & verified — click to install and relaunch"),
+                btn
+            )
 
         case .installing(let release):
-            let wrap = FlippedView(frame: NSRect(x: 0, y: 0, width: 78, height: 28))
-            let spin = NSProgressIndicator(frame: NSRect(x: 6, y: 6, width: 16, height: 16))
-            spin.style = .spinning
-            spin.controlSize = .small
-            spin.startAnimation(nil)
-            wrap.addSubview(spin)
-            let lbl = NSTextField(labelWithString: "安装中…")
-            lbl.font = NSFont.systemFont(ofSize: 12)
-            lbl.textColor = .secondaryLabelColor
-            lbl.frame = NSRect(x: 26, y: 6, width: 52, height: 16)
-            wrap.addSubview(lbl)
-            return ("正在应用 \(release.tagName)", "即将重启 Niche 完成更新", wrap)
+            return (
+                L10n.t("正在应用 \(release.tagName)", "Installing \(release.tagName)"),
+                L10n.t("即将重启 Niche 完成更新", "Relaunching Niche to finish the update"),
+                makeSpinnerStatusView(L10n.t("安装中…", "Installing…"))
+            )
 
         case .failed(let message):
             let ctrl = makeStatusControlGroup(
-                statusText: "未完成",
+                statusText: L10n.t("未完成", "Failed"),
                 healthy: false,
-                buttons: [("重试", #selector(checkForUpdatesClicked))],
+                buttons: [(L10n.t("重试", "Retry"), #selector(checkForUpdatesClicked))],
                 regularButtons: true
             )
-            return ("检测更新", message, ctrl)
+            return (L10n.t("检测更新", "Update Check"), message, ctrl)
         }
     }
 
@@ -1962,7 +2060,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
            let bar = updateDownloadProgressBar {
             let pct = Int((progress * 100.0).rounded())
             bar.doubleValue = progress
-            updateRowDetailLabel?.stringValue = "自动下载安装包中… \(pct)%"
+            updateRowDetailLabel?.stringValue = L10n.t("自动下载安装包中… \(pct)%", "Downloading update package… \(pct)%")
             updateDownloadByteLabel?.stringValue = formatDownloadBytes(received: received, total: total)
             return
         }
@@ -2092,13 +2190,14 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             let sep = InsetDividerView(frame: NSRect(x: x + 6, y: 7, width: 1, height: 18))
             host.addSubview(sep)
 
-            let lbl = NSTextField(labelWithString: "自选色")
+            let lbl = NSTextField(labelWithString: L10n.t("自选色", "Custom"))
             lbl.font = NSFont.systemFont(ofSize: 12)
             lbl.textColor = .secondaryLabelColor
-            lbl.frame = NSRect(x: x + 16, y: 8, width: 42, height: 16)
+            lbl.sizeToFit()
+            lbl.frame = NSRect(x: x + 16, y: 8, width: ceil(lbl.frame.width) + 2, height: 16)
             host.addSubview(lbl)
 
-            let well = NSColorWell(frame: NSRect(x: x + 62, y: 3, width: 42, height: 26))
+            let well = NSColorWell(frame: NSRect(x: lbl.frame.maxX + 6, y: 3, width: 42, height: 26))
             well.color = NSColor.fromHex(settings.logoPrimaryHex) ?? .systemBlue
             well.target = self
             well.action = #selector(primaryColorWellChanged(_:))
@@ -2111,7 +2210,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 let sw = ColorSwatchView(
                     startHex: preset.startHex,
                     endHex: preset.endHex,
-                    tooltip: "\(preset.name)渐变",
+                    tooltip: L10n.t("\(preset.name)渐变", "\(preset.name) Gradient"),
                     selected: isMatch,
                     frame: NSRect(x: x, y: 3, width: swSize, height: swSize)
                 )
@@ -2123,13 +2222,14 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             let sep = InsetDividerView(frame: NSRect(x: x + 6, y: 7, width: 1, height: 18))
             host.addSubview(sep)
 
-            let l1 = NSTextField(labelWithString: "起")
+            let l1 = NSTextField(labelWithString: L10n.t("起", "From"))
             l1.font = NSFont.systemFont(ofSize: 12)
             l1.textColor = .secondaryLabelColor
-            l1.frame = NSRect(x: x + 16, y: 8, width: 16, height: 16)
+            l1.sizeToFit()
+            l1.frame = NSRect(x: x + 16, y: 8, width: ceil(l1.frame.width) + 2, height: 16)
             host.addSubview(l1)
 
-            let w1 = NSColorWell(frame: NSRect(x: x + 34, y: 3, width: 38, height: 26))
+            let w1 = NSColorWell(frame: NSRect(x: l1.frame.maxX + 4, y: 3, width: 38, height: 26))
             w1.color = NSColor.fromHex(settings.logoPrimaryHex) ?? .systemBlue
             w1.target = self
             w1.action = #selector(primaryColorWellChanged(_:))
@@ -2140,10 +2240,10 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             arrow.font = NSFont.systemFont(ofSize: 12)
             arrow.textColor = .tertiaryLabelColor
             arrow.alignment = .center
-            arrow.frame = NSRect(x: x + 74, y: 8, width: 18, height: 16)
+            arrow.frame = NSRect(x: w1.frame.maxX + 2, y: 8, width: 18, height: 16)
             host.addSubview(arrow)
 
-            let w2 = NSColorWell(frame: NSRect(x: x + 94, y: 3, width: 38, height: 26))
+            let w2 = NSColorWell(frame: NSRect(x: arrow.frame.maxX + 2, y: 3, width: 38, height: 26))
             w2.color = NSColor.fromHex(settings.logoSecondaryHex) ?? .systemPurple
             w2.target = self
             w2.action = #selector(secondaryColorWellChanged(_:))
@@ -2435,9 +2535,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         case .auto:
             return SystemGlassEnvironment.localizedSummary()
         case .clear:
-            return "纯净高透液态玻璃，自动适配背景文字清晰度"
+            return L10n.t("纯净高透液态玻璃，自动适配背景文字清晰度", "Pure clear Liquid Glass with automatic backdrop text contrast")
         case .tinted:
-            return "深色近黑、浅色瓷白的柔和微透质感"
+            return L10n.t("深色近黑、浅色瓷白的柔和微透质感", "Soft translucent matte — near-obsidian in Dark, porcelain in Light")
         }
     }
 
@@ -2532,6 +2632,17 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         onSettingsChanged?()
     }
 
+    @objc private func languageChanged(_ sender: NSSegmentedControl) {
+        let langs = AppLanguage.allCases
+        guard sender.selectedSegment >= 0, sender.selectedSegment < langs.count else { return }
+        var s = store.settings
+        s.appLanguage = langs[sender.selectedSegment]
+        store.settings = s
+        engine.setStatus("")
+        selectPane(activePane, animated: false)
+        onSettingsChanged?()
+    }
+
     @objc private func toggleLaunchAtLogin(_ sender: NSSwitch) {
         let enabled = sender.state == .on
         var s = store.settings
@@ -2609,7 +2720,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         s.gridColumnMode = .custom
         s.gridColumns = val
         store.settings = s
-        customGridValueLabel?.stringValue = "\(val) 列"
+        customGridValueLabel?.stringValue = L10n.t("\(val) 列", "\(val) cols")
         alcovePreview?.update(from: s)
         onSettingsChanged?()
     }
@@ -2633,12 +2744,12 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
     @objc private func addGroupClicked() {
         let alert = NSAlert()
-        alert.messageText = "新建壁龛分组"
-        alert.informativeText = "分组将在壁龛中以极简细线区隔，支持跨分组拖拽排序。"
-        alert.addButton(withTitle: "创建")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = L10n.t("新建壁龛分组", "New Alcove Group")
+        alert.informativeText = L10n.t("分组将在壁龛中以极简细线区隔，支持跨分组拖拽排序。", "Groups appear separated by subtle hairlines and support cross-group drag reordering.")
+        alert.addButton(withTitle: L10n.t("创建", "Create"))
+        alert.addButton(withTitle: L10n.t("取消", "Cancel"))
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 26))
-        field.placeholderString = "例如：开发工具"
+        field.placeholderString = L10n.t("例如：开发工具", "e.g. Developer Tools")
         alert.accessoryView = field
         if alert.runModal() == .alertFirstButtonReturn {
             store.addGroup(name: field.stringValue)
@@ -2651,11 +2762,11 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         guard let row = groupTable?.selectedRow, row >= 0, row < store.groups.count else { return }
         let target = store.groups[row]
         let alert = NSAlert()
-        alert.messageText = "重命名分组"
-        alert.addButton(withTitle: "保存")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = L10n.t("重命名分组", "Rename Group")
+        alert.addButton(withTitle: L10n.t("保存", "Save"))
+        alert.addButton(withTitle: L10n.t("取消", "Cancel"))
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 26))
-        field.stringValue = target.name
+        field.stringValue = L10n.displayGroupName(target.name)
         alert.accessoryView = field
         if alert.runModal() == .alertFirstButtonReturn {
             store.renameGroup(id: target.id, to: field.stringValue)
@@ -2677,11 +2788,14 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
     @objc private func repairStaleAXPermissionClicked() {
         let alert = NSAlert()
-        alert.messageText = "重置 Niche 的「辅助功能」旧授权记录？"
-        alert.informativeText = "本地签名版本更新后，系统设置里旧开关可能仍显示开启却未放行新版本。重置后仅清除 Niche 自己的旧记录，再由系统重新确认当前版本。"
+        alert.messageText = L10n.t("重置 Niche 的「辅助功能」旧授权记录？", "Reset Niche's Stale Accessibility Entry?")
+        alert.informativeText = L10n.t(
+            "本地签名版本更新后，系统设置里旧开关可能仍显示开启却未放行新版本。重置后仅清除 Niche 自己的旧记录，再由系统重新确认当前版本。",
+            "After updating an ad-hoc signed build, macOS may show the toggle enabled without authorizing the new binary. Resetting clears only Niche's old entry so macOS can re-confirm."
+        )
         alert.alertStyle = .informational
-        alert.addButton(withTitle: "重置并重新授权")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L10n.t("重置并重新授权", "Reset & Re-authorize"))
+        alert.addButton(withTitle: L10n.t("取消", "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
         Task { @MainActor [weak self] in
@@ -2728,11 +2842,14 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
     @objc private func repairStaleSRPermissionClicked() {
         let alert = NSAlert()
-        alert.messageText = "重置 Niche 的「屏幕录制」旧授权记录？"
-        alert.informativeText = "本地签名版本更新后，macOS 可能仍显示旧开关为开启状态，却未对新版本放行。点击重置后仅会清除 Niche 自己的旧记录，随后由系统重新向你确认授权。"
+        alert.messageText = L10n.t("重置 Niche 的「屏幕录制」旧授权记录？", "Reset Niche's Stale Screen Recording Entry?")
+        alert.informativeText = L10n.t(
+            "本地签名版本更新后，macOS 可能仍显示旧开关为开启状态，却未对新版本放行。点击重置后仅会清除 Niche 自己的旧记录，随后由系统重新向你确认授权。",
+            "After updating an ad-hoc signed build, macOS may keep the old toggle on without authorizing the new binary. Resetting clears only Niche's old entry so macOS can prompt again."
+        )
         alert.alertStyle = .informational
-        alert.addButton(withTitle: "重置并重新授权")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L10n.t("重置并重新授权", "Reset & Re-authorize"))
+        alert.addButton(withTitle: L10n.t("取消", "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
         Task { @MainActor [weak self] in
@@ -2822,17 +2939,18 @@ private final class GroupTableBridge: NSObject, NSTableViewDataSource, NSTableVi
         let cell = NSView(frame: NSRect(x: 0, y: 0, width: rowWidth, height: 36))
 
         let padX = NicheSettingsChrome.rowHorizontalPadding
-        let title = NSTextField(labelWithString: g.name)
+        let title = NSTextField(labelWithString: L10n.displayGroupName(g.name))
         title.font = NSFont.systemFont(ofSize: 13, weight: .regular)
         title.textColor = .labelColor
-        title.frame = NSRect(x: padX, y: 10, width: rowWidth - padX * 2 - 68, height: 18)
+        title.frame = NSRect(x: padX, y: 10, width: rowWidth - padX * 2 - 74, height: 18)
         cell.addSubview(title)
 
-        let badge = NSTextField(labelWithString: "\(g.itemKeys.count) 项")
+        let countText = L10n.t("\(g.itemKeys.count) 项", g.itemKeys.count == 1 ? "1 item" : "\(g.itemKeys.count) items")
+        let badge = NSTextField(labelWithString: countText)
         badge.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         badge.textColor = .secondaryLabelColor
         badge.alignment = .right
-        badge.frame = NSRect(x: rowWidth - padX - 64, y: 10, width: 64, height: 18)
+        badge.frame = NSRect(x: rowWidth - padX - 70, y: 10, width: 70, height: 18)
         cell.addSubview(badge)
         return cell
     }

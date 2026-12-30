@@ -28,6 +28,7 @@
 </p>
 
 <p>
+  <a href="#-界面预览">界面预览</a> •
   <a href="#-下载与安装">下载安装</a> •
   <a href="#-核心特性">核心特性</a> •
   <a href="#-隐私与系统权限">隐私与权限</a> •
@@ -37,6 +38,44 @@
 </p>
 
 </div>
+
+---
+
+## 📸 界面预览
+
+<p align="center">
+  <table>
+    <tr>
+      <td align="center" width="50%">
+        <img src="assets/screenshots/alcove-light-zh.png" alt="Niche 悬浮液态玻璃壁龛（浅色）" width="100%" /><br />
+        <sub><strong>液态玻璃悬浮壁龛 · 浅色模式</strong></sub>
+      </td>
+      <td align="center" width="50%">
+        <img src="assets/screenshots/alcove-dark-zh.png" alt="Niche 悬浮液态玻璃壁龛（深色）" width="100%" /><br />
+        <sub><strong>液态玻璃悬浮壁龛 · 深色模式</strong></sub>
+      </td>
+    </tr>
+  </table>
+</p>
+
+<p align="center">
+  <table>
+    <tr>
+      <td align="center" width="33.3%">
+        <img src="assets/screenshots/settings-general-zh.png" alt="Niche 设置 — 常规" width="100%" /><br />
+        <sub><strong>常规</strong> · 顶栏图标预览与即时中英切换</sub>
+      </td>
+      <td align="center" width="33.3%">
+        <img src="assets/screenshots/settings-appearance-zh.png" alt="Niche 设置 — 外观" width="100%" /><br />
+        <sub><strong>外观</strong> · 原生液态玻璃材质与灵活网格</sub>
+      </td>
+      <td align="center" width="33.3%">
+        <img src="assets/screenshots/settings-about-zh.png" alt="Niche 设置 — 关于与自动更新" width="100%" /><br />
+        <sub><strong>关于</strong> · 内置 GitHub Release 自动更新</sub>
+      </td>
+    </tr>
+  </table>
+</p>
 
 ---
 
@@ -56,9 +95,9 @@ macOS 顶部菜单栏里常常堆满输入法、截图工具、显示器亮度�
 - **零鼠标模拟原生隐藏（macOS 27+）**
   - 接入 macOS 27 原生按应用菜单栏可见性配置，收纳时由系统隐藏图标，无需额外的 `»` 分隔符；macOS 15–26 自动回退兼容模式。
 - **原生液态玻璃主题 · 同步系统强度**
-  - 原生采用 macOS 26/27 `NSGlassEffectView`（无矩形外框阴影），实时读取系统 `NSGlassTintAmount` 液态玻璃程度与「降低透明度」偏好自动联动；同时提供 `跟随系统` / `清透玻璃` / `标准玻璃` / `柔雾玻璃` 四档选择。
-- **无框悬浮图标 & 原生输入法支持**
-  - 收纳栏统一使用 2× Retina 原色应用图标。
+  - 原生采用 macOS 26/27 `NSGlassEffectView`，一体勾勒圆角面板与顶部突出三角箭头，实时联动系统 `NSGlassTintAmount` 液态玻璃程度与「降低透明度」；提供 `跟随系统` / `清透玻璃` / `柔雾微透` 三档材质。
+- **无框悬浮图标、实时退出同步 & 原生输入法支持**
+  - 收纳栏统一使用 2× Retina 原色应用图标，并通过内核 `kqueue` 实时监听应用退出——在壁龛内退出应用后图标即刻消失，无需重开面板。
   - 一等支持系统与第三方输入法（`TextInputMenuAgent`），直接读取系统 `TISInputSource` 原生应用/菜单栏图标（零自绘），点击即在图标处就地切换。
 - **在收纳栏图标下方展开菜单**
   - 左键、右键和 Control 点按直接转发给对应菜单栏图标；`⌥` + 右键打开 Niche 的分组与收纳管理菜单。
@@ -68,8 +107,9 @@ macOS 顶部菜单栏里常常堆满输入法、截图工具、显示器亮度�
   - 支持自由拖拽排序、自定义分组与原子化 JSON 持久化（`~/Library/Application Support/Niche/layout.json`）。
 - **内置 GitHub Release 自动更新**
   - 纯 Foundation 实现的轻量更新器，零第三方框架依赖：自动检测 `zzephyrxx/Niche` 新版本、校验 SHA-256，并支持原子替换与自动重启（异常时自动回滚）。
-- **宽敞简约的 5 页偏好设置**
-  - 提供「常规 / 外观 / 整理 / 权限 / 关于」五页设置，内置 9 款极简 SVG 顶栏图标实时预览与液态玻璃效果实例，关闭设置窗即刻释放内存。
+- **宽敞简约的 5 页偏好设置 & 中英双语即时切换**
+  - 提供「常规 / 外观 / 整理 / 权限 / 关于」五页设置，内置 9 款极简 SVG 顶栏图标实时预览与悬浮壁龛效果预览。
+  - 默认跟随 macOS 系统语言，并支持在「设置 → 常规」中即时切换 **简体中文 / English**（无需重启 Niche）；关闭设置窗即刻释放内存。
 
 ---
 
@@ -180,9 +220,9 @@ Niche/
 - [x] 菜单就地镜像展开 & 原生输入法图标一等支持
 - [x] `⌘` 双向拖拽收纳与轻量自定义分组
 - [x] 内置 GitHub Release 自动更新与 SHA-256 校验
+- [x] 应用内完整中英文多语言界面（支持免重启即时切换）
 - [ ] Universal 通用架构安装包（同时支持 Apple Silicon 与 Intel）
 - [ ] Homebrew Cask 分发支持（`brew install --cask niche`）
-- [ ] 应用内完整中英文多语言界面
 
 ---
 

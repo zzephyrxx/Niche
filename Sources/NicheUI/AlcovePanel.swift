@@ -30,24 +30,24 @@ public enum SystemGlassEnvironment {
 
     public static func localizedSummary() -> String {
         if reduceTransparency {
-            return "已开启「降低透明度」· 自动切换高可读不透明材质"
+            return L10n.t("已开启「降低透明度」· 自动切换高可读不透明材质", "Reduce Transparency On · High-Contrast Opaque Surface")
         }
         guard #available(macOS 26.0, *) else {
-            return "macOS 15 兼容模式 · 原生毛玻璃材质"
+            return L10n.t("macOS 15 兼容模式 · 原生毛玻璃材质", "macOS 15 Compatibility · Native Vibrancy Material")
         }
         guard let tint = currentSystemTintAmount() else {
-            return "系统原生液态玻璃"
+            return L10n.t("系统原生液态玻璃", "Native System Liquid Glass")
         }
         let pct = Int((tint * 100.0).rounded())
         let level: String
         if tint < 0.25 {
-            level = "清透"
+            level = L10n.t("清透", "Clear")
         } else if tint < 0.65 {
-            level = "均衡"
+            level = L10n.t("均衡", "Balanced")
         } else {
-            level = "柔雾"
+            level = L10n.t("柔雾", "Frosted")
         }
-        return "系统液态玻璃：\(level)（强度 \(pct)%）"
+        return L10n.t("系统液态玻璃：\(level)（强度 \(pct)%）", "Liquid Glass: \(level) (\(pct)%)")
     }
 }
 

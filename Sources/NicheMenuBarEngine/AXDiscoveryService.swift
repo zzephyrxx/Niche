@@ -205,7 +205,7 @@ public final class AXDiscoveryService {
             let bundleID = app.bundleIdentifier ?? "pid.\(pid)"
             if bundleID == "com.apple.MenuBarAgent" || bundleID == "dev.niche.app" || bundleID == Bundle.main.bundleIdentifier { return nil }
             let appName = (bundleID == MenuBarItem.inputMethodBundleID)
-                ? "输入法"
+                ? L10n.t("输入法", "Input Method")
                 : (app.localizedName ?? bundleID)
 
             if Self.ignoredSubstrings.contains(where: { appName.contains($0) || bundleID.contains($0) }) {
@@ -372,7 +372,7 @@ public final class AXDiscoveryService {
                         let item = MenuBarItem(
                             key: ItemKey(bundleID: bid, instanceIndex: 0),
                             pid: pid,
-                            appName: isAllowedSystem ? "输入法" : (app.localizedName ?? bid),
+                            appName: isAllowedSystem ? L10n.t("输入法", "Input Method") : (app.localizedName ?? bid),
                             axTitle: title,
                             axDescription: axDesc,
                             frame: frame,

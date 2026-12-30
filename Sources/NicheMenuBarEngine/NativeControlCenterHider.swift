@@ -54,9 +54,12 @@ public final class NativeControlCenterHider {
     @discardableResult
     public func requestScopedFileAccessViaOpenPanel() -> Bool {
         let panel = NSOpenPanel()
-        panel.title = "授权 Niche 访问 macOS 27 原生菜单栏配置"
-        panel.message = "请选择 group.com.apple.controlcenter.plist 以启用零鼠标模拟、无双箭头的原生隐藏功能。"
-        panel.prompt = "授权此文件"
+        panel.title = L10n.t("授权 Niche 访问 macOS 27 原生菜单栏配置", "Grant Niche Access to macOS 27 Menu Bar Preferences")
+        panel.message = L10n.t(
+            "请选择 group.com.apple.controlcenter.plist 以启用零鼠标模拟、无双箭头的原生隐藏功能。",
+            "Select group.com.apple.controlcenter.plist to enable native zero-drag menu bar hiding."
+        )
+        panel.prompt = L10n.t("授权此文件", "Grant Access")
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false

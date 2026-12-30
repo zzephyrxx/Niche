@@ -188,7 +188,7 @@ public final class LiveIconCapture {
     private func rawAppIcon(for item: MenuBarItem) -> NSImage {
         if item.isInputMethodItem {
             let cfg = NSImage.SymbolConfiguration(pointSize: 17, weight: .medium)
-            return NSImage(systemSymbolName: "globe", accessibilityDescription: "输入法")?
+            return NSImage(systemSymbolName: "globe", accessibilityDescription: L10n.t("输入法", "Input Method"))?
                 .withSymbolConfiguration(cfg) ?? NSImage()
         }
         if let path = item.appPath {

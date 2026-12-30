@@ -217,7 +217,7 @@ final class NicheItemTileView: NSView {
                 warnDot.layer?.backgroundColor = NSColor.systemOrange.cgColor
                 warnDot.layer?.cornerRadius = 3
                 warnDot.frame = NSRect(x: frame.width - 14, y: (frame.height - 6) / 2, width: 6, height: 6)
-                warnDot.toolTip = "位于 /Applications 之外，macOS 27 可能限制隐藏"
+                warnDot.toolTip = L10n.t("位于 /Applications 之外，macOS 27 可能限制隐藏", "Located outside /Applications — macOS 27 may restrict hiding")
                 addSubview(warnDot)
             }
         } else {
@@ -465,7 +465,7 @@ public final class AlcoveViewController: NSViewController {
     private let documentContentView = FlippedView()
 
     // Quiet footer bar
-    private let footerStatusLabel = NSTextField(labelWithString: "就绪")
+    private let footerStatusLabel = NSTextField(labelWithString: L10n.t("就绪", "Ready"))
     private let footerMemoryLabel = NSTextField(labelWithString: "")
 
     // Interactive tracking
@@ -547,7 +547,7 @@ public final class AlcoveViewController: NSViewController {
     public func showTopBarDropInBanner(for item: MenuBarItem) {
         topBarDropTargetItem = item
         isInternalReleaseActive = false
-        topDropLabel.stringValue = "↓ 拖到此处松手，收纳「\(item.displayLabel)」到壁龛"
+        topDropLabel.stringValue = L10n.t("↓ 拖到此处松手，收纳「\(item.displayLabel)」到壁龛", "↓ Drop here to tuck \(item.displayLabel)")
         topDropBanner.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.90).cgColor
         topDropBanner.layer?.borderColor = NSColor.controlAccentColor.cgColor
         topDropLabel.textColor = .white
@@ -561,8 +561,8 @@ public final class AlcoveViewController: NSViewController {
         highlightGroup(matched)
         let overPanel = (view.window as? AlcovePanel)?.visibleGlassFrameInScreen.insetBy(dx: -16, dy: -16).contains(screenPoint) ?? false
         topDropLabel.stringValue = overPanel
-            ? "✓ 松手即可收纳「\(dragged.displayLabel)」到壁龛"
-            : "↓ 拖到此处松手，收纳「\(dragged.displayLabel)」到壁龛"
+            ? L10n.t("✓ 松手即可收纳「\(dragged.displayLabel)」到壁龛", "✓ Release to tuck \(dragged.displayLabel)")
+            : L10n.t("↓ 拖到此处松手，收纳「\(dragged.displayLabel)」到壁龛", "↓ Drop here to tuck \(dragged.displayLabel)")
     }
 
     public func hideTopBarDropInBanner() -> UUID? {
@@ -592,8 +592,8 @@ public final class AlcoveViewController: NSViewController {
         statusCountLabel.lineBreakMode = .byTruncatingTail
         rootContainer.addSubview(statusCountLabel)
 
-        configureHeaderButton(modeButton, symbol: "square.grid.2x2", tooltip: "切换图标网格 / 应用名列表", action: #selector(handleModeToggle))
-        configureHeaderButton(settingsButton, symbol: "gearshape", tooltip: "Niche 偏好设置", action: #selector(handleSettingsClick))
+        configureHeaderButton(modeButton, symbol: "square.grid.2x2", tooltip: L10n.t("切换图标网格 / 应用名列表", "Toggle Grid / List View"), action: #selector(handleModeToggle))
+        configureHeaderButton(settingsButton, symbol: "gearshape", tooltip: L10n.t("Niche 偏好设置", "Niche Settings"), action: #selector(handleSettingsClick))
 
         // Top-bar drop-in banner (strictly below header)
         topDropBanner.wantsLayer = true
@@ -618,7 +618,7 @@ public final class AlcoveViewController: NSViewController {
         permCalloutLabel.lineBreakMode = .byTruncatingTail
         permCallout.addSubview(permCalloutLabel)
 
-        permCalloutButton.title = "授权"
+        permCalloutButton.title = L10n.t("授权", "Grant")
         permCalloutButton.bezelStyle = .rounded
         permCalloutButton.controlSize = .mini
         permCalloutButton.font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
@@ -697,8 +697,10 @@ public final class AlcoveViewController: NSViewController {
         let showNames = store.settings.showAppNames
         modeButton.image = NSImage(
             systemSymbolName: showNames ? "list.bullet" : "square.grid.2x2",
-            accessibilityDescription: "切换视图"
+            accessibilityDescription: L10n.t("切换视图", "Toggle View")
         )?.withSymbolConfiguration(cfg)
+        modeButton.toolTip = L10n.t("切换图标网格 / 应用名列表", "Toggle Grid / List View")
+        settingsButton.toolTip = L10n.t("Niche 偏好设置", "Niche Settings")
     }
 
     private func updateBottomReleaseStyle(active: Bool) {
@@ -710,8 +712,8 @@ public final class AlcoveViewController: NSViewController {
             : NSColor.controlAccentColor.withAlphaComponent(0.55).cgColor
         bottomReleaseLabel.textColor = active ? NSColor.white : NSColor.controlAccentColor
         bottomReleaseLabel.stringValue = active
-            ? "松手放回主菜单栏"
-            : "↓ 拖至此处或下方主栏放回主菜单栏"
+            ? L10n.t("松手放回主菜单栏", "Release to Restore to Menu Bar")
+            : L10n.t("↓ 拖至此处或下方主栏放回主菜单栏", "↓ Drop here or on Main Bar to restore")
     }
 
     struct BodyLayout {
@@ -795,7 +797,9 @@ public final class AlcoveViewController: NSViewController {
             statusDotView.isHidden = false
             statusCountLabel.isHidden = false
             statusDotView.frame = NSRect(x: statusX, y: 15, width: 5.5, height: 5.5)
-            statusCountLabel.stringValue = totalTuckedCount > 0 ? "\(totalTuckedCount) 项" : "空置"
+            statusCountLabel.stringValue = totalTuckedCount > 0
+                ? L10n.t("\(totalTuckedCount) 项", totalTuckedCount == 1 ? "1 item" : "\(totalTuckedCount) items")
+                : L10n.t("空置", "Empty")
             statusCountLabel.frame = NSRect(x: statusX + 9.5, y: 10.5, width: max(20, statusAvail - 9.5), height: 15)
         } else {
             statusDotView.isHidden = true
@@ -812,7 +816,10 @@ public final class AlcoveViewController: NSViewController {
         }
 
         let showPermCallout = (needsAX || engine.needsNativeHidingPermission) && !showTopDrop
-        permCalloutLabel.stringValue = needsAX ? "点击图标需辅助功能权限" : "隐藏图标需原生隐藏权限"
+        permCalloutLabel.stringValue = needsAX
+            ? L10n.t("点击图标需辅助功能权限", "Accessibility required for clicks")
+            : L10n.t("隐藏图标需原生隐藏权限", "Native Hide permission required")
+        permCalloutButton.title = L10n.t("授权", "Grant")
         permCallout.isHidden = !showPermCallout
         if showPermCallout {
             permCallout.frame = NSRect(x: padX, y: topOffset, width: innerW, height: 30)
@@ -844,7 +851,7 @@ public final class AlcoveViewController: NSViewController {
 
             var gy: CGFloat = 1
             if showGroupHeaders {
-                let header = makeSectionHeader(title: entry.group.name, count: entry.items.count, width: innerW)
+                let header = makeSectionHeader(title: L10n.displayGroupName(entry.group.name), count: entry.items.count, width: innerW)
                 header.frame.origin = NSPoint(x: 4, y: gy)
                 container.addSubview(header)
                 gy += 18
@@ -852,7 +859,9 @@ public final class AlcoveViewController: NSViewController {
 
             if entry.items.isEmpty {
                 let emptyHint = makeEmptyWell(
-                    text: gIdx == 0 ? "按住 ⌘ 将顶栏图标拖到 Niche 左侧，或从下方拖入" : "拖拽图标至此分组",
+                    text: gIdx == 0
+                        ? L10n.t("按住 ⌘ 将顶栏图标拖到 Niche 左侧，或从下方拖入", "Hold ⌘ and drag a menu bar icon here to tuck")
+                        : L10n.t("拖拽图标至此分组", "Drag icons into this group"),
                     width: innerW
                 )
                 emptyHint.frame.origin = NSPoint(x: 4, y: gy)
@@ -887,7 +896,7 @@ public final class AlcoveViewController: NSViewController {
             documentContentView.addSubview(sep)
             y += 6
 
-            let header = makeSectionHeader(title: "系统项 · 输入法", count: engine.inputSources.sources.count, width: innerW)
+            let header = makeSectionHeader(title: L10n.t("系统项 · 输入法", "System · Input Method"), count: engine.inputSources.sources.count, width: innerW)
             header.frame.origin = NSPoint(x: padX, y: y)
             documentContentView.addSubview(header)
             y += 18
@@ -914,7 +923,9 @@ public final class AlcoveViewController: NSViewController {
             let toggleBtn = NSButton(frame: NSRect(x: 4, y: my, width: innerW - 32, height: 18))
             toggleBtn.isBordered = false
             toggleBtn.alignment = .left
-            let titleStr = innerW >= 240 ? "\(chevron) 主菜单栏 · 拖入收纳" : "\(chevron) 主菜单栏"
+            let titleStr = innerW >= 240
+                ? L10n.t("\(chevron) 主菜单栏 · 拖入收纳", "\(chevron) Menu Bar · Drag to Tuck")
+                : L10n.t("\(chevron) 主菜单栏", "\(chevron) Menu Bar")
             var toggleAttrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 11, weight: .medium),
                 .foregroundColor: legibilityPalette.secondaryInk
@@ -957,7 +968,7 @@ public final class AlcoveViewController: NSViewController {
                     )
                 } else {
                     let hint = makeEmptyWell(
-                        text: "未检测到可见项，请确认设置 → 权限中的「辅助功能」已生效",
+                        text: L10n.t("未检测到可见项，请确认设置 → 权限中的「辅助功能」已生效", "No visible items found — check Accessibility in Settings → Permissions"),
                         width: innerW
                     )
                     hint.frame.origin = NSPoint(x: 4, y: my)
@@ -1066,11 +1077,11 @@ public final class AlcoveViewController: NSViewController {
                 let label: String
                 if hovered.isInputMethodItem,
                    let active = self.engine.inputSources.sources.first(where: \.isSelected) {
-                    label = "输入法 · \(active.localizedName)"
+                    label = L10n.t("输入法 · \(active.localizedName)", "Input · \(active.localizedName)")
                 } else {
                     label = hovered.displayLabel
                 }
-                self.updateFooter(status: "\(label)  ·  左/右键展开 · ⌥右键管理")
+                self.updateFooter(status: L10n.t("\(label)  ·  左/右键展开 · ⌥右键管理", "\(label)  ·  Click to open · ⌥Right-click to manage"))
             } else {
                 self.updateFooter(status: self.engine.lastStatusMessage)
             }
@@ -1221,7 +1232,7 @@ public final class AlcoveViewController: NSViewController {
             menu.addItem(mi)
         }
         menu.addItem(.separator())
-        let prefs = NSMenuItem(title: "打开键盘输入法设置…", action: #selector(ctxOpenKeyboardSettings), keyEquivalent: "")
+        let prefs = NSMenuItem(title: L10n.t("打开键盘输入法设置…", "Open Keyboard Input Settings…"), action: #selector(ctxOpenKeyboardSettings), keyEquivalent: "")
         prefs.target = self
         menu.addItem(prefs)
 
@@ -1236,7 +1247,7 @@ public final class AlcoveViewController: NSViewController {
         if engine.inputSources.select(id: id) {
             engine.syncNativeInputSourceIcons()
             if let src = engine.inputSources.sources.first(where: { $0.id == id }) {
-                engine.setStatus("已切换输入法：\(src.localizedName)")
+                engine.setStatus(L10n.t("已切换输入法：\(src.localizedName)", "Switched input source: \(src.localizedName)"))
             }
             reloadData()
             if store.settings.autoCloseAfterClick {
@@ -1279,7 +1290,7 @@ public final class AlcoveViewController: NSViewController {
                 self.bottomReleaseBanner.animator().alphaValue = 1.0
             }
         } else {
-            updateFooter(status: "拖入上方壁龛分组松手即可收纳「\(tile.item.displayLabel)」")
+            updateFooter(status: L10n.t("拖入上方壁龛分组松手即可收纳「\(tile.item.displayLabel)」", "Drop into an alcove group above to tuck \(tile.item.displayLabel)"))
         }
     }
 
@@ -1332,7 +1343,7 @@ public final class AlcoveViewController: NSViewController {
             engine.tuckItem(tile.item, intoGroupID: groupID)
         } else if tile.isFromHiddenZone, let groupID = droppedGroupID {
             store.moveItem(key: tile.item.id, toGroupID: groupID, before: droppedTileKey)
-            engine.setStatus("已调整壁龛排序")
+            engine.setStatus(L10n.t("已调整壁龛排序", "Updated alcove order"))
             reloadData()
         }
     }
@@ -1401,22 +1412,22 @@ public final class AlcoveViewController: NSViewController {
         let menu = NSMenu()
 
         if item.isInputMethodItem {
-            let openInput = NSMenuItem(title: "切换输入法…", action: #selector(ctxOpenInputMenu(_:)), keyEquivalent: "")
+            let openInput = NSMenuItem(title: L10n.t("切换输入法…", "Switch Input Source…"), action: #selector(ctxOpenInputMenu(_:)), keyEquivalent: "")
             openInput.target = self
             openInput.representedObject = view
             menu.addItem(openInput)
         } else {
-            let openItem = NSMenuItem(title: "触发原生菜单（左键）", action: #selector(ctxInvokeLeft(_:)), keyEquivalent: "")
+            let openItem = NSMenuItem(title: L10n.t("触发原生菜单（左键）", "Primary Click (Left)"), action: #selector(ctxInvokeLeft(_:)), keyEquivalent: "")
             openItem.target = self
             openItem.representedObject = (item, view)
             menu.addItem(openItem)
 
-            let rightItem = NSMenuItem(title: "展开右键菜单", action: #selector(ctxInvokeRight(_:)), keyEquivalent: "")
+            let rightItem = NSMenuItem(title: L10n.t("展开右键菜单", "Secondary Click (Right)"), action: #selector(ctxInvokeRight(_:)), keyEquivalent: "")
             rightItem.target = self
             rightItem.representedObject = (item, view)
             menu.addItem(rightItem)
 
-            let activateItem = NSMenuItem(title: "打开 / 激活应用", action: #selector(ctxActivateApp(_:)), keyEquivalent: "")
+            let activateItem = NSMenuItem(title: L10n.t("打开 / 激活应用", "Open / Activate App"), action: #selector(ctxActivateApp(_:)), keyEquivalent: "")
             activateItem.target = self
             activateItem.representedObject = item
             menu.addItem(activateItem)
@@ -1426,10 +1437,10 @@ public final class AlcoveViewController: NSViewController {
 
         if item.isInHiddenZone {
             if store.groups.count > 1 {
-                let moveParent = NSMenuItem(title: "移动到分组", action: nil, keyEquivalent: "")
+                let moveParent = NSMenuItem(title: L10n.t("移动到分组", "Move to Group"), action: nil, keyEquivalent: "")
                 let sub = NSMenu()
                 for g in store.groups where g.id != groupID {
-                    let mi = NSMenuItem(title: g.name, action: #selector(ctxMoveToGroup(_:)), keyEquivalent: "")
+                    let mi = NSMenuItem(title: L10n.displayGroupName(g.name), action: #selector(ctxMoveToGroup(_:)), keyEquivalent: "")
                     mi.target = self
                     mi.representedObject = (item.id, g.id)
                     sub.addItem(mi)
@@ -1438,13 +1449,15 @@ public final class AlcoveViewController: NSViewController {
                 menu.addItem(moveParent)
             }
 
-            let releaseMI = NSMenuItem(title: "放回主菜单栏", action: #selector(ctxRelease(_:)), keyEquivalent: "")
+            let releaseMI = NSMenuItem(title: L10n.t("放回主菜单栏", "Restore to Menu Bar"), action: #selector(ctxRelease(_:)), keyEquivalent: "")
             releaseMI.target = self
             releaseMI.representedObject = item
             menu.addItem(releaseMI)
         } else {
             for g in store.groups {
-                let title = store.groups.count == 1 ? "收纳到 Niche 壁龛" : "收纳到「\(g.name)」"
+                let title = store.groups.count == 1
+                    ? L10n.t("收纳到 Niche 壁龛", "Tuck into Niche")
+                    : L10n.t("收纳到「\(L10n.displayGroupName(g.name))」", "Tuck into “\(L10n.displayGroupName(g.name))”")
                 let tuckMI = NSMenuItem(title: title, action: #selector(ctxTuck(_:)), keyEquivalent: "")
                 tuckMI.target = self
                 tuckMI.representedObject = (item, g.id)
@@ -1531,7 +1544,7 @@ public final class AlcoveViewController: NSViewController {
         if engine.inputSources.select(id: id) {
             engine.syncNativeInputSourceIcons()
             if let src = engine.inputSources.sources.first(where: { $0.id == id }) {
-                engine.setStatus("已切换输入法：\(src.localizedName)")
+                engine.setStatus(L10n.t("已切换输入法：\(src.localizedName)", "Switched input source: \(src.localizedName)"))
             }
             reloadData()
         }
