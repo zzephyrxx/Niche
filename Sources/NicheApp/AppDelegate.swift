@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var store: LayoutStore!
     private var engine: MenuBarEngine!
+    private var updater: GitHubReleaseUpdater!
     private var alcoveVC: AlcoveViewController!
     private var panel: AlcovePanel!
     private var triggerController: TriggerController!
@@ -29,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         store = LayoutStore()
         engine = MenuBarEngine(store: store)
+        updater = GitHubReleaseUpdater(store: store)
         alcoveVC = AlcoveViewController(engine: engine, store: store)
         panel = AlcovePanel(contentViewController: alcoveVC)
 
@@ -46,20 +48,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             triggerController.start()
             dragCoordinator.start()
             engine.reconcileOnLaunch()
-            // Quietly warm-capture native monochrome glyphs for visible menu bar apps
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-                self?.engine.captureMissingVisibleGlyphsAsync()
-            }
+            updater.applyAutoUpdateSetting(store.settings.autoUpdateEnabled)
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        updater?.stop()
         engine?.restoreAllOnTerminate()
         triggerController?.stop()
         dragCoordinator?.stop()
     }
 
+    @objc private func triggerMoved() {
+        guard panel.isVisible else { return }
+        panel.alignPointer(to: engine.hider.triggerFrameAppKit)
+    }
+
     private func wireCallbacks() {
+        if let buttonWindow = engine.hider.triggerItem.button?.window {
+            NotificationCenter.default.addObserver(self, selector: #selector(triggerMoved),
+                                                   name: NSWindow.didMoveNotification, object: buttonWindow)
+        }
         engine.hider.onTriggerClicked = { [weak self] in
             self?.toggleAlcove(reason: "点击")
         }
@@ -91,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return false }
             return self.engine.legacyMover.isSyntheticDragActive
                 || self.isTopBarDragActive
-                || self.engine.isMirroredMenuActive
+                || self.engine.isInvokingItem
                 || self.alcoveVC.isLocalMenuActive
         }
 
@@ -119,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             isDragSuspendedProvider: { [weak self] in
                 guard let self else { return false }
                 return self.panel.isInternalDragActive || self.isTopBarDragActive
+                    || self.engine.isInvokingItem || self.alcoveVC.isLocalMenuActive
             },
             onOpenRequested: { [weak self] src in self?.openAlcove(reason: src) },
             onCloseRequested: { [weak self] _ in self?.closeAlcove() }
@@ -182,6 +192,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         engine.hider.logoConfig = s.logoConfig
         panel.applyGlassTheme(s.glassTheme)
         panel.applyPanelChrome(borderEnabled: s.panelBorderEnabled, shadowEnabled: s.panelShadowEnabled)
+        if !runSelfTest {
+            updater.applyAutoUpdateSetting(s.autoUpdateEnabled)
+        }
     }
 
     private func toggleAlcove(reason: String) {
@@ -210,20 +223,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             below: engine.hider.triggerFrameAppKit,
             preferredSize: alcoveVC.preferredPanelSize
         )
-
-        // Silently extract authentic monochrome menu bar glyphs for visible apps
-        engine.captureMissingVisibleGlyphsAsync()
+        engine.setPanelVisibleForExitWatch(true)
     }
 
     private func closeAlcove() {
+        engine.setPanelVisibleForExitWatch(false)
         engine.hider.updateTriggerAppearance(isOpen: false)
         panel.hideAnimated()
     }
 
     private func showTriggerContextMenu() {
         let menu = NSMenu()
+        if case .readyToInstall(let release, _, _) = updater.state {
+            menu.addItem(withTitle: "重启以更新至 \(release.tagName)…", action: #selector(menuInstallReadyUpdate), keyEquivalent: "")
+            menu.addItem(.separator())
+        }
         menu.addItem(withTitle: panel.isVisible ? "收起壁龛" : "展开 Niche 壁龛", action: #selector(menuToggleAlcove), keyEquivalent: "")
         menu.addItem(withTitle: "偏好设置…", action: #selector(menuOpenSettings), keyEquivalent: ",")
+        menu.addItem(withTitle: "检查更新…", action: #selector(menuCheckForUpdates), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 Niche", action: #selector(menuQuit), keyEquivalent: "q")
         for item in menu.items {
@@ -236,12 +253,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func menuToggleAlcove() { toggleAlcove(reason: "菜单") }
     @objc private func menuOpenSettings() { openSettingsWindow() }
+    @objc private func menuCheckForUpdates() {
+        openSettingsWindow()
+        settingsWC?.selectAboutPaneAndCheckUpdates()
+    }
+    @objc private func menuInstallReadyUpdate() {
+        updater.installReadyUpdate()
+    }
     @objc private func menuQuit() { NSApp.terminate(nil) }
 
     private func openSettingsWindow() {
         closeAlcove()
         if settingsWC == nil {
-            let wc = SettingsWindowController(store: store, engine: engine)
+            let wc = SettingsWindowController(store: store, engine: engine, updater: updater)
             wc.onSettingsChanged = { [weak self] in
                 guard let self else { return }
                 self.applyTriggerSettings()
@@ -273,7 +297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: - Production v1.0 Self-Test
+    // MARK: - Automated Self-Test
 
     private func runAutomatedSelfTestAndExit() {
         panel.applyGlassTheme(store.settings.glassTheme)
@@ -281,7 +305,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             borderEnabled: store.settings.panelBorderEnabled,
             shadowEnabled: store.settings.panelShadowEnabled
         )
-        print("========== Niche v1.0 Native macOS 27 Self-Test ==========")
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1.0"
+        print("========== Niche v\(ver) Native macOS 27 Self-Test ==========")
         print("OS: \(ProcessInfo.processInfo.operatingSystemVersionString)")
         print("Backend: \(engine.backend.backendName)")
         print("Panel Material: \(panel.activeMaterialName) | hasShadow=\(panel.hasShadow) | border=\(panel.panelBorderEnabled) | roundedShadow=\(panel.panelShadowEnabled)")
@@ -303,7 +328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         engine.refresh(forceFullScan: false)
         let warmMs = engine.lastDiscoveryMs
         let warmCount = engine.items.count
-        let grouped = store.groupedLiveItems(from: engine.items)
+        let grouped = store.groupedLiveItems(from: engine.items, bundleAliases: engine.bundleAliasMap())
         let displayedTuckedCount = grouped.reduce(0) { $0 + $1.items.count }
         print("[Discovery] Cold: \(coldCount) items in \(String(format: "%.2f", coldMs)) ms | Warm: \(warmCount) items in \(String(format: "%.2f", warmMs)) ms")
         let visibleMainItems = engine.items.filter { !$0.isInHiddenZone && $0.isManageableItem }

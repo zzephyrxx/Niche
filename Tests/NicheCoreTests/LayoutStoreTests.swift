@@ -1,5 +1,6 @@
 import Foundation
 import NicheCore
+@testable import NicheMenuBarEngine
 import Testing
 
 @Suite("LayoutStore Atomic Persistence & Grouping")
@@ -156,12 +157,16 @@ struct LayoutStoreTests {
           "showInputSourceModule": true,
           "showMainBarDrawerInAlcove": true,
           "liveIconCaptureEnabled": false,
-          "iconRenderStyle": "appColor",
+          "iconRenderStyle": "monochrome",
           "launchAtLogin": false,
           "triggerIconStyle": "drawer"
         }
         """.data(using: .utf8)!
         let decoded = try JSONDecoder().decode(NicheSettings.self, from: legacyJSON)
+        let migratedData = try JSONEncoder().encode(decoded)
+        let migrated = try #require(JSONSerialization.jsonObject(with: migratedData) as? [String: Any])
+        #expect(migrated["iconRenderStyle"] == nil)
+        #expect(migrated["liveIconCaptureEnabled"] == nil)
         #expect(decoded.glassTheme == .auto)
         #expect(decoded.gridColumnMode == .fixed4)
         #expect(decoded.logoID == NicheLogoOption.defaultLogoID)
@@ -219,5 +224,239 @@ struct LayoutStoreTests {
             isInHiddenZone: false
         )
         #expect(otherSystem.isManageableItem == false)
+    }
+
+    @Test("Split parent/helper ControlCenter codec matches menuItemLocations without duplicating entries")
+    func splitParentHelperControlCenterCodec() throws {
+        // Real macOS 27 schema for Gemini & WPS Office
+        let entries: [Any] = [
+            ["bundle": ["_0": "com.google.GeminiMacOS"]],
+            [
+                "isAllowed": true,
+                "location": ["bundle": ["_0": "com.google.GeminiMacOS"]],
+                "menuItemLocations": [["bundle": ["_0": "com.google.GeminiMacOS.launcher"]]]
+            ],
+            ["bundle": ["_0": "com.kingsoft.wpsoffice.mac"]],
+            [
+                "isAllowed": false,
+                "location": ["bundle": ["_0": "com.kingsoft.wpsoffice.mac"]],
+                "menuItemLocations": [
+                    ["bundle": ["_0": "cn.wps.wpscloudsvr"]],
+                    ["bundle": ["_0": "com.kingsoft.wpsoffice.mac"]]
+                ]
+            ]
+        ]
+        let inner = try PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0)
+        let root = try PropertyListSerialization.data(fromPropertyList: ["trackedApplications": inner], format: .binary, options: 0)
+
+        // Querying by EITHER parent or helper matches the exact record
+        #expect(ControlCenterPlistCodec.isAllowed(bundleID: "com.google.GeminiMacOS", inPlistData: root) == true)
+        #expect(ControlCenterPlistCodec.isAllowed(bundleID: "com.google.GeminiMacOS.launcher", inPlistData: root) == true)
+        #expect(ControlCenterPlistCodec.isAllowed(bundleID: "cn.wps.wpscloudsvr", inPlistData: root) == false)
+
+        // hiddenBundleIDs exposes BOTH parent and helper bundle IDs
+        let hidden = ControlCenterPlistCodec.hiddenBundleIDs(inPlistData: root)
+        #expect(hidden.contains("com.kingsoft.wpsoffice.mac"))
+        #expect(hidden.contains("cn.wps.wpscloudsvr"))
+        #expect(!hidden.contains("com.google.GeminiMacOS.launcher"))
+
+        // relatedBundleIDs resolves parent <-> helper bidirectionally
+        #expect(ControlCenterPlistCodec.relatedBundleIDs(for: "com.google.GeminiMacOS", inTrackedValue: inner) == ["com.google.GeminiMacOS.launcher"])
+        #expect(ControlCenterPlistCodec.relatedBundleIDs(for: "com.google.GeminiMacOS.launcher", inTrackedValue: inner) == ["com.google.GeminiMacOS"])
+
+        // Hiding by helper bundle ID flips the parent record IN-PLACE without appending a duplicate!
+        let hiddenGemini = try ControlCenterPlistCodec.updatingRootPlistData(
+            root,
+            bundleID: "com.google.GeminiMacOS.launcher",
+            isAllowed: false
+        )
+        let recordsAfter = ControlCenterPlistCodec.trackedRecords(inPlistData: hiddenGemini)
+        #expect(recordsAfter.count == 2)
+        #expect(ControlCenterPlistCodec.isAllowed(bundleID: "com.google.GeminiMacOS", inPlistData: hiddenGemini) == false)
+        #expect(ControlCenterPlistCodec.isAllowed(bundleID: "com.google.GeminiMacOS.launcher", inPlistData: hiddenGemini) == false)
+        #expect(ControlCenterPlistCodec.hiddenBundleIDs(inPlistData: hiddenGemini).contains("com.google.GeminiMacOS.launcher"))
+
+        // Unrecorded helper uses fallbackPrimaryBundleID as primary key
+        let addedHelper = try ControlCenterPlistCodec.updatingRootPlistData(
+            hiddenGemini,
+            bundleID: "com.example.App.helper",
+            isAllowed: false,
+            fallbackPrimaryBundleID: "com.example.App"
+        )
+        let newRec = try #require(ControlCenterPlistCodec.trackedRecords(inPlistData: addedHelper).first(where: { $0.primaryBundleID == "com.example.App" }))
+        #expect(newRec.menuItemBundleIDs == ["com.example.App.helper"])
+        #expect(newRec.isAllowed == false)
+    }
+
+    @Test("LayoutStore groupedLiveItems resolves parent-to-helper aliases cleanly")
+    func groupedLiveItemsResolvesParentHelperAlias() throws {
+        let (dir, url) = try makeTempStorage()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = LayoutStore(storageURL: url)
+        let g1 = store.groups[1].id
+        // User previously tucked the parent bundle ID
+        store.tuckItem(key: "com.google.GeminiMacOS#0", intoGroupID: g1)
+
+        // Live AX discovery sees the embedded helper process owning the status item
+        let helper = MenuBarItem(
+            key: ItemKey(bundleID: "com.google.GeminiMacOS.launcher", instanceIndex: 0),
+            pid: 54224,
+            appName: "GeminiAppLauncher",
+            axTitle: "",
+            axDescription: "",
+            frame: CGRect(x: 1547, y: 3, width: 34, height: 24),
+            actions: ["AXPress"],
+            isSystemItem: false,
+            isOutsideApplications: false,
+            appPath: "/Applications/Gemini.app/Contents/Helpers/GeminiAppLauncher.app",
+            isInHiddenZone: true
+        )
+
+        let grouped = store.groupedLiveItems(
+            from: [helper],
+            bundleAliases: ["com.google.GeminiMacOS": ["com.google.GeminiMacOS.launcher"]]
+        )
+        #expect(grouped[0].items.isEmpty)
+        #expect(grouped[1].items.map(\.id) == ["com.google.GeminiMacOS.launcher#0"])
+
+        // Releasing by helper clears the saved parent alias key too
+        store.releaseItem(key: "com.google.GeminiMacOS.launcher#0", removingAliases: ["com.google.GeminiMacOS#0"])
+        #expect(!store.allTuckedKeys.contains("com.google.GeminiMacOS#0"))
+        #expect(!store.allTuckedKeys.contains("com.google.GeminiMacOS.launcher#0"))
+    }
+
+    @Test("GitHub Release parser, semantic version comparison, asset selection, and SHA-256 parsing")
+    func githubReleaseUpdaterModel() throws {
+        // Semver ordering (including v-prefix, 2-part versions, and prerelease < stable)
+        let v100 = try #require(SemanticVersion(parsing: "v1.0.0"))
+        let v101 = try #require(SemanticVersion(parsing: "1.0.1"))
+        let v110Beta = try #require(SemanticVersion(parsing: "v1.1.0-beta.1"))
+        let v110 = try #require(SemanticVersion(parsing: "V1.1"))
+        #expect(v100 < v101)
+        #expect(v101 < v110Beta)
+        #expect(v110Beta < v110)
+        #expect(SemanticVersion(parsing: "not-a-version") == nil)
+
+        // Parse realistic GitHub Releases API JSON with arm64 DMG + sha256 sidecar + x86_64 zip
+        let sampleJSON = """
+        {
+          "tag_name": "v1.2.0",
+          "name": "Niche v1.2.0",
+          "body": "## What's New\\n- 修复 Gemini 等父子进程菜单栏图标定位\\n- 支持 GitHub Release 自动检查与下载更新",
+          "html_url": "https://github.com/zzephyrxx/Niche/releases/tag/v1.2.0",
+          "published_at": "2026-12-29T12:00:00Z",
+          "prerelease": false,
+          "draft": false,
+          "assets": [
+            {
+              "name": "Niche-1.2.0-macOS-x86_64.zip",
+              "browser_download_url": "https://github.com/zzephyrxx/Niche/releases/download/v1.2.0/Niche-1.2.0-macOS-x86_64.zip",
+              "size": 1900000
+            },
+            {
+              "name": "Niche-1.2.0-macOS-arm64.dmg",
+              "browser_download_url": "https://github.com/zzephyrxx/Niche/releases/download/v1.2.0/Niche-1.2.0-macOS-arm64.dmg",
+              "size": 2150000,
+              "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+            },
+            {
+              "name": "Niche-1.2.0-macOS-arm64.dmg.sha256",
+              "browser_download_url": "https://github.com/zzephyrxx/Niche/releases/download/v1.2.0/Niche-1.2.0-macOS-arm64.dmg.sha256",
+              "size": 96
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let release = try #require(try GitHubReleaseParser.parseRelease(from: sampleJSON))
+        #expect(release.version == SemanticVersion(major: 1, minor: 2, patch: 0))
+        #expect(release.version > v100)
+        #expect(release.shortReleaseSummary == "What's New")
+
+        let armPkg = try #require(ReleaseAssetSelector.selectBestPackage(from: release.assets, architecture: "arm64"))
+        #expect(armPkg.packageAsset.name == "Niche-1.2.0-macOS-arm64.dmg")
+        #expect(armPkg.checksumAsset?.name == "Niche-1.2.0-macOS-arm64.dmg.sha256")
+        #expect(armPkg.packageAsset.sha256DigestHex == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+
+        let intelPkg = try #require(ReleaseAssetSelector.selectBestPackage(from: release.assets, architecture: "x86_64"))
+        #expect(intelPkg.packageAsset.name == "Niche-1.2.0-macOS-x86_64.zip")
+
+        // SHA-256 sidecar text parser
+        let shaText = "e41e1591a73dc8b2968a7ad5281e58316db8be56179b8a1a2bd60706b7a735d4  Niche-1.2.0-macOS-arm64.dmg\n"
+        #expect(ReleaseAssetSelector.parseSHA256Text(shaText, expectedFilename: "Niche-1.2.0-macOS-arm64.dmg")
+            == "e41e1591a73dc8b2968a7ad5281e58316db8be56179b8a1a2bd60706b7a735d4")
+
+        // Web fallback parser (rate-limit resilient path)
+        let webJSON = #"{"id":123,"tag_name":"v1.3.0"}"#.data(using: .utf8)!
+        #expect(GitHubReleaseParser.parseWebLatestTag(from: webJSON) == "v1.3.0")
+        let expandedHTML = """
+        <a href="/zzephyrxx/Niche/releases/download/v1.3.0/Niche-1.3.0-macOS-arm64.dmg">dmg</a>
+        <a href="/zzephyrxx/Niche/releases/download/v1.3.0/Niche-1.3.0-macOS-arm64.dmg.sha256">sha</a>
+        """
+        let webAssets = GitHubReleaseParser.parseExpandedAssetsHTML(expandedHTML, owner: "zzephyrxx", repo: "Niche", tag: "v1.3.0")
+        #expect(webAssets.map(\.name) == ["Niche-1.3.0-macOS-arm64.dmg", "Niche-1.3.0-macOS-arm64.dmg.sha256"])
+        #expect(ReleaseAssetSelector.selectBestPackage(from: webAssets, architecture: "arm64")?.packageAsset.name == "Niche-1.3.0-macOS-arm64.dmg")
+
+        // autoUpdateEnabled defaults to true for legacy JSON and round-trips false cleanly
+        let legacyJSON = """
+        { "gridColumns": 4 }
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(NicheSettings.self, from: legacyJSON)
+        #expect(decoded.autoUpdateEnabled == true)
+        var disabled = decoded
+        disabled.autoUpdateEnabled = false
+        let roundTripped = try JSONDecoder().decode(NicheSettings.self, from: try JSONEncoder().encode(disabled))
+        #expect(roundTripped.autoUpdateEnabled == false)
+    }
+
+    @Test("Exiting a watched process removes its icon immediately via kernel NOTE_EXIT without closing panel")
+    func kernelExitWatchRemovesIconImmediately() async throws {
+        let (dir, url) = try makeTempStorage()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = LayoutStore(storageURL: url)
+        let engine = MenuBarEngine(store: store)
+        defer { engine.restoreAllOnTerminate() }
+
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["10"]
+        try child.run()
+        defer { if child.isRunning { child.terminate() } }
+
+        let pid = child.processIdentifier
+        let item = MenuBarItem(
+            key: ItemKey(bundleID: "com.example.TempQuitApp", instanceIndex: 0),
+            pid: pid,
+            appName: "TempQuitApp",
+            axTitle: "",
+            axDescription: "",
+            frame: .zero,
+            actions: ["AXPress"],
+            isSystemItem: false,
+            isOutsideApplications: false,
+            appPath: nil,
+            isInHiddenZone: true
+        )
+        engine.setItemsForTesting([item])
+
+        var updatedCounts: [Int] = []
+        engine.onItemsUpdated = { current in
+            updatedCounts.append(current.count)
+        }
+
+        engine.setPanelVisibleForExitWatch(true)
+        child.terminate()
+        child.waitUntilExit()
+
+        for _ in 0..<30 {
+            if !engine.items.contains(where: { $0.pid == pid }) { break }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+
+        #expect(!engine.items.contains(where: { $0.pid == pid }))
+        #expect(updatedCounts.contains(0))
+        engine.setPanelVisibleForExitWatch(false)
     }
 }

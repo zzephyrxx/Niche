@@ -95,6 +95,40 @@ public final class NativeControlCenterHider {
         return ControlCenterPlistCodec.hiddenBundleIDs(inPlistData: data)
     }
 
+    /// Returns structured Control Center tracked-application records (including parent↔helper `menuItemLocations`).
+    public func trackedRecords() -> [ControlCenterPlistCodec.TrackedAppRecord] {
+        if let raw = liveTrackedApplicationsValue() {
+            return ControlCenterPlistCodec.trackedRecords(inTrackedValue: raw)
+        }
+        guard let data = readPlistData() else { return [] }
+        return ControlCenterPlistCodec.trackedRecords(inPlistData: data)
+    }
+
+    /// Returns related bundle IDs (e.g. `com.google.GeminiMacOS` <-> `com.google.GeminiMacOS.launcher`)
+    /// combining Control Center `menuItemLocations` with enclosing `.app` bundle inspection.
+    public func relatedBundleIDs(for bundleID: String, appPath: String? = nil) -> [String] {
+        var result: [String] = []
+        var seen = Set<String>([bundleID])
+        func appendUnique(_ bid: String) {
+            guard !bid.isEmpty, seen.insert(bid).inserted else { return }
+            result.append(bid)
+        }
+        if let raw = liveTrackedApplicationsValue() {
+            for bid in ControlCenterPlistCodec.relatedBundleIDs(for: bundleID, inTrackedValue: raw) {
+                appendUnique(bid)
+            }
+        } else if let data = readPlistData() {
+            for rec in ControlCenterPlistCodec.trackedRecords(inPlistData: data) where rec.matches(bundleID: bundleID) {
+                for helper in rec.menuItemBundleIDs { appendUnique(helper) }
+                appendUnique(rec.primaryBundleID)
+            }
+        }
+        if let parent = ControlCenterPlistCodec.enclosingAppInfo(forAppPath: appPath)?.bundleID {
+            appendUnique(parent)
+        }
+        return result
+    }
+
     /// Returns bundle IDs tracked by macOS 27 Control Center as allowed (visible) on the main menu bar.
     public func allowedBundleIDs() -> Set<String> {
         if let raw = liveTrackedApplicationsValue() {
@@ -111,9 +145,10 @@ public final class NativeControlCenterHider {
     }
 
     /// Toggles an app's native macOS 27 menu bar visibility (`isAllowed`) with ZERO mouse dragging
-    /// and ZERO overflow chevron.
+    /// and ZERO overflow chevron. Automatically resolves embedded helper apps (e.g. `GeminiAppLauncher`,
+    /// `Orca Menu Bar`, `wpscloudsvr`) onto their enclosing Control Center parent entry.
     @discardableResult
-    public func setAllowed(_ allowed: Bool, forBundleID bundleID: String) -> Bool {
+    public func setAllowed(_ allowed: Bool, forBundleID bundleID: String, appPath: String? = nil) -> Bool {
         guard !bundleID.isEmpty, bundleID != Bundle.main.bundleIdentifier else { return false }
         let targetURL = activeFileURL()
         let startedScope = (targetURL == scopedURL) ? (scopedURL?.startAccessingSecurityScopedResource() ?? false) : false
@@ -123,10 +158,11 @@ public final class NativeControlCenterHider {
 
         let domain = Self.controlCenterDomainPath as CFString
         let key = "trackedApplications" as CFString
+        let fallbackPrimary = ControlCenterPlistCodec.enclosingAppInfo(forAppPath: appPath)?.bundleID
 
         // 1. Prefer live cfprefsd value; fall back to on-disk plist bytes
         let currentTracked: Any?
-        if let cfVal = CFPreferencesCopyValue(key, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) {
+        if let cfVal = liveTrackedApplicationsValue() {
             currentTracked = cfVal
         } else if let diskData = try? Data(contentsOf: targetURL),
                   let root = try? PropertyListSerialization.propertyList(from: diskData, options: [], format: nil) as? [String: Any] {
@@ -138,7 +174,8 @@ public final class NativeControlCenterHider {
         guard let updatedInnerData = try? ControlCenterPlistCodec.updatedTrackedApplicationsData(
             existingValue: currentTracked,
             bundleID: bundleID,
-            isAllowed: allowed
+            isAllowed: allowed,
+            fallbackPrimaryBundleID: fallbackPrimary
         ) else {
             return false
         }
@@ -148,9 +185,19 @@ public final class NativeControlCenterHider {
         let synced = CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
 
         // 3. Also persist atomically if file is writable and cfprefsd didn't sync directly
-        if !synced, let diskData = try? Data(contentsOf: targetURL),
-           let newRootData = try? ControlCenterPlistCodec.updatingRootPlistData(diskData, bundleID: bundleID, isAllowed: allowed) {
-            try? newRootData.write(to: targetURL, options: .atomic)
+        if !synced {
+            do {
+                let diskData = try Data(contentsOf: targetURL)
+                let updated = try ControlCenterPlistCodec.updatingRootPlistData(
+                    diskData,
+                    bundleID: bundleID,
+                    isAllowed: allowed,
+                    fallbackPrimaryBundleID: fallbackPrimary
+                )
+                try updated.write(to: targetURL, options: .atomic)
+            } catch {
+                return false
+            }
             _ = CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         }
 

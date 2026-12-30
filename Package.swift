@@ -45,7 +45,7 @@ let package = Package(
         ),
         .testTarget(
             name: "NicheCoreTests",
-            dependencies: ["NicheCore"],
+            dependencies: ["NicheCore", "NicheMenuBarEngine", "NicheUI"],
             path: "Tests/NicheCoreTests"
         )
     ]

@@ -127,9 +127,9 @@ private final class DragGhostWindow: NSPanel {
 }
 
 /// Cardless, airy interactive icon tile (grid) or clean row (list) floating directly on Liquid Glass.
-/// Zero borders or boxes at rest; soft borderless translucent pill + subtle spring lift on hover.
+/// Zero borders or boxes at rest; a translucent highlight on hover.
 @MainActor
-private final class NicheItemTileView: NSView {
+final class NicheItemTileView: NSView {
     let item: MenuBarItem
     let sourceGroupID: UUID?
     let isFromHiddenZone: Bool
@@ -174,6 +174,9 @@ private final class NicheItemTileView: NSView {
         layer?.cornerRadius = isListMode ? 8 : 11
         layer?.borderWidth = 0
         toolTip = item.displayLabel
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(item.displayLabel)
 
         iconView.image = icon
         iconView.imageScaling = .scaleProportionallyDown
@@ -190,7 +193,7 @@ private final class NicheItemTileView: NSView {
         addSubview(iconView)
 
         if isListMode {
-            let sideW: CGFloat = isTemplateGlyph ? 22 : 22
+            let sideW: CGFloat = 22
             let sideH: CGFloat = isTemplateGlyph ? 18 : 22
             iconView.frame = NSRect(x: 9, y: (frame.height - sideH) / 2, width: sideW, height: sideH)
 
@@ -257,24 +260,38 @@ private final class NicheItemTileView: NSView {
     override func mouseEntered(with event: NSEvent) {
         isHovered = true
         updateVisualAppearance()
-        animateScale(to: isListMode ? 1.0 : 1.07)
         onHoverChanged?(item)
     }
 
     override func mouseExited(with event: NSEvent) {
         isHovered = false
         updateVisualAppearance()
-        animateScale(to: 1.0)
         onHoverChanged?(nil)
     }
 
+    private var pendingRightClick = false
+    var isTrackingClick: Bool { mouseDownScreenPoint != nil || pendingRightClick }
+
+    // The image, label and warning dot are decoration. Route both buttons to the tile.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : self
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    var iconFrame: CGRect { iconView.frame }
+
     override func mouseDown(with event: NSEvent) {
-        mouseDownScreenPoint = NSEvent.mouseLocation
+        if event.modifierFlags.contains(.control) {
+            rightMouseDown(with: event)
+            return
+        }
+        mouseDownScreenPoint = window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
         didStartDrag = false
     }
 
     override func mouseDragged(with event: NSEvent) {
-        let current = NSEvent.mouseLocation
+        let current = window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
         guard let start = mouseDownScreenPoint else { return }
         let dist = hypot(current.x - start.x, current.y - start.y)
         if !didStartDrag && dist >= 5.5 {
@@ -287,7 +304,12 @@ private final class NicheItemTileView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        let current = NSEvent.mouseLocation
+        if pendingRightClick {
+            rightMouseUp(with: event)
+            return
+        }
+        guard mouseDownScreenPoint != nil else { return }
+        let current = window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
         if didStartDrag {
             alphaValue = 1.0
             didStartDrag = false
@@ -301,10 +323,29 @@ private final class NicheItemTileView: NSView {
         }
     }
 
+    override func accessibilityPerformPress() -> Bool {
+        guard let onLeftClick else { return false }
+        onLeftClick(item, self)
+        return true
+    }
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard let onRightClickAction else { return false }
+        onRightClickAction(item, self)
+        return true
+    }
+
     override func rightMouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.option) {
+        pendingRightClick = !event.modifierFlags.contains(.option)
+        if !pendingRightClick {
             onManagementMenu?(item, sourceGroupID, event, self)
-        } else {
+        }
+    }
+
+    override func rightMouseUp(with event: NSEvent) {
+        guard pendingRightClick else { return }
+        pendingRightClick = false
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
             onRightClickAction?(item, self)
         }
     }
@@ -325,20 +366,6 @@ private final class NicheItemTileView: NSView {
             layer.borderColor = NSColor.clear.cgColor
             layer.borderWidth = 0
         }
-    }
-
-    private func animateScale(to scale: CGFloat) {
-        guard let layer, !isListMode else { return }
-        let spring = CASpringAnimation(keyPath: "transform.scale")
-        spring.fromValue = layer.presentation()?.value(forKeyPath: "transform.scale") ?? 1.0
-        spring.toValue = scale
-        spring.damping = 16
-        spring.stiffness = 400
-        spring.duration = 0.16
-        layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        layer.position = CGPoint(x: frame.midX, y: frame.midY)
-        layer.transform = CATransform3DMakeScale(scale, scale, 1.0)
-        layer.add(spring, forKey: "hoverScale")
     }
 }
 
@@ -410,12 +437,15 @@ public final class AlcoveViewController: NSViewController {
     public var onInternalDragStateChanged: ((Bool) -> Void)?
     public private(set) var isLocalMenuActive: Bool = false
 
-    // Minimalist header (custom Niche SVG logo + title + Grid/List + Settings gear ONLY)
+    // Minimalist FanBar-inspired header (SVG emblem + title + live status dot & count + right-edge aligned tools)
     private let rootContainer = FlippedView()
     private let headerLogoView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "Niche")
+    private let statusDotView = NSView()
+    private let statusCountLabel = NSTextField(labelWithString: "")
     private let modeButton = MinimalHoverIconButton()
     private let settingsButton = MinimalHoverIconButton()
+    private let footerDivider = NSView()
 
     // Top-bar Cmd+Drag drop-in banner (positioned strictly BELOW header — never overlaps!)
     private let topDropBanner = NSView()
@@ -427,7 +457,7 @@ public final class AlcoveViewController: NSViewController {
 
     // Compact 1-click macOS 27 native permission callout (auto-hides once granted)
     private let permCallout = NSView()
-    private let permCalloutLabel = NSTextField(labelWithString: "授权后即可无感隐藏（零鼠标/无双箭头）")
+    private let permCalloutLabel = NSTextField(labelWithString: "")
     private let permCalloutButton = NSButton()
 
     // Scrollable body
@@ -490,9 +520,11 @@ public final class AlcoveViewController: NSViewController {
 
     private func applyStaticChromePalette() {
         applyTextStyle(to: titleLabel, color: legibilityPalette.primaryInk)
+        applyTextStyle(to: statusCountLabel, color: legibilityPalette.secondaryInk)
         applyTextStyle(to: footerStatusLabel, color: legibilityPalette.secondaryInk)
         applyTextStyle(to: footerMemoryLabel, color: legibilityPalette.tertiaryInk)
         applyTextStyle(to: permCalloutLabel, color: legibilityPalette.primaryInk)
+        footerDivider.layer?.backgroundColor = legibilityPalette.dividerColor.cgColor
         modeButton.palette = legibilityPalette
         settingsButton.palette = legibilityPalette
         updateHeaderIcons()
@@ -543,13 +575,22 @@ public final class AlcoveViewController: NSViewController {
     }
 
     private func setupChrome() {
-        // Custom SVG Logo mark + Title (optically baseline-aligned per cuvii-icons)
+        // Custom SVG Logo mark + Title + FanBar-inspired semantic status indicator
         headerLogoView.imageScaling = .scaleProportionallyDown
         rootContainer.addSubview(headerLogoView)
 
         titleLabel.font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
         titleLabel.textColor = NSColor.labelColor.withAlphaComponent(0.92)
         rootContainer.addSubview(titleLabel)
+
+        statusDotView.wantsLayer = true
+        statusDotView.layer?.cornerRadius = 2.75
+        rootContainer.addSubview(statusDotView)
+
+        statusCountLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        statusCountLabel.textColor = NSColor.secondaryLabelColor
+        statusCountLabel.lineBreakMode = .byTruncatingTail
+        rootContainer.addSubview(statusCountLabel)
 
         configureHeaderButton(modeButton, symbol: "square.grid.2x2", tooltip: "切换图标网格 / 应用名列表", action: #selector(handleModeToggle))
         configureHeaderButton(settingsButton, symbol: "gearshape", tooltip: "Niche 偏好设置", action: #selector(handleSettingsClick))
@@ -595,13 +636,16 @@ public final class AlcoveViewController: NSViewController {
         scrollView.documentView = documentContentView
         rootContainer.addSubview(scrollView)
 
-        // Quiet Footer
-        footerStatusLabel.font = NSFont.systemFont(ofSize: 10, weight: .regular)
+        // Quiet Footer with FanBar-style subtle inset hairline
+        footerDivider.wantsLayer = true
+        rootContainer.addSubview(footerDivider)
+
+        footerStatusLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .regular)
         footerStatusLabel.textColor = NSColor.secondaryLabelColor
         footerStatusLabel.lineBreakMode = .byTruncatingTail
         rootContainer.addSubview(footerStatusLabel)
 
-        footerMemoryLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .medium)
+        footerMemoryLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
         footerMemoryLabel.textColor = NSColor.tertiaryLabelColor
         footerMemoryLabel.alignment = .right
         rootContainer.addSubview(footerMemoryLabel)
@@ -670,7 +714,25 @@ public final class AlcoveViewController: NSViewController {
             : "↓ 拖至此处或下方主栏放回主菜单栏"
     }
 
+    struct BodyLayout {
+        static let headerHeight: CGFloat = 33
+        static let gridHeight: CGFloat = 36
+        static let rowGap: CGFloat = 3
+        let contentHeight: CGFloat
+        let footerHeight: CGFloat = 26
+        let scrollHeight: CGFloat
+        let panelHeight: CGFloat
+
+        init(top: CGFloat, endOfContent: CGFloat) {
+            contentHeight = endOfContent
+            scrollHeight = min(contentHeight, max(0, 438 - top - footerHeight))
+            panelHeight = top + scrollHeight + footerHeight
+        }
+    }
+
     private func rebuildBody() {
+        // An asynchronous icon refresh must not detach the view between down and up.
+        if viewIfLoaded?.window?.isVisible == true, tileViews.contains(where: { $0.isTrackingClick }) { return }
         tileViews.removeAll()
         groupContainers.removeAll()
         mainBarContainer = nil
@@ -678,15 +740,16 @@ public final class AlcoveViewController: NSViewController {
 
         let settings = store.settings
         let showNames = settings.showAppNames
-        let grouped = store.groupedLiveItems(from: engine.items)
-        let padX: CGFloat = 14
+        let grouped = store.groupedLiveItems(from: engine.items, bundleAliases: engine.bundleAliasMap())
+        let padX: CGFloat = 16
         let tileW: CGFloat = 46
-        let tileH: CGFloat = 42
+        let tileH = BodyLayout.gridHeight
         let gridGap: CGFloat = 6
 
         let screenW = (view.window?.screen ?? NSScreen.main)?.visibleFrame.width ?? 1440
         let maxColsOnScreen = max(4, Int(floor((screenW - 80 - padX * 2 - 8) / (tileW + gridGap))))
         let maxGroupItems = grouped.map(\.items.count).max() ?? 0
+        let totalTuckedCount = grouped.reduce(0) { $0 + $1.items.count }
 
         let cols: Int
         switch settings.gridColumnMode {
@@ -698,24 +761,48 @@ public final class AlcoveViewController: NSViewController {
         }
 
         let panelW: CGFloat = showNames
-            ? 264
-            : max(226, padX * 2 + CGFloat(cols) * tileW + CGFloat(max(cols - 1, 0)) * gridGap + 8)
+            ? 272
+            : max(232, padX * 2 + CGFloat(cols) * tileW + CGFloat(max(cols - 1, 0)) * gridGap + 8)
         let innerW = panelW - padX * 2
 
-        // Layout Header (cuvii optical alignment: 16pt logo + 6pt gap + title)
-        let headerH: CGFloat = 38
-        headerLogoView.frame = NSRect(x: padX, y: 12, width: 16, height: 16)
-        titleLabel.frame = NSRect(x: padX + 22, y: 11, width: 90, height: 18)
+        // FanBar-style restrained header: glyph aligns to content edge while hover pill overhangs outward
+        headerLogoView.frame = NSRect(x: padX, y: 9.5, width: 16, height: 16)
+        titleLabel.sizeToFit()
+        let titleW = min(titleLabel.frame.width + 2, 64)
+        titleLabel.frame = NSRect(x: padX + 22, y: 8.5, width: titleW, height: 18)
+
+        let needsAX = !AXDiscoveryService.isAccessibilityTrusted
+        let needsPerm = needsAX || engine.needsNativeHidingPermission
+        let dotColor = needsPerm
+            ? NSColor(srgbRed: 0.90, green: 0.56, blue: 0.12, alpha: 1.0)
+            : NSColor(srgbRed: 0.16, green: 0.72, blue: 0.40, alpha: 1.0)
+        statusDotView.layer?.backgroundColor = dotColor.cgColor
+
         let btnW: CGFloat = 26
         let btnH: CGFloat = 24
-        let btnGap: CGFloat = 4
-        var bx = panelW - padX - btnW
+        let btnGap: CGFloat = 2
+        let overhang: CGFloat = 5
+        var bx = panelW - padX - btnW + overhang
         for btn in [settingsButton, modeButton] {
-            btn.frame = NSRect(x: bx, y: 8, width: btnW, height: btnH)
+            btn.frame = NSRect(x: bx, y: 5.5, width: btnW, height: btnH)
             bx -= (btnW + btnGap)
         }
 
-        var topOffset: CGFloat = headerH + 2
+        let statusX = titleLabel.frame.maxX + 8
+        let statusRightLimit = modeButton.frame.minX - 6
+        let statusAvail = statusRightLimit - statusX
+        if statusAvail >= 36 {
+            statusDotView.isHidden = false
+            statusCountLabel.isHidden = false
+            statusDotView.frame = NSRect(x: statusX, y: 15, width: 5.5, height: 5.5)
+            statusCountLabel.stringValue = totalTuckedCount > 0 ? "\(totalTuckedCount) 项" : "空置"
+            statusCountLabel.frame = NSRect(x: statusX + 9.5, y: 10.5, width: max(20, statusAvail - 9.5), height: 15)
+        } else {
+            statusDotView.isHidden = true
+            statusCountLabel.isHidden = true
+        }
+
+        var topOffset = BodyLayout.headerHeight
         let showTopDrop = (topBarDropTargetItem != nil)
         topDropBanner.isHidden = !showTopDrop
         if showTopDrop {
@@ -724,7 +811,8 @@ public final class AlcoveViewController: NSViewController {
             topOffset += 34
         }
 
-        let showPermCallout = engine.needsNativeHidingPermission && !showTopDrop
+        let showPermCallout = (needsAX || engine.needsNativeHidingPermission) && !showTopDrop
+        permCalloutLabel.stringValue = needsAX ? "点击图标需辅助功能权限" : "隐藏图标需原生隐藏权限"
         permCallout.isHidden = !showPermCallout
         if showPermCallout {
             permCallout.frame = NSRect(x: padX, y: topOffset, width: innerW, height: 30)
@@ -734,8 +822,7 @@ public final class AlcoveViewController: NSViewController {
         }
 
         // Build Scrollable Content
-        var y: CGFloat = 4
-        let iconStyle = settings.iconRenderStyle
+        var y: CGFloat = 1
         let showGroupHeaders = grouped.count > 1
 
         for (gIdx, entry) in grouped.enumerated() {
@@ -755,12 +842,12 @@ public final class AlcoveViewController: NSViewController {
             documentContentView.addSubview(container)
             groupContainers.append(container)
 
-            var gy: CGFloat = 4
+            var gy: CGFloat = 1
             if showGroupHeaders {
                 let header = makeSectionHeader(title: entry.group.name, count: entry.items.count, width: innerW)
                 header.frame.origin = NSPoint(x: 4, y: gy)
                 container.addSubview(header)
-                gy += 21
+                gy += 18
             }
 
             if entry.items.isEmpty {
@@ -784,13 +871,12 @@ public final class AlcoveViewController: NSViewController {
                     gap: gridGap,
                     showNames: showNames,
                     sourceGroupID: entry.group.id,
-                    isFromHiddenZone: true,
-                    iconStyle: iconStyle
+                    isFromHiddenZone: true
                 )
             }
 
-            container.frame = NSRect(x: padX - 4, y: groupStartY, width: innerW + 8, height: gy + 4)
-            y = groupStartY + container.frame.height + 6
+            container.frame = NSRect(x: padX - 4, y: groupStartY, width: innerW + 8, height: gy + 2)
+            y = groupStartY + container.frame.height
         }
 
         // Optional Built-in System Input Source Bar
@@ -799,12 +885,12 @@ public final class AlcoveViewController: NSViewController {
             let sep = makeDivider(width: innerW)
             sep.frame.origin = NSPoint(x: padX, y: y)
             documentContentView.addSubview(sep)
-            y += 10
+            y += 6
 
             let header = makeSectionHeader(title: "系统项 · 输入法", count: engine.inputSources.sources.count, width: innerW)
             header.frame.origin = NSPoint(x: padX, y: y)
             documentContentView.addSubview(header)
-            y += 21
+            y += 18
 
             y = populateInputSources(startY: y, padX: padX, innerW: innerW, showNames: showNames) + 4
         }
@@ -823,13 +909,14 @@ public final class AlcoveViewController: NSViewController {
             documentContentView.addSubview(mainBox)
             mainBarContainer = mainBox
 
-            var my: CGFloat = 4
-            let toggleBtn = NSButton(frame: NSRect(x: 4, y: my, width: innerW, height: 18))
+            var my: CGFloat = 3
+            let chevron = mainBarCollapsed ? "▸" : "▾"
+            let toggleBtn = NSButton(frame: NSRect(x: 4, y: my, width: innerW - 32, height: 18))
             toggleBtn.isBordered = false
             toggleBtn.alignment = .left
-            let chevron = mainBarCollapsed ? "▸" : "▾"
+            let titleStr = innerW >= 240 ? "\(chevron) 主菜单栏 · 拖入收纳" : "\(chevron) 主菜单栏"
             var toggleAttrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 10.5, weight: .medium),
+                .font: NSFont.systemFont(ofSize: 11, weight: .medium),
                 .foregroundColor: legibilityPalette.secondaryInk
             ]
             if legibilityPalette.usesTextHalo {
@@ -839,14 +926,18 @@ public final class AlcoveViewController: NSViewController {
                 s.shadowOffset = NSSize(width: 0, height: -0.5)
                 toggleAttrs[.shadow] = s
             }
-            toggleBtn.attributedTitle = NSAttributedString(
-                string: "\(chevron) 主菜单栏（拖入上方收纳 · 拖回此处释放）  \(visibleItems.count)",
-                attributes: toggleAttrs
-            )
+            toggleBtn.attributedTitle = NSAttributedString(string: titleStr, attributes: toggleAttrs)
             toggleBtn.target = self
             toggleBtn.action = #selector(handleToggleMainBarSection)
             mainBox.addSubview(toggleBtn)
-            my += 22
+
+            let mainCount = NSTextField(labelWithString: "\(visibleItems.count)")
+            mainCount.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
+            applyTextStyle(to: mainCount, color: legibilityPalette.tertiaryInk)
+            mainCount.alignment = .right
+            mainCount.frame = NSRect(x: innerW - 28, y: my + 2, width: 32, height: 14)
+            mainBox.addSubview(mainCount)
+            my += 20
 
             if !mainBarCollapsed {
                 if !visibleItems.isEmpty {
@@ -862,8 +953,7 @@ public final class AlcoveViewController: NSViewController {
                         gap: gridGap,
                         showNames: showNames,
                         sourceGroupID: nil,
-                        isFromHiddenZone: false,
-                        iconStyle: iconStyle
+                        isFromHiddenZone: false
                     )
                 } else {
                     let hint = makeEmptyWell(
@@ -880,25 +970,24 @@ public final class AlcoveViewController: NSViewController {
             y = mainStartY + mainBox.frame.height + 2
         }
 
-        let contentHeight = max(y + 4, 80)
-        documentContentView.frame = NSRect(x: 0, y: 0, width: panelW, height: contentHeight)
-
-        let footerH: CGFloat = 34
-        let maxPanelH: CGFloat = 548
-        let desiredScrollH = min(contentHeight, maxPanelH - topOffset - footerH - 4)
-        let totalPanelH = topOffset + desiredScrollH + footerH + 4
-
-        lastCalculatedSize = NSSize(width: panelW, height: max(totalPanelH, 210))
+        let layout = BodyLayout(top: topOffset, endOfContent: y)
+        let footerH = layout.footerHeight
+        let desiredScrollH = layout.scrollHeight
+        documentContentView.frame = NSRect(x: 0, y: 0, width: panelW, height: layout.contentHeight)
+        lastCalculatedSize = NSSize(width: panelW, height: layout.panelHeight)
         rootContainer.frame = NSRect(x: 0, y: 0, width: lastCalculatedSize.width, height: lastCalculatedSize.height)
         scrollView.frame = NSRect(x: 0, y: topOffset, width: panelW, height: desiredScrollH)
 
         let footerY = lastCalculatedSize.height - footerH
-        footerStatusLabel.frame = NSRect(x: padX, y: footerY + 10, width: innerW - 60, height: 14)
-        footerMemoryLabel.frame = NSRect(x: panelW - padX - 58, y: footerY + 10, width: 58, height: 14)
+        footerDivider.frame = NSRect(x: padX, y: footerY, width: innerW, height: 0.5)
+        footerDivider.layer?.backgroundColor = legibilityPalette.dividerColor.cgColor
+        footerDivider.isHidden = isInternalReleaseActive
+        footerStatusLabel.frame = NSRect(x: padX, y: footerY + 6, width: innerW - 60, height: 14)
+        footerMemoryLabel.frame = NSRect(x: panelW - padX - 58, y: footerY + 6, width: 58, height: 14)
         footerMemoryLabel.stringValue = String(format: "%.1f MB", MemoryTelemetry.physicalFootprintMB())
 
-        bottomReleaseBanner.frame = NSRect(x: padX, y: footerY + 2, width: innerW, height: 26)
-        bottomReleaseLabel.frame = NSRect(x: 8, y: 5, width: innerW - 16, height: 16)
+        bottomReleaseBanner.frame = NSRect(x: padX, y: footerY + 1, width: innerW, height: footerH - 3)
+        bottomReleaseLabel.frame = NSRect(x: 8, y: 4, width: innerW - 16, height: 16)
         bottomReleaseBanner.isHidden = !isInternalReleaseActive
         footerStatusLabel.isHidden = isInternalReleaseActive
         footerMemoryLabel.isHidden = isInternalReleaseActive
@@ -916,17 +1005,16 @@ public final class AlcoveViewController: NSViewController {
         gap: CGFloat,
         showNames: Bool,
         sourceGroupID: UUID?,
-        isFromHiddenZone: Bool,
-        iconStyle: IconRenderStyle
+        isFromHiddenZone: Bool
     ) -> CGFloat {
         var y = startY
         if showNames {
             for item in subset {
-                let frame = NSRect(x: offsetX, y: y, width: contentWidth, height: 32)
-                let tile = makeTile(item: item, frame: frame, sourceGroupID: sourceGroupID, isFromHiddenZone: isFromHiddenZone, isListMode: true, iconStyle: iconStyle)
+                let frame = NSRect(x: offsetX, y: y, width: contentWidth, height: 26)
+                let tile = makeTile(item: item, frame: frame, sourceGroupID: sourceGroupID, isFromHiddenZone: isFromHiddenZone, isListMode: true)
                 parent.addSubview(tile)
                 tileViews.append(tile)
-                y += 35
+                y += 28
             }
         } else {
             let actualTileW = floor((contentWidth - CGFloat(cols - 1) * gap) / CGFloat(cols))
@@ -934,14 +1022,14 @@ public final class AlcoveViewController: NSViewController {
                 let row = idx / cols
                 let col = idx % cols
                 let tx = offsetX + CGFloat(col) * (actualTileW + gap)
-                let ty = startY + CGFloat(row) * (tileH + gap)
+                let ty = startY + CGFloat(row) * (tileH + BodyLayout.rowGap)
                 let frame = NSRect(x: tx, y: ty, width: actualTileW, height: tileH)
-                let tile = makeTile(item: item, frame: frame, sourceGroupID: sourceGroupID, isFromHiddenZone: isFromHiddenZone, isListMode: false, iconStyle: iconStyle)
+                let tile = makeTile(item: item, frame: frame, sourceGroupID: sourceGroupID, isFromHiddenZone: isFromHiddenZone, isListMode: false)
                 parent.addSubview(tile)
                 tileViews.append(tile)
             }
             let rowCount = Int(ceil(Double(subset.count) / Double(cols)))
-            y = startY + CGFloat(rowCount) * (tileH + gap)
+            y = startY + CGFloat(rowCount) * tileH + CGFloat(max(0, rowCount - 1)) * BodyLayout.rowGap
         }
         return y
     }
@@ -951,10 +1039,9 @@ public final class AlcoveViewController: NSViewController {
         frame: NSRect,
         sourceGroupID: UUID?,
         isFromHiddenZone: Bool,
-        isListMode: Bool,
-        iconStyle: IconRenderStyle
+        isListMode: Bool
     ) -> NicheItemTileView {
-        let icon = engine.iconCapture.icon(for: item, style: iconStyle)
+        let icon = engine.iconCapture.icon(for: item)
         let tile = NicheItemTileView(
             item: item,
             icon: icon,
@@ -1099,22 +1186,16 @@ public final class AlcoveViewController: NSViewController {
             return
         }
 
-        let tileAX = screenAXRect(for: tileView)
-        let panelAX = view.window.flatMap { screenAXRect(forWindow: $0) }
-        let staysOpen = !store.settings.autoCloseAfterClick
-        let clickPoint = menuAnchorScreenPoint(for: tileView)
-
-        engine.invokeItem(
-            item,
-            rightClick: rightClick,
-            anchorTileAX: tileAX,
-            panelFrameAX: panelAX,
-            panelStaysOpen: staysOpen,
-            clickScreenPoint: clickPoint
-        ) { [weak self] _ in
+        guard !engine.isInvokingItem, let anchor = popupAnchor(for: tileView) else { return }
+        // A normal-level popover needs to receive clicks even when it overlaps a pinned alcove.
+        if !store.settings.autoCloseAfterClick { view.window?.level = .normal }
+        engine.invokeItem(item, rightClick: rightClick, anchor: anchor) { [weak self] outcome in
             guard let self else { return }
-            self.updateFooter(status: self.engine.lastStatusMessage)
-            if self.store.settings.autoCloseAfterClick {
+            if outcome.method != "NativePopup" { self.view.window?.level = .popUpMenu }
+            self.updateFooter(status: outcome.detail)
+            if outcome.method == "Cancelled" {
+                (self.view.window as? AlcovePanel)?.menuDidCancel()
+            } else if outcome.success && self.store.settings.autoCloseAfterClick {
                 self.onRequestDismiss?()
             }
         }
@@ -1144,7 +1225,7 @@ public final class AlcoveViewController: NSViewController {
         prefs.target = self
         menu.addItem(prefs)
 
-        let anchor = menuAnchorScreenPoint(for: tileView)
+        guard let anchor = popupAnchor(for: tileView)?.menuPoint else { return }
         isLocalMenuActive = true
         menu.popUp(positioning: nil, at: anchor, in: nil)
         isLocalMenuActive = false
@@ -1171,43 +1252,17 @@ public final class AlcoveViewController: NSViewController {
         }
     }
 
-    /// Computes a crisp AppKit screen coordinate right below the clicked tile (aligned to its leading edge)
-    /// so mirrored `NSMenu`s & Input Method switchers pop up cleanly right where the user clicked.
-    private func menuAnchorScreenPoint(for tileView: NSView) -> CGPoint {
-        if let win = tileView.window {
-            let inWin = tileView.convert(tileView.bounds, to: nil)
-            let inScreen = win.convertToScreen(inWin)
-            return CGPoint(x: inScreen.minX, y: inScreen.minY - 4)
-        }
-        return NSEvent.mouseLocation
-    }
-
-    private func screenAXRect(for subview: NSView) -> CGRect? {
-        guard let win = subview.window,
-              let screen = win.screen ?? NSScreen.main else {
-            return nil
-        }
-        let inWin = subview.convert(subview.bounds, to: nil)
-        let inScreen = win.convertToScreen(inWin)
-        return CGRect(
-            x: inScreen.minX,
-            y: screen.frame.maxY - inScreen.maxY,
-            width: inScreen.width,
-            height: inScreen.height
-        )
-    }
-
-    private func screenAXRect(forWindow win: NSWindow) -> CGRect? {
-        guard let screen = win.screen ?? NSScreen.main else { return nil }
-        let f = (win as? AlcovePanel)?.visibleGlassFrameInScreen ?? win.frame
-        return CGRect(x: f.minX, y: screen.frame.maxY - f.maxY, width: f.width, height: f.height)
+    private func popupAnchor(for tile: NSView) -> PopupAnchor? {
+        guard let window = tile.window, let screen = window.screen ?? NSScreen.main else { return nil }
+        let icon = (tile as? NicheItemTileView)?.iconFrame ?? tile.bounds
+        return PopupAnchor(icon: window.convertToScreen(tile.convert(icon, to: nil)), screen: screen)
     }
 
     // MARK: - Internal Drag-and-Drop (Bottom Release Zone — Zero Top Header Overlap!)
 
     private func beginInternalDrag(_ tile: NicheItemTileView, at screenPoint: CGPoint) {
         onInternalDragStateChanged?(true)
-        let icon = engine.iconCapture.icon(for: tile.item, style: store.settings.iconRenderStyle)
+        let icon = engine.iconCapture.icon(for: tile.item)
         dragGhost.show(icon: icon, at: screenPoint)
 
         if tile.isFromHiddenZone {
@@ -1360,6 +1415,11 @@ public final class AlcoveViewController: NSViewController {
             rightItem.target = self
             rightItem.representedObject = (item, view)
             menu.addItem(rightItem)
+
+            let activateItem = NSMenuItem(title: "打开 / 激活应用", action: #selector(ctxActivateApp(_:)), keyEquivalent: "")
+            activateItem.target = self
+            activateItem.representedObject = item
+            menu.addItem(activateItem)
         }
 
         menu.addItem(.separator())
@@ -1408,6 +1468,11 @@ public final class AlcoveViewController: NSViewController {
         handleTileInvoke(pair.0, from: pair.1, rightClick: false)
     }
 
+    @objc private func ctxActivateApp(_ sender: NSMenuItem) {
+        guard let item = sender.representedObject as? MenuBarItem else { return }
+        engine.activateApplication(for: item)
+    }
+
     @objc private func ctxInvokeRight(_ sender: NSMenuItem) {
         guard let pair = sender.representedObject as? (MenuBarItem, NSView) else { return }
         handleTileInvoke(pair.0, from: pair.1, rightClick: true)
@@ -1443,6 +1508,11 @@ public final class AlcoveViewController: NSViewController {
     }
 
     @objc private func handleNativePermGrantClicked() {
+        if !AXDiscoveryService.isAccessibilityTrusted {
+            AXDiscoveryService.openAccessibilitySettings()
+            onRequestDismiss?()
+            return
+        }
         if engine.nativeHider.requestScopedFileAccessViaOpenPanel() {
             engine.reconcileOnLaunch()
             reloadData()
@@ -1469,6 +1539,7 @@ public final class AlcoveViewController: NSViewController {
 
     public func updateFooter(status: String) {
         footerStatusLabel.stringValue = status
+        footerStatusLabel.toolTip = status
         footerMemoryLabel.stringValue = String(format: "%.1f MB", MemoryTelemetry.physicalFootprintMB())
     }
 }

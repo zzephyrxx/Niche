@@ -5,10 +5,28 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_CONFIG="${1:-release}"
 APP_NAME="Niche"
 APP_BUNDLE="$ROOT_DIR/build/${APP_NAME}.app"
-VERSION="${NICHE_VERSION:-1.0.0}"
+VERSION="${NICHE_VERSION:-0.1.0}"
 BUILD_NUMBER="${NICHE_BUILD_NUMBER:-1}"
+SIGN_IDENTITY="${NICHE_SIGN_IDENTITY:-}"
+RUN_TEST_APP=false
 
 cd "$ROOT_DIR"
+if [[ "$BUILD_CONFIG" == test ]]; then
+    if pgrep -x -u "$(id -u)" Niche >/dev/null; then
+        echo "Niche 正在运行，请先退出，避免两个实例同时管理菜单栏。" >&2
+        exit 1
+    fi
+    RUN_TEST_APP=true
+    BUILD_CONFIG=release
+    if [[ -z "$SIGN_IDENTITY" ]]; then
+        SIGN_IDENTITY="$(security find-identity -v -p codesigning | awk '/"Apple Development: / {print $2}')"
+        if [[ -z "$SIGN_IDENTITY" || "$SIGN_IDENTITY" == *$'\n'* ]]; then
+            echo "请用 NICHE_SIGN_IDENTITY 指定签名证书，或用 - 选择临时签名。" >&2
+            exit 1
+        fi
+    fi
+    swift test
+fi
 swift build -c "$BUILD_CONFIG" --product "$APP_NAME"
 
 BIN_DIR="$(swift build -c "$BUILD_CONFIG" --show-bin-path)"
@@ -63,12 +81,16 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>Niche 仅在开启「原生单色菜单栏图标」模式时采集顶栏原始单色图标，不会录制或上传屏幕内容。</string>
+    <string>Niche 可根据清透玻璃背后的亮度调整文字颜色，画面仅在本机处理，不保存、不上传。</string>
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
 </dict>
 </plist>
 PLIST
 
-codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
+codesign --force --sign "${SIGN_IDENTITY:--}" "$APP_BUNDLE"
+codesign --verify --strict "$APP_BUNDLE"
 echo "Bundled: $APP_BUNDLE"
+if [[ "$RUN_TEST_APP" == true ]]; then
+    open "$APP_BUNDLE"
+fi

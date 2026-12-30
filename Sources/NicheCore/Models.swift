@@ -182,18 +182,6 @@ public enum TriggerIconStyle: String, Codable, CaseIterable, Sendable {
     }
 }
 
-public enum IconRenderStyle: String, Codable, CaseIterable, Sendable {
-    case appColor
-    case monochrome
-
-    public var displayName: String {
-        switch self {
-        case .appColor: return "原色应用图标"
-        case .monochrome: return "单色菜单栏图标"
-        }
-    }
-}
-
 public enum GlassThemeStyle: String, Codable, CaseIterable, Sendable {
     case auto
     case clear
@@ -266,12 +254,11 @@ public struct NicheSettings: Codable, Equatable, Sendable {
     public var autoCloseAfterClick: Bool
     public var showInputSourceModule: Bool
     public var showMainBarDrawerInAlcove: Bool
-    public var liveIconCaptureEnabled: Bool
-    public var iconRenderStyle: IconRenderStyle
     public var glassTheme: GlassThemeStyle
     public var panelBorderEnabled: Bool
     public var panelShadowEnabled: Bool
     public var launchAtLogin: Bool
+    public var autoUpdateEnabled: Bool
     public var triggerIconStyle: TriggerIconStyle
     public var logoID: String
     public var logoColorMode: LogoColorMode
@@ -297,12 +284,11 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         autoCloseAfterClick: Bool = true,
         showInputSourceModule: Bool = true,
         showMainBarDrawerInAlcove: Bool = true,
-        liveIconCaptureEnabled: Bool = false,
-        iconRenderStyle: IconRenderStyle = .appColor,
         glassTheme: GlassThemeStyle = .auto,
         panelBorderEnabled: Bool = true,
         panelShadowEnabled: Bool = true,
         launchAtLogin: Bool = false,
+        autoUpdateEnabled: Bool = true,
         triggerIconStyle: TriggerIconStyle = .nicheGrid,
         logoID: String = NicheLogoOption.defaultLogoID,
         logoColorMode: LogoColorMode = .monochrome,
@@ -319,12 +305,11 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         self.autoCloseAfterClick = autoCloseAfterClick
         self.showInputSourceModule = showInputSourceModule
         self.showMainBarDrawerInAlcove = showMainBarDrawerInAlcove
-        self.liveIconCaptureEnabled = liveIconCaptureEnabled
-        self.iconRenderStyle = iconRenderStyle
         self.glassTheme = glassTheme
         self.panelBorderEnabled = panelBorderEnabled
         self.panelShadowEnabled = panelShadowEnabled
         self.launchAtLogin = launchAtLogin
+        self.autoUpdateEnabled = autoUpdateEnabled
         self.triggerIconStyle = triggerIconStyle
         self.logoID = logoID
         self.logoColorMode = logoColorMode
@@ -345,12 +330,11 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         autoCloseAfterClick = try c.decodeIfPresent(Bool.self, forKey: .autoCloseAfterClick) ?? true
         showInputSourceModule = try c.decodeIfPresent(Bool.self, forKey: .showInputSourceModule) ?? true
         showMainBarDrawerInAlcove = try c.decodeIfPresent(Bool.self, forKey: .showMainBarDrawerInAlcove) ?? true
-        liveIconCaptureEnabled = try c.decodeIfPresent(Bool.self, forKey: .liveIconCaptureEnabled) ?? false
-        iconRenderStyle = try c.decodeIfPresent(IconRenderStyle.self, forKey: .iconRenderStyle) ?? .appColor
         glassTheme = (try? c.decodeIfPresent(GlassThemeStyle.self, forKey: .glassTheme)) ?? .auto
         panelBorderEnabled = try c.decodeIfPresent(Bool.self, forKey: .panelBorderEnabled) ?? true
         panelShadowEnabled = try c.decodeIfPresent(Bool.self, forKey: .panelShadowEnabled) ?? true
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
+        autoUpdateEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoUpdateEnabled) ?? true
         triggerIconStyle = try c.decodeIfPresent(TriggerIconStyle.self, forKey: .triggerIconStyle) ?? .nicheGrid
         logoID = try c.decodeIfPresent(String.self, forKey: .logoID) ?? NicheLogoOption.defaultLogoID
         logoColorMode = try c.decodeIfPresent(LogoColorMode.self, forKey: .logoColorMode) ?? .monochrome

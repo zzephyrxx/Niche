@@ -66,11 +66,11 @@ public final class InputSourceBridge {
     }
 
     /// Loads the REAL macOS native icon for the currently selected input source — NEVER synthesized!
-    /// - `preferAppIcon == true` (`.appColor`): uses third-party IME `.app` icon (e.g. WeChat Input /
+    /// - `preferAppIcon == true` (alcove): uses third-party IME `.app` icon (e.g. WeChat Input /
     ///   Chatterfly, Sogou, Squirrel) when present; otherwise falls back to the input source's real
     ///   native `kTISPropertyIconImageURL` (e.g. Apple's `pinyin.tiff`) or native `kTISPropertyIconRef`
     ///   (e.g. Apple's `ABC` icon).
-    /// - `preferAppIcon == false` (`.monochrome` / menu dropdown): prefers the exact native menu bar
+    /// - `preferAppIcon == false` (input source menu): prefers the exact native menu bar
     ///   glyph from `kTISPropertyIconImageURL` (e.g. `menubarpinyin.pdf`, `pinyin.tiff`) with
     ///   automatic template rendering, then native `kTISPropertyIconRef`.
     public func activeNativeIcon(preferAppIcon: Bool, pointSize: CGFloat = 28) -> NSImage? {

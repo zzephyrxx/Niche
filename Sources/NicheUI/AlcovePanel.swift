@@ -36,7 +36,7 @@ public enum SystemGlassEnvironment {
             return "macOS 15 兼容模式 · 原生毛玻璃材质"
         }
         guard let tint = currentSystemTintAmount() else {
-            return "系统原生交互液态玻璃"
+            return "系统原生液态玻璃"
         }
         let pct = Int((tint * 100.0).rounded())
         let level: String
@@ -106,10 +106,10 @@ public struct AlcoveLegibilityPalette: Equatable {
         if darkSurface {
             return AlcoveLegibilityPalette(
                 primaryInk: NSColor.white.withAlphaComponent(0.94),
-                secondaryInk: NSColor.white.withAlphaComponent(0.72),
-                tertiaryInk: NSColor.white.withAlphaComponent(0.56),
-                dividerColor: NSColor.white.withAlphaComponent(0.12),
-                hoverPillColor: NSColor.white.withAlphaComponent(0.11),
+                secondaryInk: NSColor.white.withAlphaComponent(0.68),
+                tertiaryInk: NSColor.white.withAlphaComponent(0.48),
+                dividerColor: NSColor.white.withAlphaComponent(0.10),
+                hoverPillColor: NSColor.white.withAlphaComponent(0.10),
                 subtleWellColor: NSColor.white.withAlphaComponent(0.06),
                 usesTextHalo: false,
                 haloShadowColor: .clear,
@@ -117,11 +117,11 @@ public struct AlcoveLegibilityPalette: Equatable {
             )
         } else {
             return AlcoveLegibilityPalette(
-                primaryInk: NSColor(srgbRed: 0.09, green: 0.10, blue: 0.13, alpha: 0.94),
-                secondaryInk: NSColor(srgbRed: 0.22, green: 0.24, blue: 0.29, alpha: 0.76),
-                tertiaryInk: NSColor(srgbRed: 0.32, green: 0.35, blue: 0.40, alpha: 0.60),
-                dividerColor: NSColor.black.withAlphaComponent(0.095),
-                hoverPillColor: NSColor.black.withAlphaComponent(0.075),
+                primaryInk: NSColor(srgbRed: 0.09, green: 0.10, blue: 0.12, alpha: 0.94),
+                secondaryInk: NSColor(srgbRed: 0.24, green: 0.25, blue: 0.29, alpha: 0.72),
+                tertiaryInk: NSColor(srgbRed: 0.34, green: 0.36, blue: 0.40, alpha: 0.56),
+                dividerColor: NSColor.black.withAlphaComponent(0.085),
+                hoverPillColor: NSColor.black.withAlphaComponent(0.065),
                 subtleWellColor: NSColor.black.withAlphaComponent(0.045),
                 usesTextHalo: false,
                 haloShadowColor: .clear,
@@ -131,60 +131,170 @@ public struct AlcoveLegibilityPalette: Equatable {
     }
 }
 
-/// Non-interactive optical hairline rim overlay matching continuous rounded corners.
+/// Shared continuous popover silhouette geometry (rounded body + smooth macOS-native protruding
+/// upward triangular arrow) so glass masking, hairline border, and drop shadow share one exact contour.
+public enum PopoverSilhouette {
+    public static let cornerRadius: CGFloat = 18
+    public static let arrowWidth: CGFloat = 24
+    public static let arrowHeight: CGFloat = 10
+
+    /// Builds a single unified `CGPath` in non-flipped AppKit coordinates (`origin = bottom-left`).
+    /// When `arrowCenterX` is non-nil, a smooth concave-base, soft-tipped triangular arrow protrudes
+    /// upward by `arrowHeight` above `bodyRect.maxY`.
+    public static func path(
+        bodyRect: CGRect,
+        cornerRadius r: CGFloat = cornerRadius,
+        arrowCenterX: CGFloat?,
+        arrowWidth: CGFloat = arrowWidth,
+        arrowHeight: CGFloat = arrowHeight
+    ) -> CGPath {
+        guard let rawArrowX = arrowCenterX,
+              arrowHeight > 0,
+              bodyRect.width >= r * 2 + arrowWidth + 8 else {
+            return CGPath(roundedRect: bodyRect, cornerWidth: r, cornerHeight: r, transform: nil)
+        }
+
+        let minX = bodyRect.minX
+        let maxX = bodyRect.maxX
+        let minY = bodyRect.minY
+        let maxY = bodyRect.maxY
+        let halfW = arrowWidth * 0.5
+        let baseFlare: CGFloat = 3.0
+        let minArrowX = minX + r + halfW + baseFlare + 2
+        let maxArrowX = maxX - r - halfW - baseFlare - 2
+        let ax = min(max(rawArrowX, minArrowX), maxArrowX)
+
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: minX + r, y: maxY))
+        // Left top edge leading into concave arrow base
+        p.addLine(to: CGPoint(x: ax - halfW - baseFlare, y: maxY))
+        // Smooth concave transition up the left slope
+        p.addQuadCurve(
+            to: CGPoint(x: ax - halfW * 0.36, y: maxY + arrowHeight * 0.66),
+            control: CGPoint(x: ax - halfW * 0.78, y: maxY)
+        )
+        // Soft rounded macOS popover apex reaching `maxY + arrowHeight`
+        p.addQuadCurve(
+            to: CGPoint(x: ax + halfW * 0.36, y: maxY + arrowHeight * 0.66),
+            control: CGPoint(x: ax, y: maxY + arrowHeight + 2.2)
+        )
+        // Smooth concave transition back onto the right top edge
+        p.addQuadCurve(
+            to: CGPoint(x: ax + halfW + baseFlare, y: maxY),
+            control: CGPoint(x: ax + halfW * 0.78, y: maxY)
+        )
+        p.addLine(to: CGPoint(x: maxX - r, y: maxY))
+        p.addArc(tangent1End: CGPoint(x: maxX, y: maxY), tangent2End: CGPoint(x: maxX, y: maxY - r), radius: r)
+        p.addLine(to: CGPoint(x: maxX, y: minY + r))
+        p.addArc(tangent1End: CGPoint(x: maxX, y: minY), tangent2End: CGPoint(x: maxX - r, y: minY), radius: r)
+        p.addLine(to: CGPoint(x: minX + r, y: minY))
+        p.addArc(tangent1End: CGPoint(x: minX, y: minY), tangent2End: CGPoint(x: minX, y: minY + r), radius: r)
+        p.addLine(to: CGPoint(x: minX, y: maxY - r))
+        p.addArc(tangent1End: CGPoint(x: minX, y: maxY), tangent2End: CGPoint(x: minX + r, y: maxY), radius: r)
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Non-interactive optical hairline rim overlay tracing BOTH the rounded panel body and the
+/// protruding triangular arrow as one continuous stroke with zero seam at the arrow base.
 @MainActor
 private final class PanelBorderOverlayView: NSView {
+    private let rimLayer = CAShapeLayer()
+
     var borderEnabled: Bool = true {
-        didSet { updateBorder() }
+        didSet { updateBorderPathAndColor() }
+    }
+
+    var arrowCenterXInLocal: CGFloat? {
+        didSet { updateBorderPathAndColor() }
     }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.cornerRadius = 20
-        layer?.cornerCurve = .continuous
         layer?.backgroundColor = NSColor.clear.cgColor
-        updateBorder()
+        rimLayer.fillColor = nil
+        rimLayer.lineJoin = .round
+        rimLayer.lineCap = .round
+        layer?.addSublayer(rimLayer)
+        updateBorderPathAndColor()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateBorder()
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        rimLayer.frame = bounds
+        CATransaction.commit()
+        updateBorderPathAndColor()
     }
 
-    func updateBorder() {
-        guard let layer else { return }
-        guard borderEnabled else {
-            layer.borderWidth = 0
-            layer.borderColor = NSColor.clear.cgColor
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateBorderPathAndColor()
+    }
+
+    func updateBorderPathAndColor() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        guard borderEnabled, bounds.width > 40, bounds.height > PopoverSilhouette.arrowHeight + 40 else {
+            rimLayer.lineWidth = 0
+            rimLayer.strokeColor = NSColor.clear.cgColor
+            rimLayer.path = nil
             return
         }
+
+        let inset: CGFloat = 0.35
+        let bodyRect = CGRect(
+            x: inset,
+            y: inset,
+            width: bounds.width - inset * 2,
+            height: bounds.height - PopoverSilhouette.arrowHeight - inset * 2
+        )
+        rimLayer.path = PopoverSilhouette.path(
+            bodyRect: bodyRect,
+            cornerRadius: PopoverSilhouette.cornerRadius - inset,
+            arrowCenterX: arrowCenterXInLocal,
+            arrowWidth: PopoverSilhouette.arrowWidth,
+            arrowHeight: PopoverSilhouette.arrowHeight - inset
+        )
+
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        layer.borderWidth = 0.65
-        layer.borderColor = isDark
-            ? NSColor.white.withAlphaComponent(0.24).cgColor
-            : NSColor.black.withAlphaComponent(0.10).cgColor
+        rimLayer.lineWidth = 0.7
+        rimLayer.strokeColor = isDark
+            ? NSColor.white.withAlphaComponent(0.20).cgColor
+            : NSColor.black.withAlphaComponent(0.11).cgColor
     }
 }
 
-/// Dedicated child-`CALayer` exterior-only rounded drop shadow renderer.
-/// Uses a child `CALayer` so AppKit's backing display pass never overwrites `.contents`,
-/// keeps interior alpha == 0 (never muddies translucent Liquid Glass) and all 4 outer borders == 0,
-/// and releases its bitmap immediately on `orderOut` to keep idle RAM ~21 MB.
+/// Non-interactive transparent geometry overlay tracking the exact screen bounds of the
+/// protruding triangular popover arrow (drawn seamlessly by the unified glass/border/shadow layers).
+@MainActor
+final class TriggerPointerView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// Dedicated child-`CALayer` exterior-only drop shadow renderer following the exact unified popover
+/// silhouette (rounded body + protruding triangular arrow). Keeps interior alpha == 0 (never muddies
+/// translucent Liquid Glass), keeps all outer borders clean, and releases its bitmap on `orderOut`.
 @MainActor
 private final class ExteriorRoundedShadowView: NSView {
     let padX: CGFloat
     let padTop: CGFloat
     let padBottom: CGFloat
-    let cornerRadius: CGFloat = 20
+    let arrowHeight: CGFloat
 
     private let shadowLayer = CALayer()
     private var lastRenderedSize: CGSize = .zero
     private var lastRenderedDark: Bool?
+    private var lastRenderedArrowX: CGFloat? = .nan
 
     var shadowEnabled: Bool = true {
         didSet {
@@ -196,10 +306,25 @@ private final class ExteriorRoundedShadowView: NSView {
         }
     }
 
-    init(padX: CGFloat, padTop: CGFloat, padBottom: CGFloat) {
+    var arrowCenterXInBody: CGFloat? {
+        didSet {
+            let changed: Bool
+            switch (oldValue, arrowCenterXInBody) {
+            case (nil, nil): changed = false
+            case (let a?, let b?): changed = abs(a - b) >= 0.5
+            default: changed = true
+            }
+            if changed {
+                renderShadowIfNeeded(force: true)
+            }
+        }
+    }
+
+    init(padX: CGFloat, padTop: CGFloat, padBottom: CGFloat, arrowHeight: CGFloat) {
         self.padX = padX
         self.padTop = padTop
         self.padBottom = padBottom
+        self.arrowHeight = arrowHeight
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
@@ -234,6 +359,7 @@ private final class ExteriorRoundedShadowView: NSView {
         CATransaction.commit()
         lastRenderedSize = .zero
         lastRenderedDark = nil
+        lastRenderedArrowX = .nan
     }
 
     func renderShadowIfNeeded(force: Bool) {
@@ -243,15 +369,24 @@ private final class ExteriorRoundedShadowView: NSView {
         }
         let w = bounds.width
         let h = bounds.height
-        let glassW = w - padX * 2
-        let glassH = h - padTop - padBottom
-        guard glassW > cornerRadius * 2, glassH > cornerRadius * 2 else { return }
+        let bodyW = w - padX * 2
+        let bodyH = h - padTop - padBottom - arrowHeight
+        guard bodyW > PopoverSilhouette.cornerRadius * 2,
+              bodyH > PopoverSilhouette.cornerRadius * 2 else { return }
 
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let sameArrow: Bool = {
+            switch (lastRenderedArrowX, arrowCenterXInBody) {
+            case (nil, nil): return true
+            case (let a?, let b?): return !a.isNaN && abs(a - b) < 0.5
+            default: return false
+            }
+        }()
         if !force,
            abs(lastRenderedSize.width - w) < 0.5,
            abs(lastRenderedSize.height - h) < 0.5,
            lastRenderedDark == isDark,
+           sameArrow,
            shadowLayer.contents != nil {
             return
         }
@@ -276,45 +411,49 @@ private final class ExteriorRoundedShadowView: NSView {
 
         ctx.scaleBy(x: scale, y: scale)
         let fullRect = CGRect(x: 0, y: 0, width: w, height: h)
-        let glassRect = CGRect(x: padX, y: padBottom, width: glassW, height: glassH)
-        let glassPath = CGPath(
-            roundedRect: glassRect,
-            cornerWidth: cornerRadius,
-            cornerHeight: cornerRadius,
-            transform: nil
+        let bodyRect = CGRect(x: padX, y: padBottom, width: bodyW, height: bodyH)
+        let silhouette = PopoverSilhouette.path(
+            bodyRect: bodyRect,
+            cornerRadius: PopoverSilhouette.cornerRadius,
+            arrowCenterX: arrowCenterXInBody.map { padX + $0 },
+            arrowWidth: PopoverSilhouette.arrowWidth,
+            arrowHeight: arrowHeight
         )
 
         let exteriorClip = CGMutablePath()
         exteriorClip.addRect(fullRect)
-        exteriorClip.addPath(glassPath)
+        exteriorClip.addPath(silhouette)
         ctx.addPath(exteriorClip)
         ctx.clip(using: .evenOdd)
 
         let opaqueBlack = CGColor(red: 0, green: 0, blue: 0, alpha: 1)
 
+        // Layer 1: Wide airy macOS popover drop shadow (FanBar-level depth)
         ctx.setShadow(
             offset: CGSize(width: 0, height: -10),
-            blur: 34,
-            color: CGColor(red: 0, green: 0, blue: 0, alpha: isDark ? 0.56 : 0.36)
+            blur: 32,
+            color: CGColor(red: 0, green: 0, blue: 0, alpha: isDark ? 0.56 : 0.30)
         )
-        ctx.addPath(glassPath)
+        ctx.addPath(silhouette)
         ctx.setFillColor(opaqueBlack)
         ctx.fillPath()
 
+        // Layer 2: Soft omnidirectional perimeter halo (wraps left/right/top & arrow cleanly)
         ctx.setShadow(
             offset: CGSize(width: 0, height: -3),
-            blur: 16,
-            color: CGColor(red: 0, green: 0, blue: 0, alpha: isDark ? 0.34 : 0.22)
+            blur: 14,
+            color: CGColor(red: 0, green: 0, blue: 0, alpha: isDark ? 0.34 : 0.18)
         )
-        ctx.addPath(glassPath)
+        ctx.addPath(silhouette)
         ctx.fillPath()
 
+        // Layer 3: Subtle tight contact edge shadow
         ctx.setShadow(
             offset: CGSize(width: 0, height: -1),
-            blur: 4,
-            color: CGColor(red: 0, green: 0, blue: 0, alpha: isDark ? 0.24 : 0.14)
+            blur: 3.5,
+            color: CGColor(red: 0, green: 0, blue: 0, alpha: isDark ? 0.24 : 0.12)
         )
-        ctx.addPath(glassPath)
+        ctx.addPath(silhouette)
         ctx.fillPath()
 
         guard let cg = ctx.makeImage() else { return }
@@ -328,13 +467,15 @@ private final class ExteriorRoundedShadowView: NSView {
 
         lastRenderedSize = bounds.size
         lastRenderedDark = isDark
+        lastRenderedArrowX = arrowCenterXInBody
     }
 }
 
-/// Pure AppKit borderless floating panel supporting 3 clean native Apple surface materials:
-/// - **跟随系统 (`.auto`)**: Native macOS 26/27 Interactive Liquid Glass (`NSGlassEffectView`).
+/// Pure AppKit borderless floating popover panel with a seamless **protruding triangular arrow**
+/// and 3 clean native Apple surface materials:
+/// - **跟随系统 (`.auto`)**: Native macOS 26/27 Liquid Glass (`NSGlassEffectView`), masked to the unified protruding-arrow silhouette.
 /// - **清透玻璃 (`.clear`)**: Pure crystal transparent Liquid Glass (`NSGlassEffectView.Style.clear`) + adaptive high-contrast text legibility.
-/// - **柔雾微透 (`.tinted`)**: High-legibility soft frosted matte veil (`NSVisualEffectView`).
+/// - **柔雾微透 (`.tinted`)**: FanBar-grade soft matte vibrancy (`NSVisualEffectView.maskImage`, neutral near-black dark mode & porcelain white light mode).
 @MainActor
 public final class AlcovePanel: NSPanel {
     public private(set) var activeMaterialName: String = "NSVisualEffectView"
@@ -348,20 +489,31 @@ public final class AlcovePanel: NSPanel {
     public var onLegibilityPaletteChanged: ((AlcoveLegibilityPalette) -> Void)?
 
     private let shadowPadX: CGFloat = 44
-    private let shadowPadTop: CGFloat = 12
+    private let shadowPadTop: CGFloat = 4
     private let shadowPadBottom: CGFloat = 52
+    private let arrowHeight: CGFloat = PopoverSilhouette.arrowHeight
+    private let arrowWidth: CGFloat = PopoverSilhouette.arrowWidth
+
+    private let pointer = TriggerPointerView(
+        frame: NSRect(x: 0, y: 0, width: PopoverSilhouette.arrowWidth, height: PopoverSilhouette.arrowHeight)
+    )
+    private var pointerCenter: NSLayoutConstraint!
+    private var currentArrowCenterXInBody: CGFloat?
 
     private let embeddedChildView: NSView
     private var surfaceContainer: NSView!
     private var glassSurfaceView: AnyObject?
+    private var glassMaskLayer: CAShapeLayer?
     private var clearReadabilityScrim: NSView?
     private var visualEffectView: NSVisualEffectView?
     private var frostedVeilView: NSView?
+    private var frostedVeilMaskLayer: CAShapeLayer?
     private var activeSurfaceKind: SurfaceKind?
     private var shadowView: ExteriorRoundedShadowView?
     private var borderOverlayView: PanelBorderOverlayView?
     private var backdropLumaOverride: Bool?
     private var lumaProbeTask: Task<Void, Never>?
+    private weak var observedAlcoveVC: AlcoveViewController?
 
     private enum SurfaceKind {
         case liquidGlass
@@ -377,10 +529,11 @@ public final class AlcovePanel: NSPanel {
         let childView = contentViewController.view
         childView.translatesAutoresizingMaskIntoConstraints = false
         childView.wantsLayer = true
-        childView.layer?.cornerRadius = 20
+        childView.layer?.cornerRadius = PopoverSilhouette.cornerRadius
         childView.layer?.cornerCurve = .continuous
         childView.layer?.masksToBounds = true
         self.embeddedChildView = childView
+        self.observedAlcoveVC = contentViewController as? AlcoveViewController
 
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 400),
@@ -416,12 +569,14 @@ public final class AlcovePanel: NSPanel {
     public override var canBecomeKey: Bool { true }
     public override var canBecomeMain: Bool { false }
 
+    /// Exact visible rounded panel body frame in AppKit screen coordinates (excluding transparent shadow
+    /// bleed and protruding upward arrow tip).
     public var visibleGlassFrameInScreen: NSRect {
         NSRect(
             x: frame.minX + shadowPadX,
             y: frame.minY + shadowPadBottom,
             width: max(0, frame.width - shadowPadX * 2),
-            height: max(0, frame.height - shadowPadTop - shadowPadBottom)
+            height: max(0, frame.height - shadowPadTop - shadowPadBottom - arrowHeight)
         )
     }
 
@@ -485,11 +640,12 @@ public final class AlcovePanel: NSPanel {
             case .tinted:
                 mountVisualEffectSurface()
                 let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                // FanBar-inspired neutral near-black in Dark Mode (no muddy blue-gray) & crisp white in Light Mode
                 let veil = isDark
-                    ? NSColor(srgbRed: 0.13, green: 0.14, blue: 0.165, alpha: 0.72)
-                    : NSColor(srgbRed: 0.975, green: 0.978, blue: 0.986, alpha: 0.72)
+                    ? NSColor(srgbRed: 0.095, green: 0.095, blue: 0.10, alpha: 0.84)
+                    : NSColor(srgbRed: 0.985, green: 0.985, blue: 0.99, alpha: 0.78)
                 configureVisualEffect(
-                    material: .windowBackground,
+                    material: .popover,
                     veilColor: veil
                 )
                 activeMaterialName = "NSVisualEffectView (Soft Matte Frosted Veil)"
@@ -503,19 +659,20 @@ public final class AlcovePanel: NSPanel {
                 activeMaterialName = "NSVisualEffectView (.hudWindow)"
             case .tinted:
                 let veil = isDark
-                    ? NSColor(srgbRed: 0.13, green: 0.14, blue: 0.165, alpha: 0.72)
-                    : NSColor(srgbRed: 0.975, green: 0.978, blue: 0.986, alpha: 0.72)
-                configureVisualEffect(material: .windowBackground, veilColor: veil)
+                    ? NSColor(srgbRed: 0.095, green: 0.095, blue: 0.10, alpha: 0.84)
+                    : NSColor(srgbRed: 0.985, green: 0.985, blue: 0.99, alpha: 0.78)
+                configureVisualEffect(material: .popover, veilColor: veil)
                 activeMaterialName = "NSVisualEffectView (Soft Matte Veil)"
             case .auto:
                 configureVisualEffect(
                     material: reduceTrans ? .windowBackground : .popover,
-                    veilColor: reduceTrans ? NSColor.windowBackgroundColor.withAlphaComponent(0.88) : nil
+                    veilColor: reduceTrans ? NSColor.windowBackgroundColor.withAlphaComponent(0.90) : nil
                 )
                 activeMaterialName = "NSVisualEffectView (Auto)"
             }
         }
 
+        updateSurfaceSilhouetteMask()
         notifyLegibilityPalette()
     }
 
@@ -525,18 +682,21 @@ public final class AlcovePanel: NSPanel {
             scrim.layer?.backgroundColor = NSColor.clear.cgColor
             return
         }
+        // Keep Clear Liquid Glass genuinely crystal-transparent; high-contrast ink + subtle
+        // text halo in `AlcoveLegibilityPalette` carries readability without clouding the glass.
         let isDarkSurface = backdropLumaOverride
             ?? (effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
         scrim.layer?.backgroundColor = isDarkSurface
-            ? NSColor.black.withAlphaComponent(0.20).cgColor
-            : NSColor.white.withAlphaComponent(0.18).cgColor
+            ? NSColor.black.withAlphaComponent(0.05).cgColor
+            : NSColor.white.withAlphaComponent(0.03).cgColor
     }
 
     private func notifyLegibilityPalette() {
-        onLegibilityPaletteChanged?(currentLegibilityPalette())
+        let palette = currentLegibilityPalette()
+        observedAlcoveVC?.applyLegibilityPalette(palette)
+        onLegibilityPaletteChanged?(palette)
     }
 
-    /// Lightweight zero-Metal behind-panel luminance probe for Clear Liquid Glass text contrast.
     private func scheduleClearGlassLuminanceProbe(for glassFrame: NSRect) {
         lumaProbeTask?.cancel()
         let sysTint = SystemGlassEnvironment.currentSystemTintAmount() ?? 0.5
@@ -559,20 +719,30 @@ public final class AlcovePanel: NSPanel {
     }
 
     private func makeWrapperView() -> NSView {
-        let wrapper = NSView()
+        let wrapper = SilhouetteObservingWrapperView(
+            onLayoutChanged: { [weak self] in
+                self?.updateSurfaceSilhouetteMask()
+            },
+            onAppearanceChanged: { [weak self] in
+                guard let self else { return }
+                self.applyGlassTheme(self.currentGlassTheme)
+            }
+        )
         wrapper.wantsLayer = true
         wrapper.layer?.backgroundColor = NSColor.clear.cgColor
 
         let extShadow = ExteriorRoundedShadowView(
             padX: shadowPadX,
             padTop: shadowPadTop,
-            padBottom: shadowPadBottom
+            padBottom: shadowPadBottom,
+            arrowHeight: arrowHeight
         )
         extShadow.translatesAutoresizingMaskIntoConstraints = false
         extShadow.shadowEnabled = panelShadowEnabled
         self.shadowView = extShadow
         wrapper.addSubview(extShadow)
 
+        // Surface container covers the rounded body PLUS the `arrowHeight` headroom above it
         let host = NSView()
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
@@ -586,7 +756,17 @@ public final class AlcovePanel: NSPanel {
         self.borderOverlayView = rim
         wrapper.addSubview(rim)
 
+        pointer.isHidden = true
+        pointer.translatesAutoresizingMaskIntoConstraints = false
+        wrapper.addSubview(pointer)
+        pointerCenter = pointer.centerXAnchor.constraint(equalTo: wrapper.leadingAnchor)
+
         NSLayoutConstraint.activate([
+            pointerCenter,
+            pointer.widthAnchor.constraint(equalToConstant: arrowWidth),
+            pointer.heightAnchor.constraint(equalToConstant: arrowHeight),
+            pointer.topAnchor.constraint(equalTo: host.topAnchor),
+
             extShadow.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor),
             extShadow.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor),
             extShadow.topAnchor.constraint(equalTo: wrapper.topAnchor),
@@ -613,20 +793,25 @@ public final class AlcovePanel: NSPanel {
         }
         detachActiveSurface()
 
+        // Zero cornerRadius on NSGlassEffectView so our unified `CAShapeLayer` mask cleanly sculpts
+        // BOTH the 18pt rounded corners AND the protruding triangular popover arrow in real Liquid Glass!
         let glass = NSGlassEffectView()
         glass.style = .regular
-        glass.cornerRadius = 20
+        glass.cornerRadius = 0
+        glass.wantsLayer = true
         glass.translatesAutoresizingMaskIntoConstraints = false
         if #available(macOS 27.0, *) {
-            glass.effectIsInteractive = true
+            glass.effectIsInteractive = false
         }
+
+        let maskLayer = CAShapeLayer()
+        glass.layer?.mask = maskLayer
+        self.glassMaskLayer = maskLayer
 
         let contentHolder = NSView()
         contentHolder.translatesAutoresizingMaskIntoConstraints = false
         contentHolder.wantsLayer = true
-        contentHolder.layer?.cornerRadius = 20
-        contentHolder.layer?.cornerCurve = .continuous
-        contentHolder.layer?.masksToBounds = true
+        contentHolder.layer?.backgroundColor = NSColor.clear.cgColor
 
         let scrim = NSView()
         scrim.wantsLayer = true
@@ -643,7 +828,7 @@ public final class AlcovePanel: NSPanel {
 
             embeddedChildView.leadingAnchor.constraint(equalTo: contentHolder.leadingAnchor),
             embeddedChildView.trailingAnchor.constraint(equalTo: contentHolder.trailingAnchor),
-            embeddedChildView.topAnchor.constraint(equalTo: contentHolder.topAnchor),
+            embeddedChildView.topAnchor.constraint(equalTo: contentHolder.topAnchor, constant: arrowHeight),
             embeddedChildView.bottomAnchor.constraint(equalTo: contentHolder.bottomAnchor)
         ])
 
@@ -659,6 +844,7 @@ public final class AlcovePanel: NSPanel {
         glassSurfaceView = glass
         clearReadabilityScrim = scrim
         activeSurfaceKind = .liquidGlass
+        updateSurfaceSilhouetteMask()
     }
 
     private func mountVisualEffectSurface() {
@@ -672,15 +858,15 @@ public final class AlcovePanel: NSPanel {
         visual.blendingMode = .behindWindow
         visual.state = .active
         visual.wantsLayer = true
-        visual.layer?.cornerRadius = 20
-        visual.layer?.cornerCurve = .continuous
-        visual.layer?.masksToBounds = true
         visual.translatesAutoresizingMaskIntoConstraints = false
 
         let veil = NSView()
         veil.wantsLayer = true
         veil.layer?.backgroundColor = NSColor.clear.cgColor
         veil.translatesAutoresizingMaskIntoConstraints = false
+        let veilMask = CAShapeLayer()
+        veil.layer?.mask = veilMask
+        self.frostedVeilMaskLayer = veilMask
 
         visual.addSubview(veil)
         visual.addSubview(embeddedChildView)
@@ -699,13 +885,14 @@ public final class AlcovePanel: NSPanel {
 
             embeddedChildView.leadingAnchor.constraint(equalTo: visual.leadingAnchor),
             embeddedChildView.trailingAnchor.constraint(equalTo: visual.trailingAnchor),
-            embeddedChildView.topAnchor.constraint(equalTo: visual.topAnchor),
+            embeddedChildView.topAnchor.constraint(equalTo: visual.topAnchor, constant: arrowHeight),
             embeddedChildView.bottomAnchor.constraint(equalTo: visual.bottomAnchor)
         ])
 
         visualEffectView = visual
         frostedVeilView = veil
         activeSurfaceKind = .visualEffect
+        updateSurfaceSilhouetteMask()
     }
 
     private func detachActiveSurface() {
@@ -714,14 +901,19 @@ public final class AlcovePanel: NSPanel {
         embeddedChildView.removeFromSuperview()
 
         if #available(macOS 26.0, *), let glass = glassSurfaceView as? NSGlassEffectView {
+            glass.layer?.mask = nil
             glass.contentView = nil
             glass.removeFromSuperview()
             glassSurfaceView = nil
+            glassMaskLayer = nil
         }
         clearReadabilityScrim?.removeFromSuperview()
         clearReadabilityScrim = nil
 
         if let visual = visualEffectView {
+            visual.maskImage = nil
+            frostedVeilView?.layer?.mask = nil
+            frostedVeilMaskLayer = nil
             visual.removeFromSuperview()
             visualEffectView = nil
             frostedVeilView = nil
@@ -734,6 +926,58 @@ public final class AlcovePanel: NSPanel {
         visual.material = material
         visual.state = .active
         frostedVeilView?.layer?.backgroundColor = (veilColor ?? .clear).cgColor
+    }
+
+    /// Synchronizes the exact unified protruding-triangle `CGPath` across the glass mask,
+    /// `NSVisualEffectView.maskImage`, hairline border stroke, and exterior drop shadow.
+    private func updateSurfaceSilhouetteMask() {
+        let hostSize = surfaceContainer.bounds.size
+        guard hostSize.width > 40, hostSize.height > arrowHeight + 40 else { return }
+
+        let localBodyRect = CGRect(
+            x: 0,
+            y: 0,
+            width: hostSize.width,
+            height: hostSize.height - arrowHeight
+        )
+        let silhouette = PopoverSilhouette.path(
+            bodyRect: localBodyRect,
+            cornerRadius: PopoverSilhouette.cornerRadius,
+            arrowCenterX: currentArrowCenterXInBody,
+            arrowWidth: arrowWidth,
+            arrowHeight: arrowHeight
+        )
+
+        if let maskLayer = glassMaskLayer {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            maskLayer.frame = CGRect(origin: .zero, size: hostSize)
+            maskLayer.path = silhouette
+            CATransaction.commit()
+        }
+
+        if let veilMask = frostedVeilMaskLayer {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            veilMask.frame = CGRect(origin: .zero, size: hostSize)
+            veilMask.path = silhouette
+            CATransaction.commit()
+        }
+
+        if let visual = visualEffectView {
+            let maskImg = NSImage(size: hostSize, flipped: false) { _ in
+                if let ctx = NSGraphicsContext.current?.cgContext {
+                    ctx.addPath(silhouette)
+                    ctx.setFillColor(NSColor.black.cgColor)
+                    ctx.fillPath()
+                }
+                return true
+            }
+            visual.maskImage = maskImg
+        }
+
+        borderOverlayView?.arrowCenterXInLocal = currentArrowCenterXInBody
+        shadowView?.arrowCenterXInBody = currentArrowCenterXInBody
     }
 
     private func installSystemGlassObservers() {
@@ -760,14 +1004,16 @@ public final class AlcovePanel: NSPanel {
     }
 
     public func showAnchored(below triggerFrame: CGRect?, preferredSize: NSSize) {
+        level = .popUpMenu
         applyGlassTheme(currentGlassTheme)
 
         let finalFrame = anchoredFrame(below: triggerFrame, preferredSize: preferredSize)
+        alignPointer(to: triggerFrame, panelFrame: finalFrame)
         let finalGlassFrame = NSRect(
             x: finalFrame.minX + shadowPadX,
             y: finalFrame.minY + shadowPadBottom,
             width: max(0, finalFrame.width - shadowPadX * 2),
-            height: max(0, finalFrame.height - shadowPadTop - shadowPadBottom)
+            height: max(0, finalFrame.height - shadowPadTop - shadowPadBottom - arrowHeight)
         )
         let startFrame = NSRect(
             x: finalFrame.origin.x,
@@ -777,6 +1023,8 @@ public final class AlcovePanel: NSPanel {
         )
 
         setFrame(startFrame, display: false)
+        contentView?.layoutSubtreeIfNeeded()
+        updateSurfaceSilhouetteMask()
         shadowView?.renderShadowIfNeeded(force: true)
         alphaValue = 0.0
         orderFrontRegardless()
@@ -796,6 +1044,7 @@ public final class AlcovePanel: NSPanel {
     public func updateSizeAnchored(below triggerFrame: CGRect?, preferredSize: NSSize, animated: Bool = true) {
         guard isVisible else { return }
         let targetFrame = anchoredFrame(below: triggerFrame, preferredSize: preferredSize)
+        alignPointer(to: triggerFrame, panelFrame: targetFrame)
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.16
@@ -804,6 +1053,8 @@ public final class AlcovePanel: NSPanel {
             }
         } else {
             setFrame(targetFrame, display: true)
+            contentView?.layoutSubtreeIfNeeded()
+            updateSurfaceSilhouetteMask()
             shadowView?.renderShadowIfNeeded(force: false)
         }
     }
@@ -832,30 +1083,63 @@ public final class AlcovePanel: NSPanel {
         })
     }
 
+    /// Aligns the protruding triangular popover arrow directly beneath `trigger.midX` in screen space,
+    /// including when a wide panel is clamped to the left or right display edge.
+    public func alignPointer(to trigger: CGRect?, panelFrame: CGRect? = nil) {
+        let target = panelFrame ?? frame
+        guard let trigger, !trigger.isEmpty, trigger.midX >= target.minX, trigger.midX <= target.maxX else {
+            pointer.isHidden = true
+            currentArrowCenterXInBody = nil
+            updateSurfaceSilhouetteMask()
+            return
+        }
+        let bodyW = max(0, target.width - shadowPadX * 2)
+        let edgeInset = PopoverSilhouette.cornerRadius + arrowWidth * 0.5 + 5
+        let clampedInBody = min(max(trigger.midX - (target.minX + shadowPadX), edgeInset), max(edgeInset, bodyW - edgeInset))
+        pointerCenter.constant = shadowPadX + clampedInBody
+        pointer.isHidden = false
+        currentArrowCenterXInBody = clampedInBody
+        updateSurfaceSilhouetteMask()
+    }
+
     private func anchoredFrame(below triggerFrame: CGRect?, preferredSize: NSSize) -> NSRect {
         let screen = screenContaining(triggerFrame) ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let full = screen?.frame ?? visible
 
-        let glassW = min(preferredSize.width, visible.width - 24)
-        let glassH = min(preferredSize.height, visible.height - 28)
+        let bodyW = min(preferredSize.width, visible.width - 24)
+        let bodyH = min(preferredSize.height, visible.height - 32 - arrowHeight)
 
-        let anchorCenterX = triggerFrame?.midX ?? (full.maxX - glassW / 2 - 16)
-        let clampedGlassX = min(max(anchorCenterX - glassW / 2, visible.minX + 10), visible.maxX - glassW - 10)
-        let glassTopY = (triggerFrame?.minY ?? visible.maxY) - shadowPadTop
-        let glassBottomY = glassTopY - glassH
+        let anchorCenterX = triggerFrame?.midX ?? (full.maxX - bodyW / 2 - 16)
+        let clampedBodyX = min(max(anchorCenterX - bodyW / 2, visible.minX + 10), visible.maxX - bodyW - 10)
+        // Arrow tip sits 4pt cleanly below the menu bar (panel top edge never enters menu bar!)
+        let arrowApexY = (triggerFrame?.minY ?? visible.maxY) - shadowPadTop
+        let bodyTopY = arrowApexY - arrowHeight
+        let bodyBottomY = bodyTopY - bodyH
 
         return NSRect(
-            x: clampedGlassX - shadowPadX,
-            y: glassBottomY - shadowPadBottom,
-            width: glassW + shadowPadX * 2,
-            height: glassH + shadowPadTop + shadowPadBottom
+            x: clampedBodyX - shadowPadX,
+            y: bodyBottomY - shadowPadBottom,
+            width: bodyW + shadowPadX * 2,
+            height: bodyH + arrowHeight + shadowPadTop + shadowPadBottom
         )
     }
 
     private func screenContaining(_ rect: CGRect?) -> NSScreen? {
         guard let rect else { return NSScreen.main }
         return NSScreen.screens.first { $0.frame.intersects(rect) }
+    }
+
+    // AppKit can deliver the key that cancelled a tracking NSMenu to the
+    // panel after popUp returns. Compare event times so a second Esc still works.
+    private var menuCancelledAt: TimeInterval = 0
+
+    func menuDidCancel(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        menuCancelledAt = time
+    }
+
+    func shouldDismissForEscape(at timestamp: TimeInterval) -> Bool {
+        timestamp > menuCancelledAt
     }
 
     private func installDismissMonitors() {
@@ -869,14 +1153,23 @@ public final class AlcovePanel: NSPanel {
                     return
                 }
                 let loc = NSEvent.mouseLocation
-                if !self.visibleGlassFrameInScreen.contains(loc) {
+                let activeHitRect = self.visibleGlassFrameInScreen.union(
+                    NSRect(
+                        x: self.visibleGlassFrameInScreen.minX,
+                        y: self.visibleGlassFrameInScreen.maxY,
+                        width: self.visibleGlassFrameInScreen.width,
+                        height: self.arrowHeight
+                    )
+                )
+                if !activeHitRect.contains(loc) {
                     self.onDismissRequested?()
                 }
             }
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 {
-                self?.onDismissRequested?()
+            if event.keyCode == 53, let self {
+                if self.shouldSuppressOutsideDismiss?() == true { return event }
+                if self.shouldDismissForEscape(at: event.timestamp) { self.onDismissRequested?() }
                 return nil
             }
             return event
@@ -892,5 +1185,35 @@ public final class AlcovePanel: NSPanel {
             NSEvent.removeMonitor(localKeyMonitor)
             self.localKeyMonitor = nil
         }
+    }
+}
+
+/// Thin wrapper view that re-syncs the unified protruding-arrow mask on resize and
+/// refreshes surface tint/legibility immediately on macOS Light/Dark appearance switches.
+@MainActor
+private final class SilhouetteObservingWrapperView: NSView {
+    private let onLayoutChanged: () -> Void
+    private let onAppearanceChanged: () -> Void
+    private var lastBoundsSize: CGSize = .zero
+
+    init(onLayoutChanged: @escaping () -> Void, onAppearanceChanged: @escaping () -> Void) {
+        self.onLayoutChanged = onLayoutChanged
+        self.onAppearanceChanged = onAppearanceChanged
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    override func layout() {
+        super.layout()
+        if abs(bounds.width - lastBoundsSize.width) >= 0.5 || abs(bounds.height - lastBoundsSize.height) >= 0.5 {
+            lastBoundsSize = bounds.size
+            onLayoutChanged()
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onAppearanceChanged()
     }
 }

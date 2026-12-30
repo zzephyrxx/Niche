@@ -152,6 +152,9 @@ public final class MenuBarDragCoordinator {
                 }
                 return Unmanaged.passUnretained(event)
             }
+            if event.getIntegerValueField(.eventSourceUserData) == StatusItemClick.clickTag {
+                return Unmanaged.passUnretained(event)
+            }
             let hasCmd = event.flags.contains(.maskCommand)
             let cgLoc = event.location
             // Callback runs on CFRunLoopGetMain() -> synchronous assumeIsolated preserves exact event ordering!

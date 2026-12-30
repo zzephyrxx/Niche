@@ -36,35 +36,59 @@ public final class AXDiscoveryService {
         let isOutsideApps: Bool
     }
 
-    private struct RawDiscoveredEntry: @unchecked Sendable {
+    private struct Entry: Sendable {
         let item: MenuBarItem
-        let element: AXUIElement
+        let button: SendableAXElement
+        var menu: SendableAXElement?
     }
 
     private final class ThreadSafeCollector: @unchecked Sendable {
         private let lock = NSLock()
-        private var entries: [RawDiscoveredEntry] = []
+        private var entries: [Entry] = []
 
-        func append(_ batch: [RawDiscoveredEntry]) {
+        func append(_ batch: [Entry]) {
             guard !batch.isEmpty else { return }
             lock.lock()
             entries.append(contentsOf: batch)
             lock.unlock()
         }
 
-        func snapshot() -> [RawDiscoveredEntry] {
+        func snapshot() -> [Entry] {
             lock.lock()
             defer { lock.unlock() }
             return entries
         }
     }
 
-    private var elementCache: [String: AXUIElement] = [:]
+    // Hiding an icon can remove it from AXExtrasMenuBar without destroying the button.
+    // Retain the AX handle only for its original process and status-item index.
+    private var lastButtons: [ItemKey: Entry] = [:]
+
+    func lastButton(for item: MenuBarItem) -> SendableAXElement? {
+        guard let entry = lastButtons[item.key], entry.item.pid == item.pid else { return nil }
+        return entry.button
+    }
+
+    func attachedMenu(for click: StatusItemClick) -> SendableAXElement? {
+        guard let entry = lastButtons[click.item.key], entry.item.pid == click.item.pid,
+              StatusItemClick.acceptsAttachedMenu(rightClick: click.rightClick, actions: entry.item.actions)
+        else { return nil }
+        return entry.menu
+    }
+
     private var knownMenuBarPIDs: Set<pid_t> = []
     private nonisolated(unsafe) var launchObserver: NSObjectProtocol?
     private nonisolated(unsafe) var terminateObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var runningAppsObservation: NSKeyValueObservation?
 
     public var onRunningAppsChanged: (() -> Void)?
+    /// Fires immediately (zero debounce) whenever any process — including `LSUIElement` menu bar apps — exits.
+    public var onProcessesTerminated: ((Set<pid_t>) -> Void)?
+
+    public func forgetPID(_ pid: pid_t) {
+        knownMenuBarPIDs.remove(pid)
+        lastButtons = lastButtons.filter { $0.value.item.pid != pid }
+    }
 
     public init() {
         let nc = NSWorkspace.shared.notificationCenter
@@ -89,9 +113,31 @@ public final class AXDiscoveryService {
             let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
             Task { @MainActor in
                 if let pid {
-                    self?.knownMenuBarPIDs.remove(pid)
+                    self?.forgetPID(pid)
+                    self?.onProcessesTerminated?([pid])
+                } else {
+                    self?.onRunningAppsChanged?()
                 }
-                self?.onRunningAppsChanged?()
+            }
+        }
+        // `didTerminateApplicationNotification` often does NOT fire for `LSUIElement` menu bar apps.
+        // KVO on `NSWorkspace.runningApplications` reliably catches EVERY app launch and termination in real time.
+        runningAppsObservation = NSWorkspace.shared.observe(\.runningApplications, options: [.old, .new]) { [weak self] _, change in
+            let oldPIDs = Set((change.oldValue ?? []).map(\.processIdentifier))
+            let newPIDs = Set((change.newValue ?? []).map(\.processIdentifier))
+            let removed = oldPIDs.subtracting(newPIDs)
+            let added = newPIDs.subtracting(oldPIDs)
+            guard !removed.isEmpty || !added.isEmpty else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                for pid in added { self.knownMenuBarPIDs.insert(pid) }
+                if !removed.isEmpty {
+                    for pid in removed { self.forgetPID(pid) }
+                    self.onProcessesTerminated?(removed)
+                }
+                if !added.isEmpty {
+                    self.onRunningAppsChanged?()
+                }
             }
         }
     }
@@ -100,6 +146,7 @@ public final class AXDiscoveryService {
         let nc = NSWorkspace.shared.notificationCenter
         if let launchObserver { nc.removeObserver(launchObserver) }
         if let terminateObserver { nc.removeObserver(terminateObserver) }
+        runningAppsObservation?.invalidate()
     }
 
     public static var isAccessibilityTrusted: Bool {
@@ -211,7 +258,7 @@ public final class AXDiscoveryService {
                     return
                 }
 
-                var batch: [RawDiscoveredEntry] = []
+                var batch: [Entry] = []
                 for (childIdx, child) in children.enumerated() {
                     AXUIElementSetMessagingTimeout(child, 0.25)
                     let frame = Self.copyAXFrameStatic(child) ?? .zero
@@ -234,67 +281,61 @@ public final class AXDiscoveryService {
                         appPath: desc.appPath,
                         isInHiddenZone: isLeft
                     )
-                    batch.append(RawDiscoveredEntry(item: item, element: child))
+                    // Resolve the attached menu while the button is still exposed.
+                    // Reading the handle does not open it, click it or cache any contents.
+                    let menu = item.isManageableItem && !item.isInputMethodItem
+                        ? MenuMirrorService.menuChild(of: child).map(SendableAXElement.init) : nil
+                    batch.append(Entry(item: item, button: SendableAXElement(child), menu: menu))
                 }
                 collector.append(batch)
             }
         }
         group.wait()
 
-        var newCache: [String: AXUIElement] = [:]
-        var discovered: [MenuBarItem] = []
-        var activePIDs = Set<pid_t>()
-
-        for entry in collector.snapshot() {
-            discovered.append(entry.item)
-            newCache[entry.item.id] = entry.element
-            activePIDs.insert(entry.item.pid)
+        let snapshot = collector.snapshot()
+        for var entry in snapshot {
+            let key = entry.item.key
+            if entry.menu == nil, let previous = lastButtons[key],
+               previous.item.pid == entry.item.pid, CFEqual(previous.button.element, entry.button.element) {
+                entry.menu = previous.menu
+            }
+            lastButtons[key] = entry
         }
+        var discovered = snapshot.map(\.item)
+        let activePIDs = Set(discovered.map(\.pid))
 
         if !useCache {
             knownMenuBarPIDs = activePIDs
         }
         discovered.sort { $0.frame.minX < $1.frame.minX }
-        elementCache = newCache
         let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
         return (discovered, elapsed)
     }
 
-    /// Fast ~2ms single-process AXExtrasMenuBar lookup used right after temporarily revealing a hidden app.
-    public func discoverSinglePID(_ pid: pid_t, bundleID: String, appName: String, appPath: String?) -> MenuBarItem? {
-        let axApp = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(axApp, 0.15)
-        guard let barObj = Self.copyAXValueStatic(axApp, kAXExtrasMenuBarAttribute) else { return nil }
-        let barElem = barObj as! AXUIElement
-        AXUIElementSetMessagingTimeout(barElem, 0.15)
-        guard let children = Self.copyAXValueStatic(barElem, kAXChildrenAttribute) as? [AXUIElement],
-              let first = children.first else {
-            return nil
+    nonisolated static func statusElement(pid: pid_t, instanceIndex: Int) -> AXUIElement? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.12)
+        func statusChild(_ bar: AXUIElement) -> AXUIElement? {
+            AXUIElementSetMessagingTimeout(bar, 0.12)
+            guard let children = copyAXValueStatic(bar, kAXChildrenAttribute) as? [AXUIElement],
+                  children.indices.contains(instanceIndex) else { return nil }
+            return children[instanceIndex]
         }
-        AXUIElementSetMessagingTimeout(first, 0.15)
-        let frame = Self.copyAXFrameStatic(first) ?? .zero
-        let title = (Self.copyAXValueStatic(first, kAXTitleAttribute) as? String) ?? ""
-        let axDesc = (Self.copyAXValueStatic(first, kAXDescriptionAttribute) as? String) ?? ""
-        let actions = Self.copyAXActionsStatic(first)
-        let key = ItemKey(bundleID: bundleID, instanceIndex: 0)
-        let isSystem = bundleID.hasPrefix("com.apple.")
-        let isOutside = !isSystem && (appPath.map { !$0.hasPrefix("/Applications/") && !$0.hasPrefix("/System/") } ?? false)
-        let item = MenuBarItem(
-            key: key,
-            pid: pid,
-            appName: appName,
-            axTitle: title,
-            axDescription: axDesc,
-            frame: frame,
-            actions: actions,
-            isSystemItem: isSystem,
-            isOutsideApplications: isOutside,
-            appPath: appPath,
-            isInHiddenZone: false
-        )
-        elementCache[item.id] = first
-        knownMenuBarPIDs.insert(pid)
-        return item
+        var resolved: AXUIElement?
+        if let bar = copyAXValueStatic(app, kAXExtrasMenuBarAttribute), CFGetTypeID(bar) == AXUIElementGetTypeID() {
+            resolved = statusChild(bar as! AXUIElement)
+        }
+        // Some apps expose an additional menu bar only as a child. Never choose the main app menu.
+        if resolved == nil, let main = copyAXValueStatic(app, kAXMenuBarAttribute),
+           let children = copyAXValueStatic(app, kAXChildrenAttribute) as? [AXUIElement] {
+            let extras = children.filter { child in
+                !CFEqual(child, main) && copyAXValueStatic(child, kAXRoleAttribute) as? String == kAXMenuBarRole as String
+            }
+            if extras.count == 1 { resolved = statusChild(extras[0]) }
+        }
+        guard let child = resolved else { return nil }
+        AXUIElementSetMessagingTimeout(child, 0.12)
+        return child
     }
 
     /// Ultra-fast (< 1ms) live top-bar hit-test combining `AXUIElementCopyElementAtPosition` with
@@ -319,8 +360,7 @@ public final class AXDiscoveryService {
                     let isAllowedSystem = (bid == MenuBarItem.inputMethodBundleID)
                     let isThirdParty = !bid.hasPrefix("com.apple.")
                     if (isThirdParty || isAllowedSystem) && (role == (kAXMenuBarItemRole as String) || role == "AXMenuExtra" || role == (kAXButtonRole as String)) {
-                        if let matched = existingItems.first(where: { $0.pid == pid && $0.isManageableItem }) {
-                            elementCache[matched.id] = elem
+                        if let matched = existingItems.first(where: { $0.pid == pid && $0.isManageableItem && $0.frame.contains(axPoint) }) {
                             return matched
                         }
                         let frame = Self.copyAXFrameStatic(elem) ?? CGRect(x: axPoint.x - 12, y: 0, width: 24, height: 24)
@@ -342,7 +382,6 @@ public final class AXDiscoveryService {
                             appPath: appPath,
                             isInHiddenZone: false
                         )
-                        elementCache[item.id] = elem
                         knownMenuBarPIDs.insert(pid)
                         return item
                     }
@@ -370,323 +409,16 @@ public final class AXDiscoveryService {
         return best?.item
     }
 
-    public func hasCachedElement(for itemID: String) -> Bool {
-        elementCache[itemID] != nil
-    }
-
-    public func cachedElement(for itemID: String) -> SendableAXElement? {
-        elementCache[itemID].map(SendableAXElement.init)
-    }
-
-    public nonisolated static func liveFrame(of element: SendableAXElement) -> CGRect? {
-        copyAXFrameStatic(element.element)
-    }
-
-    /// Triggers a status item via native AX action (`AXShowMenu`/`AXPress`) or real mouse click.
-    public nonisolated static func triggerElement(
-        _ wrapped: SendableAXElement,
-        actions: [String],
-        fallbackFrame: CGRect,
-        rightClick: Bool,
-        preferRealClick: Bool = false
-    ) {
-        let elem = wrapped.element
-        AXUIElementSetMessagingTimeout(elem, 0.20)
-        if rightClick || preferRealClick {
-            let targetFrame = copyAXFrameStatic(elem) ?? fallbackFrame
-            if targetFrame.width > 0, targetFrame.minX >= 0 {
-                _ = postSyntheticClickStatic(at: CGPoint(x: targetFrame.midX, y: targetFrame.midY), rightClick: rightClick)
-                return
-            }
-        }
-        let preferredAction = actions.contains(kAXShowMenuAction as String)
-            ? (kAXShowMenuAction as String)
-            : (kAXPressAction as String)
-        let err = AXUIElementPerformAction(elem, preferredAction as CFString)
-        if err != .success, let live = copyAXFrameStatic(elem) ?? (fallbackFrame.width > 0 ? fallbackFrame : nil),
-           live.width > 0, live.minX >= 0 {
-            _ = postSyntheticClickStatic(at: CGPoint(x: live.midX, y: live.midY), rightClick: false)
-        }
-    }
-
-    /// Fires a real synthetic mouse click directly at the status item's live on-screen AX frame
-    /// (used when `AXPress` returned `.success` as a silent no-op on Electron/SwiftUI/custom status items).
-    public nonisolated static func triggerRealClickFallback(
-        _ wrapped: SendableAXElement,
-        fallbackFrame: CGRect,
-        rightClick: Bool
-    ) {
-        let elem = wrapped.element
-        AXUIElementSetMessagingTimeout(elem, 0.15)
-        let live = copyAXFrameStatic(elem) ?? fallbackFrame
-        guard live.width > 0, live.minX >= 0 else { return }
-        _ = postSyntheticClickStatic(at: CGPoint(x: live.midX, y: live.midY), rightClick: rightClick)
-    }
-
-    /// Queries the frontmost application's left-side menu bar rightmost X coordinate (~1-2ms).
-    public func frontmostAppMenuMaxX() -> CGFloat {
-        guard let front = NSWorkspace.shared.frontmostApplication else { return 300 }
-        let axApp = AXUIElementCreateApplication(front.processIdentifier)
-        AXUIElementSetMessagingTimeout(axApp, 0.06)
-        guard let barObj = Self.copyAXValueStatic(axApp, kAXMenuBarAttribute) else { return 300 }
-        guard let children = Self.copyAXValueStatic(barObj as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement],
-              !children.isEmpty else {
-            return 300
-        }
-        var maxX: CGFloat = 220
-        for child in children {
-            if let f = Self.copyAXFrameStatic(child) {
-                maxX = max(maxX, f.maxX)
-            }
-        }
-        return maxX
-    }
-
-    public func invoke(item: MenuBarItem, rightClick: Bool = false) -> InvokeOutcome {
-        let start = CFAbsoluteTimeGetCurrent()
-        guard let elem = elementCache[item.id] else {
-            return InvokeOutcome(
-                itemID: item.id,
-                method: "cache-miss",
-                success: false,
-                latencyMs: 0,
-                detail: "AX 元素未缓存，请刷新后重试"
-            )
-        }
-
-        if !rightClick {
-            let preferredAction = item.actions.contains(kAXShowMenuAction as String)
-                ? (kAXShowMenuAction as String)
-                : (kAXPressAction as String)
-            let err = AXUIElementPerformAction(elem, preferredAction as CFString)
-            let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
-            if err == .success {
-                return InvokeOutcome(
-                    itemID: item.id,
-                    method: preferredAction,
-                    success: true,
-                    latencyMs: elapsed,
-                    detail: "已触发 \(item.displayLabel)"
-                )
-            }
-            if let liveFrame = Self.copyAXFrameStatic(elem), liveFrame.width > 0, liveFrame.minX >= 0 {
-                let ok = postSyntheticClick(at: CGPoint(x: liveFrame.midX, y: liveFrame.midY), rightClick: false)
-                let total = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
-                return InvokeOutcome(
-                    itemID: item.id,
-                    method: "CGEventLeftFallback",
-                    success: ok,
-                    latencyMs: total,
-                    detail: ok ? "已通过点击代理触发 \(item.displayLabel)" : "触发失败 (AX \(err.rawValue))"
-                )
-            }
-            return InvokeOutcome(
-                itemID: item.id,
-                method: preferredAction,
-                success: false,
-                latencyMs: elapsed,
-                detail: "触发失败 (AX \(err.rawValue))"
-            )
-        } else {
-            let targetFrame = Self.copyAXFrameStatic(elem) ?? item.frame
-            guard targetFrame.width > 0, targetFrame.minX >= 0 else {
-                return InvokeOutcome(
-                    itemID: item.id,
-                    method: "CGEventRightClick",
-                    success: false,
-                    latencyMs: 0,
-                    detail: "无法定位目标图标坐标"
-                )
-            }
-            let ok = postSyntheticClick(at: CGPoint(x: targetFrame.midX, y: targetFrame.midY), rightClick: true)
-            let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
-            return InvokeOutcome(
-                itemID: item.id,
-                method: "CGEventRightClick",
-                success: ok,
-                latencyMs: elapsed,
-                detail: ok ? "已右键点击 \(item.displayLabel)" : "右键点击失败"
-            )
-        }
-    }
-
-    /// Captures a lightweight snapshot of a target app's currently open AX windows before invocation
-    /// so we can identify and relocate its newly opened popover/window right to the clicked Niche tile.
-    public func snapshotWindowFrames(forPID pid: pid_t) -> [CGRect] {
-        let axApp = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(axApp, 0.08)
-        guard let wins = Self.copyAXValueStatic(axApp, kAXWindowsAttribute) as? [AXUIElement] else {
-            return []
-        }
-        return wins.compactMap { Self.copyAXFrameStatic($0) }
-    }
-
-    /// High-frequency relocation starting at 4ms so newly opened popover/panel windows move cleanly
-    /// to the clicked Niche tile almost before their first composited frame (minimizing top-bar flash),
-    /// with a brief follow-up re-assertion in case the app repositions on `viewDidAppear`.
-    public func relocateNewlyOpenedPopup(
-        forPID pid: pid_t,
-        previousWindowFrames: [CGRect],
-        anchorTileAX: CGRect,
-        panelFrameAX: CGRect?,
-        panelStaysOpen: Bool
-    ) {
-        let delays: [TimeInterval] = [0.004, 0.014, 0.030, 0.055, 0.095, 0.150, 0.240]
-        var relocateCount = 0
-
-        for delay in delays {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                guard relocateCount < 2 else { return }
-                if Self.attemptRelocatePopupWindow(
-                    pid: pid,
-                    previousFrames: previousWindowFrames,
-                    anchorTileAX: anchorTileAX,
-                    panelFrameAX: panelFrameAX,
-                    panelStaysOpen: panelStaysOpen
-                ) {
-                    relocateCount += 1
-                }
-            }
-        }
-    }
-
-    /// True if `pid` currently has an open popover/menu/new window relative to `previousWindowFrames`.
-    public func hasActivePopupOrMenu(forPID pid: pid_t, previousWindowFrames: [CGRect]) -> Bool {
-        let axApp = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(axApp, 0.08)
-        if let appKids = Self.copyAXValueStatic(axApp, kAXChildrenAttribute) as? [AXUIElement],
-           appKids.contains(where: { (Self.copyAXValueStatic($0, kAXRoleAttribute) as? String) == (kAXMenuRole as String) }) {
-            return true
-        }
-        if let wins = Self.copyAXValueStatic(axApp, kAXWindowsAttribute) as? [AXUIElement] {
-            for w in wins {
-                guard let frame = Self.copyAXFrameStatic(w), frame.width > 40, frame.height > 30 else { continue }
-                let existedBefore = previousWindowFrames.contains { prev in
-                    abs(prev.minX - frame.minX) < 3 && abs(prev.minY - frame.minY) < 3
-                        && abs(prev.width - frame.width) < 3 && abs(prev.height - frame.height) < 3
-                }
-                if !existedBefore {
-                    return true
-                }
-            }
-        }
-        return false
-    }
-
-    private static func attemptRelocatePopupWindow(
-        pid: pid_t,
-        previousFrames: [CGRect],
-        anchorTileAX: CGRect,
-        panelFrameAX: CGRect?,
-        panelStaysOpen: Bool
-    ) -> Bool {
-        let axApp = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(axApp, 0.08)
-        guard let wins = copyAXValueStatic(axApp, kAXWindowsAttribute) as? [AXUIElement],
-              !wins.isEmpty else {
-            return false
-        }
-
-        // Prefer a newly appeared window, or a menu-bar-anchored popup window (minY <= 60)
-        var candidate: (AXUIElement, CGRect)?
-        for w in wins {
-            guard let frame = copyAXFrameStatic(w), frame.width > 40, frame.height > 30 else { continue }
-            var settable: DarwinBoolean = false
-            guard AXUIElementIsAttributeSettable(w, kAXPositionAttribute as CFString, &settable) == .success,
-                  settable.boolValue else {
-                continue
-            }
-            let existedBefore = previousFrames.contains { prev in
-                abs(prev.minX - frame.minX) < 3 && abs(prev.minY - frame.minY) < 3
-                    && abs(prev.width - frame.width) < 3 && abs(prev.height - frame.height) < 3
-            }
-            if !existedBefore || frame.minY <= 64 {
-                candidate = (w, frame)
-                break
-            }
-        }
-
-        guard let (targetWin, winFrame) = candidate else { return false }
-        guard let screen = NSScreen.screens.first(where: { screen in
-            let axScreen = CGRect(x: screen.frame.minX, y: 0, width: screen.frame.width, height: screen.frame.height)
-            return axScreen.contains(CGPoint(x: anchorTileAX.midX, y: anchorTileAX.midY))
-        }) ?? NSScreen.main else {
-            return false
-        }
-
-        let screenBounds = screen.frame
-        let menuBarTop = max(screen.frame.height - screen.visibleFrame.maxY, 30)
-        let maxBottom = screen.frame.height - (screen.visibleFrame.minY - screen.frame.minY) - 10
-
-        var targetX: CGFloat
-        var targetY: CGFloat
-
-        if panelStaysOpen, let panelAX = panelFrameAX {
-            // Place cleanly beside Niche's open alcove aligned with the clicked tile so neither overlaps
-            let leftCandidate = panelAX.minX - winFrame.width - 10
-            let rightCandidate = panelAX.maxX + 10
-            if leftCandidate >= screenBounds.minX + 10 {
-                targetX = leftCandidate
-            } else if rightCandidate + winFrame.width <= screenBounds.maxX - 10 {
-                targetX = rightCandidate
-            } else {
-                targetX = anchorTileAX.midX - winFrame.width / 2
-            }
-            targetY = anchorTileAX.minY - 6
-        } else {
-            // Place directly centered below the clicked tile
-            targetX = anchorTileAX.midX - winFrame.width / 2
-            targetY = anchorTileAX.maxY + 8
-        }
-
-        // Clamp strictly within visible display bounds
-        targetX = min(max(targetX, screenBounds.minX + 10), screenBounds.maxX - winFrame.width - 10)
-        targetY = min(max(targetY, menuBarTop + 6), max(menuBarTop + 6, maxBottom - winFrame.height))
-
-        var pt = CGPoint(x: targetX.rounded(), y: targetY.rounded())
-        guard let axVal = AXValueCreate(.cgPoint, &pt) else { return false }
-        return AXUIElementSetAttributeValue(targetWin, kAXPositionAttribute as CFString, axVal) == .success
-    }
-
-    private func postSyntheticClick(at point: CGPoint, rightClick: Bool) -> Bool {
-        Self.postSyntheticClickStatic(at: point, rightClick: rightClick)
-    }
-
-    public nonisolated static func postSyntheticClickStatic(at point: CGPoint, rightClick: Bool) -> Bool {
-        guard let source = CGEventSource(stateID: .hidSystemState) else { return false }
-        let originalLocation = CGEvent(source: nil)?.location
-
-        let downType: CGEventType = rightClick ? .rightMouseDown : .leftMouseDown
-        let upType: CGEventType = rightClick ? .rightMouseUp : .leftMouseUp
-        let button: CGMouseButton = rightClick ? .right : .left
-
-        guard let move = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left),
-              let down = CGEvent(mouseEventSource: source, mouseType: downType, mouseCursorPosition: point, mouseButton: button),
-              let up = CGEvent(mouseEventSource: source, mouseType: upType, mouseCursorPosition: point, mouseButton: button) else {
-            return false
-        }
-        move.post(tap: .cghidEventTap)
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
-
-        // Snap pointer back immediately so the user's cursor stays on the Niche tile
-        if let orig = originalLocation {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.012) {
-                CGWarpMouseCursorPosition(orig)
-            }
-        }
-        return true
-    }
-
-    nonisolated private static func copyAXValueStatic(_ elem: AXUIElement, _ attr: String) -> AnyObject? {
+    nonisolated static func copyAXValueStatic(_ elem: AXUIElement, _ attr: String) -> AnyObject? {
         var val: CFTypeRef?
         guard AXUIElementCopyAttributeValue(elem, attr as CFString, &val) == .success else { return nil }
         return val
     }
 
-    nonisolated private static func copyAXFrameStatic(_ elem: AXUIElement) -> CGRect? {
+    nonisolated static func copyAXFrameStatic(_ elem: AXUIElement) -> CGRect? {
         guard let posVal = copyAXValueStatic(elem, kAXPositionAttribute),
-              let sizeVal = copyAXValueStatic(elem, kAXSizeAttribute) else {
+              let sizeVal = copyAXValueStatic(elem, kAXSizeAttribute),
+              CFGetTypeID(posVal) == AXValueGetTypeID(), CFGetTypeID(sizeVal) == AXValueGetTypeID() else {
             return nil
         }
         var point = CGPoint.zero
@@ -698,11 +430,240 @@ public final class AXDiscoveryService {
         return CGRect(origin: point, size: size)
     }
 
-    nonisolated private static func copyAXActionsStatic(_ elem: AXUIElement) -> [String] {
+    nonisolated static func copyAXActionsStatic(_ elem: AXUIElement) -> [String] {
         var arr: CFArray?
         guard AXUIElementCopyActionNames(elem, &arr) == .success, let list = arr as? [String] else {
             return []
         }
         return list
+    }
+}
+
+/// Resolve on a worker, except for system-wide hit tests. Re-resolve on replay because the status
+/// item can be recreated or moved between opening a menu and choosing an action.
+struct StatusItemClick: Sendable {
+    let item: MenuBarItem
+    let rightClick: Bool
+    let menuBarAgentPID: pid_t?
+    let lastButton: SendableAXElement?
+    /// Ordered candidate PIDs capable of owning this app's status item (item's own PID,
+    /// same-bundle sibling PIDs, Control Center `menuItemLocations` helpers, and embedded `.app` helpers).
+    let candidatePIDs: [pid_t]
+
+    init(
+        item: MenuBarItem,
+        rightClick: Bool,
+        menuBarAgentPID: pid_t?,
+        lastButton: SendableAXElement?,
+        candidatePIDs: [pid_t]? = nil
+    ) {
+        self.item = item
+        self.rightClick = rightClick
+        self.menuBarAgentPID = menuBarAgentPID
+        self.lastButton = lastButton
+        let list = candidatePIDs ?? [item.pid]
+        self.candidatePIDs = list.isEmpty ? [item.pid] : list
+    }
+
+    struct ResolvedTarget: Sendable {
+        let element: SendableAXElement
+        let pid: pid_t
+    }
+
+    struct Key: Hashable, Sendable {
+        let id: String
+        let pid: pid_t
+        let rightClick: Bool
+    }
+    var key: Key { Key(id: item.id, pid: candidatePIDs.first ?? item.pid, rightClick: rightClick) }
+
+    enum Route: Equatable {
+        case mouse
+        case accessibility(String)
+        case unavailable
+    }
+
+    static func route(rightClick: Bool, canClick: Bool, actions: [String]) -> Route {
+        if canClick { return .mouse }
+        // AXPress is the primary action. Never turn a secondary click into a primary one.
+        let action = rightClick ? kAXShowMenuAction as String : kAXPressAction as String
+        return actions.contains(action) ? .accessibility(action) : .unavailable
+    }
+
+    // A button with distinct press and show-menu actions may have a different
+    // context menu. Only reuse its unqualified menu for the primary click.
+    static func acceptsAttachedMenu(rightClick: Bool, actions: [String]) -> Bool {
+        !rightClick || (actions.contains(kAXShowMenuAction as String) && !actions.contains(kAXPressAction as String))
+    }
+
+    enum Mode {
+        case hidden, visible, revealed
+    }
+
+    func resolve(_ mode: Mode) -> ResolvedTarget? {
+        if mode == .hidden {
+            for pid in candidatePIDs {
+                if let current = AXDiscoveryService.statusElement(pid: pid, instanceIndex: item.key.instanceIndex) {
+                    return ResolvedTarget(element: SendableAXElement(current), pid: pid)
+                }
+            }
+            guard let lastButton else { return nil }
+            var owner: pid_t = 0
+            let element = lastButton.element
+            guard AXUIElementGetPid(element, &owner) == .success, candidatePIDs.contains(owner),
+                  let role = AXDiscoveryService.copyAXValueStatic(element, kAXRoleAttribute) as? String,
+                  [kAXMenuBarItemRole as String, "AXMenuExtra", kAXButtonRole as String].contains(role) else { return nil }
+            return ResolvedTarget(element: lastButton, pid: owner)
+        }
+        let waitForReveal = mode == .revealed
+        let start = ContinuousClock.now
+        let deadline = start + .milliseconds(waitForReveal ? 1300 : 220)
+        var lastHit: (pid: pid_t, point: CGPoint)?
+        repeat {
+            var fallback: ResolvedTarget?
+            var hit: (pid: pid_t, point: CGPoint)?
+            for pid in candidatePIDs {
+                let live = AXDiscoveryService.statusElement(pid: pid, instanceIndex: item.key.instanceIndex)
+                guard let element = live ?? statusWindowElement(forPID: pid) else { continue }
+                let target = ResolvedTarget(element: SendableAXElement(element), pid: pid)
+                // A parked parent icon must not mask a clickable helper process.
+                guard let point = clickPoint(element, ownerPID: pid) else {
+                    if fallback == nil { fallback = target }
+                    continue
+                }
+                if !waitForReveal || (lastHit?.pid == pid && lastHit?.point == point) { return target }
+                hit = (pid, point)
+                break
+            }
+            if .now >= deadline { return hit == nil ? fallback : nil }
+            lastHit = hit
+            // Check the first few frames promptly, still requiring two matching hits.
+            usleep(ContinuousClock.now < start + .milliseconds(120) ? 6_000 : 25_000)
+        } while true
+    }
+
+    // Some status items have an on-screen window before AXExtrasMenuBar is published.
+    // Only use a unique window owned by this process and a matching AX hit.
+    private func statusWindowElement(forPID pid: pid_t) -> AXUIElement? {
+        guard item.key.instanceIndex == 0 else { return nil }
+        let candidates = MenuMirrorService.visibleWindows(for: pid).filter {
+            $0.layer == CGWindowLevelForKey(.statusWindow) && (8...180).contains($0.bounds.width)
+                && (10...50).contains($0.bounds.height)
+        }
+        guard candidates.count == 1, let frame = candidates.first?.bounds else { return nil }
+        guard let hit = Self.topmostElement(at: CGPoint(x: frame.midX, y: frame.midY))?.element else { return nil }
+        AXUIElementSetMessagingTimeout(hit, 0.10)
+        var owner: pid_t = 0
+        guard AXUIElementGetPid(hit, &owner) == .success, owner == pid || owner == menuBarAgentPID,
+              let actual = AXDiscoveryService.copyAXFrameStatic(hit),
+              abs(actual.midX - frame.midX) < 4, abs(actual.midY - frame.midY) < 4,
+              let role = AXDiscoveryService.copyAXValueStatic(hit, kAXRoleAttribute) as? String,
+              [kAXMenuBarItemRole as String, "AXMenuExtra", kAXButtonRole as String].contains(role) else { return nil }
+        return hit
+    }
+
+    enum Delivery {
+        case mousePosted, accessibilitySent, timedOut, failed
+
+        func canRehideImmediately(mode: Mode, rightClick: Bool) -> Bool {
+            self == .mousePosted && mode == .revealed && rightClick
+        }
+    }
+
+    func send(to element: AXUIElement, ownerPID: pid_t, mode: Mode) -> Delivery {
+        // A hidden item's reported coordinates may belong to a different app.
+        let point = mode == .hidden ? nil : clickPoint(element, ownerPID: ownerPID)
+        let canClick = point != nil && CGPreflightPostEventAccess()
+        let route = Self.route(rightClick: rightClick, canClick: canClick,
+                               actions: canClick ? [] : AXDiscoveryService.copyAXActionsStatic(element))
+        switch route {
+        case .mouse:
+            guard let point else { return .failed }
+            return Self.postClick(at: point, rightClick: rightClick) ? .mousePosted : .failed
+        case .accessibility(let action):
+            // Return to probing quickly if AXPress enters a modal menu loop.
+            AXUIElementSetMessagingTimeout(element, 0.025)
+            defer { AXUIElementSetMessagingTimeout(element, 0.12) }
+            let error = AXUIElementPerformAction(element, action as CFString)
+            // A menu tracking loop can outlive the AX timeout. Observe it without clicking twice.
+            if error == .cannotComplete { return .timedOut }
+            return error == .success ? .accessibilitySent : .failed
+        case .unavailable:
+            return .failed
+        }
+    }
+
+    // Status clicks must check the frontmost element, including MenuBarAgent.
+    // System-wide AX hit testing may synchronously call our own NSView methods.
+    static func topmostElement(at point: CGPoint) -> SendableAXElement? {
+        let probe: @MainActor @Sendable () -> SendableAXElement? = {
+            let system = AXUIElementCreateSystemWide()
+            AXUIElementSetMessagingTimeout(system, 0.08)
+            var hit: AXUIElement?
+            var owner: pid_t = 0
+            guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success,
+                  let hit, AXUIElementGetPid(hit, &owner) == .success, owner != getpid() else { return nil }
+            return SendableAXElement(hit)
+        }
+        if Thread.isMainThread { return MainActor.assumeIsolated { probe() } }
+        return DispatchQueue.main.sync(execute: probe)
+    }
+
+    private func clickPoint(_ element: AXUIElement, ownerPID: pid_t) -> CGPoint? {
+        guard let frame = AXDiscoveryService.copyAXFrameStatic(element),
+              !frame.isEmpty, frame.midX.isFinite, frame.midY.isFinite else { return nil }
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        guard let hit = Self.topmostElement(at: point)?.element else { return nil }
+        if CFEqual(hit, element) { return point }
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(hit, &pid) == .success else { return nil }
+        AXUIElementSetMessagingTimeout(hit, 0.08)
+        if pid == ownerPID,
+           let parent = AXDiscoveryService.copyAXValueStatic(hit, kAXParentAttribute),
+           CFEqual(parent, element) { return point }
+        // Some systems expose a proxy in MenuBarAgent. Reject a generic bar, parked
+        // coordinates and neighboring icons even when the owning process matches.
+        guard pid == ownerPID || pid == menuBarAgentPID,
+              let role = AXDiscoveryService.copyAXValueStatic(hit, kAXRoleAttribute) as? String,
+              [kAXMenuBarItemRole as String, "AXMenuExtra", kAXButtonRole as String].contains(role),
+              let actual = AXDiscoveryService.copyAXFrameStatic(hit),
+              actual.contains(point), abs(actual.midX - point.x) <= 3 else { return nil }
+        return point
+    }
+
+    static func mouseEvents(at point: CGPoint, rightClick: Bool) -> (CGEvent, CGEvent)? {
+        guard let source = CGEventSource(stateID: .combinedSessionState) else { return nil }
+        let button: CGMouseButton = rightClick ? .right : .left
+        guard let down = CGEvent(mouseEventSource: source, mouseType: rightClick ? .rightMouseDown : .leftMouseDown,
+                                 mouseCursorPosition: point, mouseButton: button),
+              let up = CGEvent(mouseEventSource: source, mouseType: rightClick ? .rightMouseUp : .leftMouseUp,
+                               mouseCursorPosition: point, mouseButton: button) else { return nil }
+        for event in [down, up] {
+            event.flags = []
+            event.setIntegerValueField(.mouseEventButtonNumber, value: Int64(button.rawValue))
+            event.setIntegerValueField(.mouseEventClickState, value: 1)
+            event.setIntegerValueField(.eventSourceUserData, value: clickTag)
+        }
+        return (down, up)
+    }
+
+    static let clickTag: Int64 = 0x4E49434845
+
+    private static func postClick(at point: CGPoint, rightClick: Bool) -> Bool {
+        guard let (down, up) = mouseEvents(at: point, rightClick: rightClick) else { return false }
+        let original = CGEvent(source: nil)?.location
+        down.post(tap: .cghidEventTap)
+        usleep(10_000)
+        up.timestamp = DispatchTime.now().uptimeNanoseconds
+        up.post(tap: .cghidEventTap)
+        // Probe the popup as soon as mouse-up is posted.
+        if let original {
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.012) {
+                if let current = CGEvent(source: nil)?.location, hypot(current.x - point.x, current.y - point.y) < 2 {
+                    CGWarpMouseCursorPosition(original)
+                }
+            }
+        }
+        return true
     }
 }

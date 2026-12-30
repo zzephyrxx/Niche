@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Niche"
-VERSION="${NICHE_VERSION:-1.0.0}"
+VERSION="${NICHE_VERSION:-0.1.0}"
 ARCH="$(uname -m)"
 DIST_DIR="$ROOT_DIR/dist"
 DMG_NAME="${APP_NAME}-${VERSION}-macOS-${ARCH}.dmg"
@@ -12,10 +12,24 @@ SHA_FILE="${FINAL_DMG}.sha256"
 
 cd "$ROOT_DIR"
 
-echo "==> 1. Building fresh Release bundle (${APP_NAME}.app with Variant A AppIcon)..."
-NICHE_VERSION="$VERSION" "$ROOT_DIR/Scripts/bundle-app.sh" release
-
 APP_BUNDLE="$ROOT_DIR/build/${APP_NAME}.app"
+if [[ "${1:-}" == --tested ]]; then
+    echo "==> 1. Verifying the tested bundle without rebuilding or re-signing..."
+    codesign --verify --deep --strict "$APP_BUNDLE"
+    PLIST="$APP_BUNDLE/Contents/Info.plist"
+    [[ "$(plutil -extract CFBundleIdentifier raw "$PLIST")" == dev.niche.app ]] &&
+    [[ "$(plutil -extract CFBundleShortVersionString raw "$PLIST")" == "$VERSION" ]] || {
+        echo "Error: Tested app identifier or version does not match." >&2
+        exit 1
+    }
+elif [[ $# -eq 0 ]]; then
+    echo "==> 1. Building fresh Release bundle (${APP_NAME}.app with Variant A AppIcon)..."
+    NICHE_VERSION="$VERSION" "$ROOT_DIR/Scripts/bundle-app.sh" release
+else
+    echo "Usage: $0 [--tested]" >&2
+    exit 1
+fi
+
 if [[ ! -d "$APP_BUNDLE" ]]; then
     echo "Error: $APP_BUNDLE not found" >&2
     exit 1

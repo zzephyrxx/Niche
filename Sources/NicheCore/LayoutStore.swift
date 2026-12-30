@@ -54,10 +54,15 @@ public final class LayoutStore {
         }
     }
 
-    /// Records an item as tucked into a specific group (defaults to first group).
-    public func tuckItem(key: String, intoGroupID groupID: UUID? = nil, at index: Int? = nil) {
+    /// Records an item as tucked into a specific group (defaults to first group),
+    /// clearing any equivalent parent/helper alias keys from `pinnedMainBarKeys` or duplicate slots.
+    public func tuckItem(key: String, intoGroupID groupID: UUID? = nil, at index: Int? = nil, removingAliases aliasKeys: [String] = []) {
         removeKeyFromAllGroups(key)
         document.pinnedMainBarKeys.removeAll { $0 == key }
+        for alias in aliasKeys where alias != key {
+            removeKeyFromAllGroups(alias)
+            document.pinnedMainBarKeys.removeAll { $0 == alias }
+        }
         if document.groups.isEmpty {
             document.groups = [NicheGroup(name: "壁龛收纳")]
         }
@@ -71,9 +76,13 @@ public final class LayoutStore {
         persistAndNotify()
     }
 
-    /// Releases an item back to the main menu bar.
-    public func releaseItem(key: String) {
+    /// Releases an item (and any equivalent parent/helper alias keys) back to the main menu bar.
+    public func releaseItem(key: String, removingAliases aliasKeys: [String] = []) {
         removeKeyFromAllGroups(key)
+        for alias in aliasKeys where alias != key {
+            removeKeyFromAllGroups(alias)
+            document.pinnedMainBarKeys.removeAll { $0 == alias }
+        }
         if !document.pinnedMainBarKeys.contains(key) {
             document.pinnedMainBarKeys.append(key)
         }
@@ -129,7 +138,11 @@ public final class LayoutStore {
     /// Resolves live running items belonging to each group, preserving saved order.
     /// Treats `group.itemKeys` as the single source of truth so tucked apps NEVER disappear
     /// from Niche even when macOS 27 hides their `AXExtrasMenuBar` entry.
-    public func groupedLiveItems(from liveItems: [MenuBarItem]) -> [(group: NicheGroup, items: [MenuBarItem])] {
+    /// Also resolves parent↔helper aliases (e.g., `com.google.GeminiMacOS` -> `com.google.GeminiMacOS.launcher`).
+    public func groupedLiveItems(
+        from liveItems: [MenuBarItem],
+        bundleAliases: [String: [String]] = [:]
+    ) -> [(group: NicheGroup, items: [MenuBarItem])] {
         let liveByID = Dictionary(uniqueKeysWithValues: liveItems.map { ($0.id, $0) })
         let liveByBundle = Dictionary(liveItems.map { ($0.key.bundleID, $0) }, uniquingKeysWith: { first, _ in first })
         var assigned = Set<String>()
@@ -139,7 +152,8 @@ public final class LayoutStore {
             var resolved: [MenuBarItem] = []
             for key in group.itemKeys {
                 let bundleID = key.split(separator: "#").first.map(String.init) ?? key
-                if let item = liveByID[key] ?? liveByBundle[bundleID] {
+                let aliasMatch = (bundleAliases[bundleID] ?? []).compactMap { liveByBundle[$0] }.first
+                if let item = liveByID[key] ?? liveByBundle[bundleID] ?? aliasMatch {
                     if !assigned.contains(item.id) {
                         resolved.append(item)
                         assigned.insert(item.id)

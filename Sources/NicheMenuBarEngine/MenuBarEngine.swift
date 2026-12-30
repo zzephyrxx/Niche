@@ -34,7 +34,7 @@ public enum MenuBarBackendFactory {
 
 /// High-level Niche menu bar coordinator:
 /// - **macOS 27+**: Uses Apple's native per-app visibility toggle (`NativeControlCenterHider`) with
-///   STRICTLY ONE Niche icon, ZERO mouse hijacking, ZERO menu bar flashing, and ZERO `»` double arrow.
+///   with one Niche icon and no spacer. Some clicks require a temporary reveal.
 /// - **Single Source of Truth**: All running tucked apps stored in `LayoutStore` are ALWAYS surfaced
 ///   in Niche's alcove even when macOS hides their live `AXExtrasMenuBar` entry.
 /// - **macOS 15–26**: Falls back cleanly to legacy spacer hiding.
@@ -53,17 +53,27 @@ public final class MenuBarEngine {
     public private(set) var lastDiscoveryMs: Double = 0
     public private(set) var lastStatusMessage: String = "拖入图标即隐藏收纳"
 
-    private var temporaryRevealTasks: [String: DispatchWorkItem] = [:]
     private var activePopupWatchTasks: [String: Task<Void, Never>] = [:]
-    private var bundlesNeedingRealLeftClick: Set<String> = []
-    private var isBatchCapturingTuckedGlyphs = false
+    private var exitWatchSources: [pid_t: DispatchSourceProcess] = [:]
+    private var exitWatchExpiryTasks: [pid_t: Task<Void, Never>] = [:]
+    private var isPanelOpenForExitWatch = false
+    private var menuReferences: [StatusItemClick.Key: SendableAXElement] = [:]
+    private var waitForMenuDismissal: Set<StatusItemClick.Key> = []
+    private var retryVisibly: Set<StatusItemClick.Key> = []
+    private var cachedBundleAliases: [String: [String]] = [:]
     private var lastFullScanTime: CFAbsoluteTime = 0
-    public private(set) var isMirroredMenuActive: Bool = false
+    private var invokingBundleID: String?
+    public var isInvokingItem: Bool { invokingBundleID != nil }
+
+    /// Parent↔helper bundle ID alias map (e.g. `com.google.GeminiMacOS` <-> `com.google.GeminiMacOS.launcher`)
+    /// derived from macOS Control Center `menuItemLocations` and embedded `.app/Contents/` helper discovery.
+    public func bundleAliasMap() -> [String: [String]] {
+        cachedBundleAliases
+    }
 
     public var onItemsUpdated: (([MenuBarItem]) -> Void)?
     public var onStatusMessage: ((String) -> Void)?
     public var onNativePermissionRequired: (() -> Void)?
-    public var onMirroredMenuStateChanged: ((Bool) -> Void)?
 
     public init(store: LayoutStore) {
         self.store = store
@@ -83,12 +93,14 @@ public final class MenuBarEngine {
                 self?.refresh(forceFullScan: false)
             }
         }
+        self.discovery.onProcessesTerminated = { [weak self] deadPIDs in
+            self?.handleProcessesTerminated(deadPIDs)
+        }
     }
 
     public func syncNativeInputSourceIcons() {
-        let colorImg = inputSources.activeNativeIcon(preferAppIcon: true, pointSize: 30)
-        let monoImg = inputSources.activeNativeIcon(preferAppIcon: false, pointSize: 22)
-        iconCapture.updateNativeInputMethodIcons(colorIcon: colorImg, monochromeIcon: monoImg)
+        iconCapture.nativeInputColorIcon = inputSources.activeNativeIcon(preferAppIcon: true, pointSize: 30)
+            ?? inputSources.activeNativeIcon(preferAppIcon: false, pointSize: 22)
     }
 
     public var needsNativeHidingPermission: Bool {
@@ -111,12 +123,35 @@ public final class MenuBarEngine {
         let (axFound, ms) = discovery.discover(dividerX: dividerX, forceFullScan: shouldFullScan)
         lastDiscoveryMs = ms
 
+        let runningApps = NSWorkspace.shared.runningApplications.filter {
+            !$0.isTerminated && Self.isProcessAlive($0.processIdentifier)
+        }
+        var runningByBundle: [String: [NSRunningApplication]] = [:]
+        for app in runningApps {
+            guard let bid = app.bundleIdentifier, !bid.isEmpty else { continue }
+            runningByBundle[bid, default: []].append(app)
+        }
+
+        let trackedRecords = (backend.usesNativePerAppHiding && nativeHider.hasAccess)
+            ? nativeHider.trackedRecords()
+            : []
+        let aliases = buildBundleAliasMap(runningApps: runningApps, trackedRecords: trackedRecords)
+        cachedBundleAliases = aliases
+
         // Build complete Single-Source-of-Truth item list merging AX-discovered items + running tucked
-        // apps + macOS 27 ControlCenter allowed menu bar apps (so Main Menu Bar drawer NEVER shows 0!)
+        // apps + macOS 27 ControlCenter records (deduplicating split parent↔helper bundles so ghost
+        // parent shells like `Gemini.app` never shadow their real helper `GeminiAppLauncher.app`!).
         let tuckedKeys = store.allTuckedKeys
-        let tuckedBundleIDs = Set(tuckedKeys.map { $0.split(separator: "#").first.map(String.init) ?? $0 })
+        let rawTuckedBundles = Set(tuckedKeys.map { $0.split(separator: "#").first.map(String.init) ?? $0 })
+        var expandedTuckedBundles = rawTuckedBundles
+        for bid in rawTuckedBundles {
+            expandedTuckedBundles.formUnion(aliases[bid] ?? [])
+        }
         let nativelyHiddenBundles = backend.usesNativePerAppHiding ? nativeHider.hiddenBundleIDs() : []
-        let allHiddenBundles = tuckedBundleIDs.union(nativelyHiddenBundles)
+        var allHiddenBundles = expandedTuckedBundles.union(nativelyHiddenBundles)
+        for bid in Array(allHiddenBundles) {
+            allHiddenBundles.formUnion(aliases[bid] ?? [])
+        }
 
         var merged: [MenuBarItem] = []
         var seenBundles = Set<String>()
@@ -129,87 +164,157 @@ public final class MenuBarEngine {
             seenBundles.insert(item.key.bundleID)
         }
 
-        let runningByBundle = Dictionary(
-            NSWorkspace.shared.runningApplications.compactMap { app -> (String, NSRunningApplication)? in
-                guard let bid = app.bundleIdentifier, !bid.isEmpty else { return nil }
-                return (bid, app)
-            },
-            uniquingKeysWith: { first, _ in first }
-        )
-
         // 1. Synthesize live entries for any tucked app currently running whose AXExtrasMenuBar is
         // hidden by macOS 27 (`isAllowed = false` or system overflow) so Niche NEVER loses icons!
+        // Skip synthesizing a parent shell if its real menu-bar helper is ALREADY live in `merged`.
         for key in tuckedKeys {
             let bid = key.split(separator: "#").first.map(String.init) ?? key
-            guard !seenBundles.contains(bid), let running = runningByBundle[bid] else { continue }
+            let index = Int(key.split(separator: "#").last ?? "") ?? 0
+            let itemKey = ItemKey(bundleID: bid, instanceIndex: index)
+            guard !merged.contains(where: { $0.key == itemKey }) else { continue }
+            let related = aliases[bid] ?? []
+            if related.contains(where: { seenBundles.contains($0) }) {
+                continue
+            }
+            // Prefer a running menu-bar helper (if listed in aliases) over a parent shell with no icon.
+            let chosenApp: NSRunningApplication? = {
+                for helperBid in related {
+                    if let helper = runningByBundle[helperBid]?.first { return helper }
+                }
+                return runningByBundle[bid]?.first
+            }()
+            guard let running = chosenApp else { continue }
+            let resolvedBid = running.bundleIdentifier ?? bid
+            let resolvedKey = ItemKey(bundleID: resolvedBid, instanceIndex: index)
+            guard !merged.contains(where: { $0.key == resolvedKey }) else { continue }
             let path = running.bundleURL?.path
             let isOutside = path.map { !$0.hasPrefix("/Applications/") && !$0.hasPrefix("/System/") } ?? false
             let synthesized = MenuBarItem(
-                key: ItemKey(bundleID: bid, instanceIndex: 0),
+                key: resolvedKey,
                 pid: running.processIdentifier,
-                appName: bid == MenuBarItem.inputMethodBundleID ? "输入法" : (running.localizedName ?? bid),
+                appName: resolvedBid == MenuBarItem.inputMethodBundleID ? "输入法" : (running.localizedName ?? resolvedBid),
                 axTitle: "",
                 axDescription: "",
                 frame: .zero,
                 actions: [],
-                isSystemItem: bid.hasPrefix("com.apple."),
+                isSystemItem: resolvedBid.hasPrefix("com.apple."),
                 isOutsideApplications: isOutside,
                 appPath: path,
                 isInHiddenZone: true
             )
             merged.append(synthesized)
-            seenBundles.insert(bid)
+            seenBundles.insert(resolvedBid)
         }
 
         // 2. Supplement visible Main Menu Bar apps from macOS 27 Control Center's trackedApplications
-        // so the "主菜单栏" drawer ALWAYS shows live menu bar apps even if AX missed a process or
-        // hasn't finished re-granting after an update!
+        // using structured records so split parent/helper apps (Gemini, Orca, WPS) NEVER generate
+        // broken ghost parent items when their helper owns the status bar icon!
         if backend.usesNativePerAppHiding && nativeHider.hasAccess {
             let selfBundle = Bundle.main.bundleIdentifier ?? "dev.niche.app"
-            let allowedBundles = nativeHider.allowedBundleIDs()
+            let invokingFamily: Set<String> = {
+                guard let inv = invokingBundleID else { return [] }
+                return Set([inv] + (aliases[inv] ?? []))
+            }()
+            let watchedFamilies: Set<String> = {
+                var s = Set<String>()
+                for bid in activePopupWatchTasks.keys {
+                    s.insert(bid)
+                    s.formUnion(aliases[bid] ?? [])
+                }
+                return s
+            }()
+
+            // Repair a previously interrupted temporary reveal, never an intentional release.
+            for rec in trackedRecords where rec.isAllowed {
+                let family = rec.allBundleIDs
+                if !family.isDisjoint(with: expandedTuckedBundles),
+                   family.isDisjoint(with: invokingFamily),
+                   family.isDisjoint(with: watchedFamilies) {
+                    _ = nativeHider.setAllowed(false, forBundleID: rec.primaryBundleID)
+                }
+            }
+
+            // When Accessibility is trusted and we JUST finished a full AX scan of every running
+            // process, any visible (`isAllowed == true`) app that still wasn't in `axFound` genuinely
+            // has no active menu bar icon right now — skip synthesizing unclickable ghosts!
+            let trustedFullScanCompleted = AXDiscoveryService.isAccessibilityTrusted && shouldFullScan
             var supplemented: [MenuBarItem] = []
 
-            for bid in allowedBundles {
-                guard bid != selfBundle,
-                      !seenBundles.contains(bid),
-                      !allHiddenBundles.contains(bid),
-                      (!bid.hasPrefix("com.apple.") || bid == MenuBarItem.inputMethodBundleID),
-                      let running = runningByBundle[bid] else {
-                    continue
+            if !trustedFullScanCompleted {
+                for rec in trackedRecords where rec.isAllowed {
+                    var family = rec.allBundleIDs
+                    for b in Array(family) { family.formUnion(aliases[b] ?? []) }
+                    guard !family.contains(selfBundle),
+                          family.isDisjoint(with: seenBundles),
+                          family.isDisjoint(with: allHiddenBundles) else {
+                        continue
+                    }
+                    // Prefer the menu-item helper bundle from `menuItemLocations` before the parent shell.
+                    let orderedCandidates = rec.menuItemBundleIDs + [rec.primaryBundleID]
+                    guard let (chosenBid, running) = orderedCandidates.compactMap({ cand -> (String, NSRunningApplication)? in
+                        guard !cand.hasPrefix("com.apple.") || cand == MenuBarItem.inputMethodBundleID,
+                              let proc = runningByBundle[cand]?.first else { return nil }
+                        return (cand, proc)
+                    }).first else {
+                        continue
+                    }
+                    let path = running.bundleURL?.path
+                    let isOutside = !chosenBid.hasPrefix("com.apple.")
+                        && (path.map { !$0.hasPrefix("/Applications/") && !$0.hasPrefix("/System/") } ?? false)
+                    let visibleItem = MenuBarItem(
+                        key: ItemKey(bundleID: chosenBid, instanceIndex: 0),
+                        pid: running.processIdentifier,
+                        appName: chosenBid == MenuBarItem.inputMethodBundleID ? "输入法" : (running.localizedName ?? chosenBid),
+                        axTitle: "",
+                        axDescription: "",
+                        frame: .zero,
+                        actions: [],
+                        isSystemItem: chosenBid.hasPrefix("com.apple."),
+                        isOutsideApplications: isOutside,
+                        appPath: path,
+                        isInHiddenZone: false
+                    )
+                    supplemented.append(visibleItem)
+                    seenBundles.insert(chosenBid)
                 }
-                let path = running.bundleURL?.path
-                let isOutside = !bid.hasPrefix("com.apple.")
-                    && (path.map { !$0.hasPrefix("/Applications/") && !$0.hasPrefix("/System/") } ?? false)
-                let visibleItem = MenuBarItem(
-                    key: ItemKey(bundleID: bid, instanceIndex: 0),
-                    pid: running.processIdentifier,
-                    appName: bid == MenuBarItem.inputMethodBundleID ? "输入法" : (running.localizedName ?? bid),
-                    axTitle: "",
-                    axDescription: "",
-                    frame: .zero,
-                    actions: [],
-                    isSystemItem: bid.hasPrefix("com.apple."),
-                    isOutsideApplications: isOutside,
-                    appPath: path,
-                    isInHiddenZone: false
-                )
-                supplemented.append(visibleItem)
-                seenBundles.insert(bid)
+                supplemented.sort { $0.displayLabel.localizedCaseInsensitiveCompare($1.displayLabel) == .orderedAscending }
+                merged.append(contentsOf: supplemented)
             }
-            supplemented.sort { $0.displayLabel.localizedCaseInsensitiveCompare($1.displayLabel) == .orderedAscending }
-            merged.append(contentsOf: supplemented)
         }
 
+        let livePIDs = Set(merged.map(\.pid))
+        menuReferences = menuReferences.filter { livePIDs.contains($0.key.pid) }
+        waitForMenuDismissal = waitForMenuDismissal.filter { livePIDs.contains($0.pid) }
+        retryVisibly = retryVisibly.filter { livePIDs.contains($0.pid) }
         items = merged
 
         // Sync any newly discovered hidden items (e.g. legacy spacer mode) into LayoutStore
         if !backend.usesNativePerAppHiding {
             let hiddenKeys = merged.filter { $0.isInHiddenZone && $0.isManageableItem }.map(\.id)
             store.syncHiddenItems(hiddenKeys)
-            hider.setLegacySpacerCollapsed(true, hasHiddenItems: !hiddenKeys.isEmpty)
+            if !isInvokingItem && activePopupWatchTasks.isEmpty {
+                hider.setLegacySpacerCollapsed(true, hasHiddenItems: !hiddenKeys.isEmpty)
+            }
         }
 
         onItemsUpdated?(merged)
+        if isPanelOpenForExitWatch {
+            watchProcessesForExit(merged.filter(\.isManageableItem).map(\.pid), timeoutSeconds: nil)
+        }
+    }
+
+    /// Enables zero-polling kernel `NOTE_EXIT` watches for all displayed menu bar PIDs while the
+    /// floating panel is open, and releases them when the panel closes so idle overhead stays zero.
+    public func setPanelVisibleForExitWatch(_ visible: Bool) {
+        isPanelOpenForExitWatch = visible
+        if visible {
+            watchProcessesForExit(items.filter(\.isManageableItem).map(\.pid), timeoutSeconds: nil)
+        } else {
+            // Keep only short-lived watches for recently invoked items; release idle panel watches
+            for pid in Array(exitWatchSources.keys) where exitWatchExpiryTasks[pid] == nil {
+                cancelExitWatch(for: pid)
+            }
+        }
     }
 
     /// Startup reconciliation: applies native per-app hiding silently for all saved tucked bundles
@@ -231,110 +336,6 @@ public final class MenuBarEngine {
         }
     }
 
-    public func recaptureAllMonochromeGlyphs(onCompleted: (@MainActor (Int) -> Void)? = nil) {
-        iconCapture.clearExtractedGlyphs()
-        captureMissingVisibleGlyphsAsync(forceEvenInColorMode: true)
-        captureMissingTuckedGlyphsAsync(onCompleted: onCompleted)
-    }
-
-    /// Silently warm-captures authentic monochrome menu bar glyphs for currently visible top-bar apps
-    /// (zero flashing, zero mouse movement) so toggling monochrome mode later is instantaneous.
-    public func captureMissingVisibleGlyphsAsync(forceEvenInColorMode: Bool = false) {
-        guard LiveIconCapture.hasScreenRecordingPermission else { return }
-        if !forceEvenInColorMode && store.settings.iconRenderStyle != .monochrome {
-            // Still quietly warm-cache missing visible glyphs in the background (1 single display crop)
-            let anyMissingVisible = items.contains { !$0.isInHiddenZone && $0.isManageableItem && !iconCapture.hasExtractedGlyph(for: $0) }
-            guard anyMissingVisible else { return }
-        }
-        let currentItems = items
-        let avoidX = discovery.frontmostAppMenuMaxX()
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let count = await self.iconCapture.captureMonochromeGlyphs(
-                for: currentItems,
-                allKnownFrames: currentItems,
-                avoidMinX: avoidX,
-                onlyMissing: true,
-                includeHiddenFlaggedItems: false
-            )
-            if count > 0 {
-                self.onItemsUpdated?(self.items)
-            }
-        }
-    }
-
-    /// Clean 1-by-1 authentic native menu bar icon capture for tucked apps so macOS 27 NEVER stacks
-    /// or clips multiple unhidden icons on top of each other behind the notch!
-    public func captureMissingTuckedGlyphsAsync(onCompleted: (@MainActor (Int) -> Void)? = nil) {
-        guard LiveIconCapture.hasScreenRecordingPermission, !isBatchCapturingTuckedGlyphs else {
-            onCompleted?(0)
-            return
-        }
-        let missingTucked = items.filter {
-            $0.isInHiddenZone && $0.isManageableItem && !$0.isInputMethodItem && !iconCapture.hasExtractedGlyph(for: $0)
-        }
-        guard !missingTucked.isEmpty else {
-            onCompleted?(0)
-            return
-        }
-        guard backend.usesNativePerAppHiding, nativeHider.hasAccess else {
-            onCompleted?(0)
-            return
-        }
-
-        isBatchCapturingTuckedGlyphs = true
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            var totalCaptured = 0
-
-            for item in missingTucked {
-                let bid = item.key.bundleID
-                _ = self.nativeHider.setAllowed(true, forBundleID: bid)
-
-                // Wait briefly until the icon moves to a clean non-parked slot on the visible bar
-                let avoidX = self.discovery.frontmostAppMenuMaxX()
-                var liveTarget: MenuBarItem?
-                for _ in 0..<8 {
-                    try? await Task.sleep(for: .milliseconds(55))
-                    if let live = self.discovery.discoverSinglePID(
-                        item.pid,
-                        bundleID: bid,
-                        appName: item.appName,
-                        appPath: item.appPath
-                    ), live.frame.width >= 14, live.frame.minX >= avoidX + 4 {
-                        liveTarget = live
-                        break
-                    }
-                }
-
-                if let target = liveTarget {
-                    let count = await self.iconCapture.captureMonochromeGlyphs(
-                        for: [target],
-                        allKnownFrames: self.items,
-                        avoidMinX: avoidX,
-                        onlyMissing: false,
-                        includeHiddenFlaggedItems: true
-                    )
-                    totalCaptured += count
-                }
-
-                // Immediately re-hide before moving to the next app
-                let stillTuckedBundles = Set(self.store.allTuckedKeys.map { $0.split(separator: "#").first.map(String.init) ?? $0 })
-                if stillTuckedBundles.contains(bid) {
-                    _ = self.nativeHider.setAllowed(false, forBundleID: bid)
-                }
-                try? await Task.sleep(for: .milliseconds(40))
-            }
-
-            self.isBatchCapturingTuckedGlyphs = false
-            if totalCaptured > 0 {
-                self.setStatus("已采集 \(totalCaptured) 个原生菜单栏单色图标")
-                self.onItemsUpdated?(self.items)
-            }
-            onCompleted?(totalCaptured)
-        }
-    }
-
     public func item(atAXPoint point: CGPoint) -> MenuBarItem? {
         if let live = discovery.hitTestMenuBarItem(atAXPoint: point, existingItems: items) {
             return live
@@ -351,32 +352,13 @@ public final class MenuBarEngine {
     /// with ZERO mouse dragging, ZERO menu bar flashing, and ZERO `»` double arrow!
     public func tuckItem(_ item: MenuBarItem, intoGroupID groupID: UUID? = nil) {
         let bundleID = item.key.bundleID
-        temporaryRevealTasks[bundleID]?.cancel()
-        temporaryRevealTasks[bundleID] = nil
+        activePopupWatchTasks[bundleID]?.cancel()
+        activePopupWatchTasks[bundleID] = nil
 
         if backend.usesNativePerAppHiding {
             guard nativeHider.hasAccess else {
                 setStatus("请先授权「完全磁盘访问」以无感隐藏顶栏图标")
                 onNativePermissionRequired?()
-                return
-            }
-
-            // If this visible item doesn't have its native monochrome glyph cached yet, capture it
-            // from the live menu bar strip right before hiding (~15ms, completely invisible!)
-            if LiveIconCapture.hasScreenRecordingPermission && !item.isInputMethodItem && !iconCapture.hasExtractedGlyph(for: item) && item.frame.width >= 14 {
-                let targetItem = item
-                let avoidX = discovery.frontmostAppMenuMaxX()
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    _ = await self.iconCapture.captureMonochromeGlyphs(
-                        for: [targetItem],
-                        allKnownFrames: self.items,
-                        avoidMinX: avoidX,
-                        onlyMissing: true,
-                        includeHiddenFlaggedItems: false
-                    )
-                    self.performNativeTuckNow(targetItem, intoGroupID: groupID)
-                }
                 return
             }
 
@@ -405,10 +387,12 @@ public final class MenuBarEngine {
     }
 
     private func performNativeTuckNow(_ item: MenuBarItem, intoGroupID groupID: UUID?) {
-        let ok = nativeHider.setAllowed(false, forBundleID: item.key.bundleID)
+        let ok = nativeHider.setAllowed(false, forBundleID: item.key.bundleID, appPath: item.appPath)
         if ok {
-            store.tuckItem(key: item.id, intoGroupID: groupID)
-            if let idx = items.firstIndex(where: { $0.id == item.id }) {
+            let aliasKeys = (cachedBundleAliases[item.key.bundleID] ?? []).map { "\($0)#\(item.key.instanceIndex)" }
+            store.tuckItem(key: item.id, intoGroupID: groupID, removingAliases: aliasKeys)
+            let hiddenFamily = Set([item.key.bundleID] + (cachedBundleAliases[item.key.bundleID] ?? []))
+            for idx in items.indices where hiddenFamily.contains(items[idx].key.bundleID) {
                 items[idx].isInHiddenZone = true
             }
             setStatus("已收纳并隐藏「\(item.displayLabel)」")
@@ -426,13 +410,17 @@ public final class MenuBarEngine {
     /// silently with ZERO mouse dragging!
     public func releaseItem(_ item: MenuBarItem) {
         let bundleID = item.key.bundleID
-        temporaryRevealTasks[bundleID]?.cancel()
-        temporaryRevealTasks[bundleID] = nil
+        let family = Set([bundleID] + (cachedBundleAliases[bundleID] ?? []))
+        for b in family {
+            activePopupWatchTasks[b]?.cancel()
+            activePopupWatchTasks[b] = nil
+        }
 
         if backend.usesNativePerAppHiding {
-            _ = nativeHider.setAllowed(true, forBundleID: bundleID)
-            store.releaseItem(key: item.id)
-            if let idx = items.firstIndex(where: { $0.id == item.id }) {
+            _ = nativeHider.setAllowed(true, forBundleID: bundleID, appPath: item.appPath)
+            let aliasKeys = (cachedBundleAliases[bundleID] ?? []).map { "\($0)#\(item.key.instanceIndex)" }
+            store.releaseItem(key: item.id, removingAliases: aliasKeys)
+            for idx in items.indices where family.contains(items[idx].key.bundleID) {
                 items[idx].isInHiddenZone = false
             }
             setStatus("已放回主菜单栏：「\(item.displayLabel)」")
@@ -465,386 +453,419 @@ public final class MenuBarEngine {
 
     // MARK: - Left & Right Click Invocation + Cursor-Anchored Menu Mirroring & Popup Relocation
 
-    /// Invokes a tucked or visible item's native Left or Right click reliably:
-    /// - If the app opens a standard `NSMenu` (`AXMenu`) at the top bar, mirrors it cleanly RIGHT AT
-    ///   `clickScreenPoint` (AppKit coordinates beside/under the clicked Niche tile) and replays the
-    ///   selected action back to the app!
-    /// - If the app opens a movable `AXWindow`/`AXPopover`, relocates it right beside the Niche tile.
     public func invokeItem(
         _ item: MenuBarItem,
-        rightClick: Bool = false,
-        anchorTileAX: CGRect? = nil,
-        panelFrameAX: CGRect? = nil,
-        panelStaysOpen: Bool = false,
-        clickScreenPoint: CGPoint? = nil,
-        completion: (@MainActor (InvokeOutcome) -> Void)? = nil
+        rightClick: Bool,
+        anchor: PopupAnchor,
+        completion: @escaping @MainActor (InvokeOutcome) -> Void
     ) {
-        let start = CFAbsoluteTimeGetCurrent()
-        let prevWindows = discovery.snapshotWindowFrames(forPID: item.pid)
-        let bundleID = item.key.bundleID
-
-        let runTarget: @MainActor (MenuBarItem, Bool) -> Void = { [weak self] target, wasRevealed in
-            self?.performInvocationWithMirroring(
-                target: target,
-                originalItemID: item.id,
-                wasTemporarilyRevealed: wasRevealed,
-                rightClick: rightClick,
-                startTime: start,
-                prevWindows: prevWindows,
-                anchorTileAX: anchorTileAX,
-                panelFrameAX: panelFrameAX,
-                panelStaysOpen: panelStaysOpen,
-                clickScreenPoint: clickScreenPoint,
-                completion: completion
-            )
-        }
-
-        if backend.usesNativePerAppHiding {
-            let needsNativeReveal = item.isInHiddenZone && nativeHider.hasAccess && (nativeHider.isBundleAllowed(bundleID) == false || !discovery.hasCachedElement(for: item.id))
-
-            if needsNativeReveal {
-                temporaryRevealTasks[bundleID]?.cancel()
-                activePopupWatchTasks[bundleID]?.cancel()
-                let avoidX = discovery.frontmostAppMenuMaxX()
-                _ = nativeHider.setAllowed(true, forBundleID: bundleID)
-                pollAndInvokeSinglePID(
-                    item: item,
-                    minVisibleX: avoidX,
-                    attemptsRemaining: 12,
-                    invokeAction: { target in
-                        runTarget(target, true)
-                    },
-                    afterInvoked: {}
-                )
-                return
-            }
-
-            if let live = discovery.discoverSinglePID(item.pid, bundleID: bundleID, appName: item.appName, appPath: item.appPath) {
-                runTarget(live, false)
-            } else {
-                runTarget(item, false)
-            }
+        guard !isInvokingItem else {
+            completion(InvokeOutcome(itemID: item.id, method: "Busy", success: false,
+                                     latencyMs: 0, detail: "正在处理上一次点击"))
             return
         }
+        invokingBundleID = item.key.bundleID
+        let start = CFAbsoluteTimeGetCurrent()
+        func finish(_ method: String, success: Bool, detail: String) {
+            invokingBundleID = nil
+            setStatus(detail)
+            completion(InvokeOutcome(itemID: item.id, method: method, success: success,
+                                     latencyMs: (CFAbsoluteTimeGetCurrent() - start) * 1000, detail: detail))
+        }
 
-        // Legacy macOS 15–26 path
-        if item.isInHiddenZone && hider.isHiddenZoneCollapsed {
-            hider.setLegacySpacerCollapsed(false, hasHiddenItems: true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { [weak self] in
-                guard let self else { return }
-                let target = self.discovery.discoverSinglePID(item.pid, bundleID: item.key.bundleID, appName: item.appName, appPath: item.appPath) ?? item
-                runTarget(target, false)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-                    guard let self else { return }
-                    if !self.isMirroredMenuActive {
-                        self.hider.setLegacySpacerCollapsed(true, hasHiddenItems: self.hasHiddenItems)
+        guard AXDiscoveryService.isAccessibilityTrusted else {
+            finish("Accessibility", success: false, detail: "请在系统设置中授权 Niche 辅助功能")
+            return
+        }
+        let bid = item.key.bundleID
+        let candidates = resolveCandidatePIDs(for: item)
+        guard !candidates.isEmpty else {
+            finish("Unavailable", success: false, detail: "应用已退出或重启，请重新打开收纳栏")
+            return
+        }
+        let native = backend.usesNativePerAppHiding && item.isInHiddenZone
+        let familyKeys = Set([item.id] + (cachedBundleAliases[bid] ?? []).map { "\($0)#\(item.key.instanceIndex)" })
+        let originallyTucked = !store.allTuckedKeys.isDisjoint(with: familyKeys)
+        let legacy = !backend.usesNativePerAppHiding && item.isInHiddenZone
+        let agent = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").first
+        let click = StatusItemClick(
+            item: item,
+            rightClick: rightClick,
+            menuBarAgentPID: agent?.processIdentifier,
+            lastButton: discovery.lastButton(for: item),
+            candidatePIDs: candidates
+        )
+        let button = rightClick ? "右键" : "左键"
+        setStatus("正在\(button)点击「\(item.displayLabel)」…")
+        for b in Set([bid] + (cachedBundleAliases[bid] ?? [])) {
+            activePopupWatchTasks.removeValue(forKey: b)?.cancel()
+        }
+        let alreadyRevealed = native && nativeHider.isBundleAllowed(bid) == true
+        let retry = retryVisibly.remove(click.key) != nil
+        let previousMenu = menuReferences.removeValue(forKey: click.key) ?? discovery.attachedMenu(for: click)
+
+        Task { @MainActor in
+            // A third-party app can recreate its status item even after a hidden AX click.
+            let needsCleanup = legacy || (native && nativeHider.hasAccess)
+            var mode: StatusItemClick.Mode = item.isInHiddenZone && !alreadyRevealed ? .hidden : .visible
+            @MainActor func stillTucked() -> Bool {
+                !originallyTucked || !store.allTuckedKeys.isDisjoint(with: familyKeys)
+            }
+            @MainActor func reveal() -> Bool {
+                guard stillTucked() else { return false }
+                if native {
+                    guard nativeHider.hasAccess else { return false }
+                    guard nativeHider.setAllowed(true, forBundleID: bid, appPath: item.appPath) else { return false }
+                } else if legacy {
+                    hider.setLegacySpacerCollapsed(false, hasHiddenItems: true)
+                }
+                mode = .revealed
+                return true
+            }
+
+            var result: MenuMirrorProbeResult = .needsReveal
+            if !retry || mode == .visible {
+                result = await Task.detached(priority: .userInitiated) { [mode] in
+                    MenuMirrorService.invoke(click, mode: mode, anchor: anchor, previousMenu: previousMenu)
+                }.value
+            }
+            if case .needsReveal = result, reveal() {
+                let earlyRehide = native && !waitForMenuDismissal.contains(click.key)
+                let onDismissal: MenuMirrorService.OnDismissal = { [self] in
+                    guard native, self.invokingBundleID == bid, stillTucked() else { return }
+                    _ = self.nativeHider.setAllowed(false, forBundleID: bid, appPath: item.appPath)
+                }
+                result = await Task.detached(priority: .userInitiated) {
+                    MenuMirrorService.invoke(click, mode: .revealed, anchor: anchor,
+                                             rehideOnMouseUp: earlyRehide, onDismissal: onDismissal)
+                }.value
+            }
+
+            var popup: (id: CGWindowID, ownerPID: pid_t)?
+            let outcome: (method: String, success: Bool, detail: String)
+            switch result {
+            case .mirrored(let nodes, let source, _):
+                menuReferences[click.key] = source
+                // The local menu may remain open indefinitely. Return the original icon
+                // to its hidden state before entering AppKit's tracking loop.
+                if needsCleanup && stillTucked() {
+                    if native {
+                        if nativeHider.isBundleAllowed(bid) != false {
+                            _ = nativeHider.setAllowed(false, forBundleID: bid, appPath: item.appPath)
+                        }
+                        mode = .hidden
+                    } else if legacy && mode == .revealed && activePopupWatchTasks.isEmpty {
+                        hider.setLegacySpacerCollapsed(true, hasHiddenItems: hasHiddenItems)
+                        mode = .hidden
                     }
                 }
+                switch MenuMirrorService.presentMirroredMenu(nodes: nodes, source: source, at: anchor.menuPoint) {
+                case .command(let selection):
+                    let direct = await Task.detached(priority: .userInitiated) {
+                        MenuMirrorService.pressHiddenSelection(selection, menu: source)
+                    }.value
+                    let ok: Bool
+                    if let direct {
+                        ok = direct
+                    } else if mode != .hidden || reveal() {
+                        ok = await Task.detached(priority: .userInitiated) { [mode] in
+                            MenuMirrorService.replaySelection(selection, click: click, mode: mode)
+                        }.value
+                    } else {
+                        ok = false
+                    }
+                    // Keep only the live per-button handle. Re-read every command and
+                    // checkmark on the next click, discard invalid references on failure.
+                    if !ok { menuReferences[click.key] = nil }
+                    outcome = ("AXMenuMirror", ok, ok ? "已执行「\(selection.1.last ?? item.displayLabel)」" : "菜单已变化或操作失败")
+                case .original(let path):
+                    menuReferences[click.key] = nil
+                    if mode != .hidden || reveal(),
+                       case .native(let id, let ownerPID, _) = await Task.detached(priority: .userInitiated, operation: { [mode] in
+                           MenuMirrorService.openOriginal(path, click: click, mode: mode)
+                       }).value {
+                        popup = (id, ownerPID)
+                        outcome = ("NativePopup", true, "已展开原应用菜单")
+                    } else {
+                        outcome = ("Unconfirmed", false, "无法展开原应用菜单")
+                    }
+                case nil:
+                    outcome = ("Cancelled", true, "已收起菜单")
+                }
+            case .native(let opened, let ownerPID, let positioned):
+                popup = (opened, ownerPID)
+                outcome = ("NativePopup", true, positioned ? "已展开「\(item.displayLabel)」" : "应用面板可见，无法移动")
+            case .unconfirmed:
+                // Never repeat a potentially successful direct action on the same click.
+                if mode == .hidden { retryVisibly.insert(click.key) }
+                // Some custom popovers close with their anchor. On the next
+                // explicit click keep it until dismissal for this button only.
+                if native && mode == .revealed && rightClick { waitForMenuDismissal.insert(click.key) }
+                let detail = mode == .hidden ? "未检测到面板，再点一次将临时显示图标" : "已发送\(button)点击，未检测到可见面板"
+                outcome = ("Unconfirmed", false, detail)
+            case .needsReveal:
+                outcome = ("Reveal", false, "无法临时显示图标，请检查原生隐藏权限")
+            case .failed(let reason):
+                outcome = ("Unavailable", false, reason)
             }
-        } else {
-            runTarget(item, false)
+
+            let released = originallyTucked && store.allTuckedKeys.isDisjoint(with: familyKeys)
+            if needsCleanup && !released {
+                scheduleRehide(item: item, popup: popup)
+            }
+            // Watch all candidate PIDs via kernel `NOTE_EXIT` so quitting an app from its
+            // mirrored or native menu removes its icon from an open alcove instantaneously.
+            if outcome.method != "Cancelled" && outcome.method != "Unavailable" {
+                watchProcessesForExit(candidates)
+            }
+            finish(outcome.method, success: outcome.success, detail: outcome.detail)
         }
     }
 
-    private func scheduleRehide(itemID: String, bundleID: String, delay: TimeInterval) {
-        guard backend.usesNativePerAppHiding else { return }
-        activePopupWatchTasks[bundleID]?.cancel()
-        activePopupWatchTasks[bundleID] = nil
-        temporaryRevealTasks[bundleID]?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            Task { @MainActor in
-                guard let self else { return }
-                if self.store.allTuckedKeys.contains(itemID) {
-                    _ = self.nativeHider.setAllowed(false, forBundleID: bundleID)
-                }
-                self.temporaryRevealTasks[bundleID] = nil
-            }
+    /// Immediately prunes terminated PIDs from `items` and notifies the open panel so icons
+    /// disappear without needing to close and reopen Niche.
+    public func handleProcessesTerminated(_ deadPIDs: Set<pid_t>) {
+        guard !deadPIDs.isEmpty else { return }
+        for pid in deadPIDs {
+            cancelExitWatch(for: pid)
+            discovery.forgetPID(pid)
         }
-        temporaryRevealTasks[bundleID] = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        menuReferences = menuReferences.filter { !deadPIDs.contains($0.key.pid) }
+        waitForMenuDismissal = waitForMenuDismissal.filter { !deadPIDs.contains($0.pid) }
+        retryVisibly = retryVisibly.filter { !deadPIDs.contains($0.pid) }
+
+        let removedItems = items.filter { deadPIDs.contains($0.pid) }
+        guard !removedItems.isEmpty else { return }
+
+        for removed in removedItems {
+            let bid = removed.key.bundleID
+            activePopupWatchTasks.removeValue(forKey: bid)?.cancel()
+        }
+
+        items.removeAll { deadPIDs.contains($0.pid) }
+        onItemsUpdated?(items)
+
+        // Follow up with a lightweight refresh in case a sibling helper/parent exited right after
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.refresh(forceFullScan: false)
+        }
     }
 
-    private func scheduleRehideAfterPopupCloses(
-        itemID: String,
-        bundleID: String,
-        targetPID: pid_t,
-        prevWindows: [CGRect]
-    ) {
-        guard backend.usesNativePerAppHiding else { return }
-        temporaryRevealTasks[bundleID]?.cancel()
-        temporaryRevealTasks[bundleID] = nil
-        activePopupWatchTasks[bundleID]?.cancel()
-        activePopupWatchTasks[bundleID] = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(900))
-            for _ in 0..<70 {
-                guard !Task.isCancelled, let self else { return }
-                if !self.discovery.hasActivePopupOrMenu(forPID: targetPID, previousWindowFrames: prevWindows) {
-                    break
+    /// Attaches a kernel `kqueue` (`NOTE_EXIT`) watch on `pids` so even `LSUIElement`,
+    /// background helper, Qt, or Electron processes that bypass `NSWorkspace` notifications trigger
+    /// instant icon removal the millisecond they exit.
+    public func watchProcessesForExit(_ pids: [pid_t], timeoutSeconds: Double? = 20.0) {
+        var alreadyDead = Set<pid_t>()
+        for pid in pids where pid > 0 {
+            if !Self.isProcessAlive(pid) {
+                alreadyDead.insert(pid)
+                continue
+            }
+            if exitWatchSources[pid] == nil {
+                let src = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+                src.setEventHandler { [weak self] in
+                    Task { @MainActor [weak self] in
+                        self?.handleProcessesTerminated([pid])
+                    }
                 }
-                try? await Task.sleep(for: .milliseconds(400))
+                exitWatchSources[pid] = src
+                src.resume()
+            }
+
+            if let timeoutSeconds {
+                exitWatchExpiryTasks[pid]?.cancel()
+                exitWatchExpiryTasks[pid] = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(timeoutSeconds))
+                    guard !Task.isCancelled, let self, !self.isPanelOpenForExitWatch else { return }
+                    self.cancelExitWatch(for: pid)
+                }
+            }
+        }
+        if !alreadyDead.isEmpty {
+            handleProcessesTerminated(alreadyDead)
+        }
+    }
+
+    private func cancelExitWatch(for pid: pid_t) {
+        exitWatchExpiryTasks.removeValue(forKey: pid)?.cancel()
+        if let src = exitWatchSources.removeValue(forKey: pid) {
+            src.cancel()
+        }
+    }
+
+    private nonisolated static func isProcessAlive(_ pid: pid_t) -> Bool {
+        guard pid > 0 else { return false }
+        if kill(pid, 0) == 0 { return true }
+        return errno == EPERM
+    }
+
+    func setItemsForTesting(_ newItems: [MenuBarItem]) {
+        items = newItems
+    }
+
+    /// Brings the target app (or its enclosing parent `.app` for embedded helpers) to the foreground.
+    public func activateApplication(for item: MenuBarItem) {
+        if let parent = ControlCenterPlistCodec.enclosingAppInfo(forAppPath: item.appPath),
+           let runningParent = NSRunningApplication.runningApplications(withBundleIdentifier: parent.bundleID).first {
+            runningParent.activate(options: [.activateAllWindows])
+            setStatus("已切换到「\(runningParent.localizedName ?? item.displayLabel)」")
+            return
+        }
+        if let app = NSRunningApplication(processIdentifier: item.pid)
+            ?? NSRunningApplication.runningApplications(withBundleIdentifier: item.key.bundleID).first {
+            app.activate(options: [.activateAllWindows])
+            setStatus("已切换到「\(item.displayLabel)」")
+            return
+        }
+        if let path = item.appPath {
+            let launchPath = ControlCenterPlistCodec.enclosingAppInfo(forAppPath: path)?.appPath ?? path
+            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: launchPath), configuration: .init())
+            setStatus("正在打开「\(item.displayLabel)」")
+        }
+    }
+
+    private func buildBundleAliasMap(
+        runningApps: [NSRunningApplication],
+        trackedRecords: [ControlCenterPlistCodec.TrackedAppRecord]
+    ) -> [String: [String]] {
+        var map: [String: [String]] = [:]
+        func link(_ a: String, _ b: String) {
+            guard !a.isEmpty, !b.isEmpty, a != b else { return }
+            if !(map[a]?.contains(b) ?? false) { map[a, default: []].append(b) }
+        }
+
+        // 1. Authoritative Control Center parent <-> menuItemLocations links (menu-item helpers first!)
+        for rec in trackedRecords {
+            for helper in rec.menuItemBundleIDs where helper != rec.primaryBundleID {
+                link(rec.primaryBundleID, helper)
+                link(helper, rec.primaryBundleID)
+            }
+        }
+
+        // 2. Runtime embedded helper bundle discovery (`/Applications/Foo.app/Contents/.../Bar.app`)
+        for app in runningApps {
+            guard let childBid = app.bundleIdentifier, !childBid.isEmpty,
+                  !childBid.hasPrefix("com.apple."),
+                  let path = app.bundleURL?.path,
+                  path.hasSuffix(".app"),
+                  let parent = ControlCenterPlistCodec.enclosingAppInfo(forAppPath: path) else {
+                continue
+            }
+            let ignored = ["FinderSync", "WebContent", "Helper (GPU)", "Helper (Renderer)", "Helper (Plugin)", "ViewService", "Widget", ".helper"]
+            if ignored.contains(where: { childBid.contains($0) || (app.localizedName?.contains($0) ?? false) }) {
+                continue
+            }
+            link(parent.bundleID, childBid)
+            link(childBid, parent.bundleID)
+        }
+        return map
+    }
+
+    private func resolveCandidatePIDs(for item: MenuBarItem) -> [pid_t] {
+        let bid = item.key.bundleID
+        let runningApps = NSWorkspace.shared.runningApplications
+        let runningByBid = Dictionary(grouping: runningApps) { $0.bundleIdentifier ?? "" }
+
+        var ordered: [pid_t] = []
+        var seen = Set<pid_t>()
+        func add(_ pid: pid_t) {
+            guard pid > 0, pid != getpid(), seen.insert(pid).inserted else { return }
+            ordered.append(pid)
+        }
+
+        // 1. Original PID if still alive and matching bundleID
+        if let orig = NSRunningApplication(processIdentifier: item.pid),
+           orig.bundleIdentifier == bid || (orig.bundleIdentifier == nil && bid == "pid.\(item.pid)") {
+            add(item.pid)
+        }
+        // 2. Other live PIDs sharing the same bundleID (handles restarted processes & multi-PID apps)
+        for proc in runningByBid[bid] ?? [] {
+            add(proc.processIdentifier)
+        }
+        // 3. Control Center `menuItemLocations` helpers & cached parent↔helper aliases
+        var related = cachedBundleAliases[bid] ?? []
+        for b in nativeHider.relatedBundleIDs(for: bid, appPath: item.appPath) where !related.contains(b) {
+            related.append(b)
+        }
+        for relBid in related {
+            for proc in runningByBid[relBid] ?? [] {
+                add(proc.processIdentifier)
+            }
+        }
+        // 4. Embedded helpers running inside the same `.app/Contents/` or matching `bid.` prefix
+        let parentPath: String? = {
+            if let enc = ControlCenterPlistCodec.enclosingAppInfo(forAppPath: item.appPath)?.appPath { return enc }
+            if let p = item.appPath, p.hasSuffix(".app") { return p }
+            return runningByBid[bid]?.first?.bundleURL?.path
+        }()
+        if let parentPath, parentPath.hasSuffix(".app") {
+            let prefix = parentPath + "/Contents/"
+            for proc in runningApps {
+                guard let p = proc.bundleURL?.path, p.hasPrefix(prefix), p.hasSuffix(".app") else { continue }
+                add(proc.processIdentifier)
+            }
+        }
+        for proc in runningApps {
+            guard let pbid = proc.bundleIdentifier, pbid.hasPrefix(bid + ".") else { continue }
+            if pbid.contains("FinderSync") || pbid.contains("WebKit") || pbid.contains("Helper") { continue }
+            add(proc.processIdentifier)
+        }
+        return ordered
+    }
+
+    struct PopupWatch {
+        let deadline: ContinuousClock.Instant
+        private(set) var misses = 0
+
+        mutating func shouldRehide(visible: Bool, now: ContinuousClock.Instant) -> Bool {
+            misses = visible ? 0 : misses + 1
+            return misses >= 2 || now >= deadline
+        }
+    }
+
+    private func scheduleRehide(item: MenuBarItem, popup: (id: CGWindowID, ownerPID: pid_t)?) {
+        let bid = item.key.bundleID
+        activePopupWatchTasks[bid]?.cancel()
+        activePopupWatchTasks[bid] = Task { @MainActor [weak self] in
+            if let popup {
+                // Even an app that keeps an AX object alive forever cannot pin its icon.
+                let deadline = ContinuousClock.now + .seconds(20)
+                var watch = PopupWatch(deadline: deadline)
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(180))
+                    guard !Task.isCancelled else { return }
+                    if !Self.isProcessAlive(popup.ownerPID) {
+                        self?.handleProcessesTerminated([popup.ownerPID])
+                        break
+                    }
+                    let open = await Task.detached(priority: .utility) {
+                        MenuMirrorService.stillOpen(popup.id, forPID: popup.ownerPID)
+                    }.value
+                    if watch.shouldRehide(visible: open, now: .now) { break }
+                }
             }
             guard !Task.isCancelled, let self else { return }
-            if self.store.allTuckedKeys.contains(itemID) {
-                _ = self.nativeHider.setAllowed(false, forBundleID: bundleID)
-            }
-            self.activePopupWatchTasks[bundleID] = nil
-        }
-    }
-
-    private func performInvocationWithMirroring(
-        target: MenuBarItem,
-        originalItemID: String,
-        wasTemporarilyRevealed: Bool,
-        rightClick: Bool,
-        startTime: CFAbsoluteTime,
-        prevWindows: [CGRect],
-        anchorTileAX: CGRect?,
-        panelFrameAX: CGRect?,
-        panelStaysOpen: Bool,
-        clickScreenPoint: CGPoint?,
-        completion: (@MainActor (InvokeOutcome) -> Void)?
-    ) {
-        let bundleID = target.key.bundleID
-
-        if let anchorScreen = clickScreenPoint,
-           let wrappedElem = discovery.cachedElement(for: target.id) {
-            let actions = target.actions
-            let fallbackFrame = target.frame
-            let preferReal = rightClick || bundlesNeedingRealLeftClick.contains(bundleID)
-            let triggerAction: @Sendable () -> Void = {
-                AXDiscoveryService.triggerElement(
-                    wrappedElem,
-                    actions: actions,
-                    fallbackFrame: fallbackFrame,
-                    rightClick: rightClick,
-                    preferRealClick: preferReal
-                )
-            }
-            let fallbackClick: (@Sendable () -> Void)?
-            if !preferReal && !rightClick {
-                fallbackClick = { @Sendable in
-                    AXDiscoveryService.triggerRealClickFallback(
-                        wrappedElem,
-                        fallbackFrame: fallbackFrame,
-                        rightClick: false
-                    )
+            if self.backend.usesNativePerAppHiding {
+                for delay in [0, 180, 500, 1000] {
+                    if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+                    guard !Task.isCancelled else { return }
+                    if self.nativeHider.isBundleAllowed(bid) != false {
+                        _ = self.nativeHider.setAllowed(false, forBundleID: bid, appPath: item.appPath)
+                    }
                 }
-            } else {
-                fallbackClick = nil
-            }
-
-            MenuMirrorService.probeAndCaptureMenu(
-                statusElem: wrappedElem,
-                pid: target.pid,
-                previousWindowFrames: prevWindows,
-                trigger: triggerAction,
-                fallbackClickTrigger: fallbackClick
-            ) { [weak self] result in
-                guard let self else { return }
-                let elapsed = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
-                switch result {
-                case .mirrored(let nodes, let usedFallback):
-                    if usedFallback && !rightClick {
-                        self.bundlesNeedingRealLeftClick.insert(bundleID)
-                    }
-                    self.setStatus("已在当前位置展开「\(target.displayLabel)」菜单")
-                    self.isMirroredMenuActive = true
-                    self.onMirroredMenuStateChanged?(true)
-                    let chosen = MenuMirrorService.presentMirroredMenu(nodes: nodes, at: anchorScreen)
-                    self.isMirroredMenuActive = false
-                    self.onMirroredMenuStateChanged?(false)
-
-                    if let (idxPath, titlePath) = chosen {
-                        let replayTrigger: @Sendable () -> Void
-                        if usedFallback {
-                            replayTrigger = { @Sendable in
-                                AXDiscoveryService.triggerRealClickFallback(
-                                    wrappedElem,
-                                    fallbackFrame: fallbackFrame,
-                                    rightClick: rightClick
-                                )
-                            }
-                        } else {
-                            replayTrigger = triggerAction
-                        }
-                        MenuMirrorService.replaySelection(
-                            indexPath: idxPath,
-                            titlePath: titlePath,
-                            statusElem: wrappedElem,
-                            pid: target.pid,
-                            trigger: replayTrigger
-                        ) { [weak self] ok in
-                            guard let self else { return }
-                            if wasTemporarilyRevealed {
-                                self.scheduleRehide(itemID: originalItemID, bundleID: bundleID, delay: 0.5)
-                            }
-                            let actionName = titlePath.last ?? target.displayLabel
-                            let outcome = InvokeOutcome(
-                                itemID: target.id,
-                                method: "AXMenuMirror",
-                                success: ok,
-                                latencyMs: (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0,
-                                detail: ok ? "已执行「\(actionName)」" : "执行失败"
-                            )
-                            self.setStatus(outcome.detail)
-                            completion?(outcome)
-                        }
-                    } else {
-                        if wasTemporarilyRevealed {
-                            self.scheduleRehide(itemID: originalItemID, bundleID: bundleID, delay: 0.12)
-                        }
-                        let outcome = InvokeOutcome(
-                            itemID: target.id,
-                            method: "AXMenuMirrorCancelled",
-                            success: true,
-                            latencyMs: elapsed,
-                            detail: "已收起「\(target.displayLabel)」菜单"
-                        )
-                        self.setStatus(outcome.detail)
-                        completion?(outcome)
-                    }
-
-                case .openedWindow(let usedFallback):
-                    if usedFallback && !rightClick {
-                        self.bundlesNeedingRealLeftClick.insert(bundleID)
-                    }
-                    if let anchorTileAX {
-                        self.discovery.relocateNewlyOpenedPopup(
-                            forPID: target.pid,
-                            previousWindowFrames: prevWindows,
-                            anchorTileAX: anchorTileAX,
-                            panelFrameAX: panelFrameAX,
-                            panelStaysOpen: panelStaysOpen
-                        )
-                    }
-                    if wasTemporarilyRevealed {
-                        self.scheduleRehideAfterPopupCloses(
-                            itemID: originalItemID,
-                            bundleID: bundleID,
-                            targetPID: target.pid,
-                            prevWindows: prevWindows
-                        )
-                    }
-                    let outcome = InvokeOutcome(
-                        itemID: target.id,
-                        method: rightClick ? "RightClickPopup" : "LeftClickPopup",
-                        success: true,
-                        latencyMs: elapsed,
-                        detail: "已展开 \(target.displayLabel)"
-                    )
-                    self.setStatus("\(outcome.detail) · \(String(format: "%.0f", elapsed))ms")
-                    completion?(outcome)
-
-                case .customViewMenuLeftOpen(let usedFallback):
-                    if usedFallback && !rightClick {
-                        self.bundlesNeedingRealLeftClick.insert(bundleID)
-                    }
-                    if wasTemporarilyRevealed {
-                        self.scheduleRehideAfterPopupCloses(
-                            itemID: originalItemID,
-                            bundleID: bundleID,
-                            targetPID: target.pid,
-                            prevWindows: prevWindows
-                        )
-                    }
-                    let outcome = InvokeOutcome(
-                        itemID: target.id,
-                        method: "NativeCustomMenu",
-                        success: true,
-                        latencyMs: elapsed,
-                        detail: "已展开 \(target.displayLabel) 原生面板"
-                    )
-                    self.setStatus(outcome.detail)
-                    completion?(outcome)
-
-                case .directAction(let usedFallback):
-                    if usedFallback && !rightClick {
-                        self.bundlesNeedingRealLeftClick.insert(bundleID)
-                    }
-                    if let anchorTileAX {
-                        self.discovery.relocateNewlyOpenedPopup(
-                            forPID: target.pid,
-                            previousWindowFrames: prevWindows,
-                            anchorTileAX: anchorTileAX,
-                            panelFrameAX: panelFrameAX,
-                            panelStaysOpen: panelStaysOpen
-                        )
-                    }
-                    if wasTemporarilyRevealed {
-                        self.scheduleRehide(itemID: originalItemID, bundleID: bundleID, delay: 1.5)
-                    }
-                    let outcome = InvokeOutcome(
-                        itemID: target.id,
-                        method: rightClick ? "RightClickDirect" : "LeftClickDirect",
-                        success: true,
-                        latencyMs: elapsed,
-                        detail: "已触发 \(target.displayLabel)"
-                    )
-                    self.setStatus("\(outcome.detail) · \(String(format: "%.0f", elapsed))ms")
-                    completion?(outcome)
+                guard !Task.isCancelled else { return }
+                if self.nativeHider.isBundleAllowed(bid) != false {
+                    self.setStatus("未能重新隐藏「\(item.displayLabel)」，请检查原生隐藏权限")
                 }
+            } else if self.activePopupWatchTasks.count == 1 {
+                self.hider.setLegacySpacerCollapsed(true, hasHiddenItems: self.hasHiddenItems)
             }
-            return
-        }
-
-        let outcome = discovery.invoke(item: target, rightClick: rightClick)
-        setStatus("\(outcome.detail) · \(String(format: "%.1f", outcome.latencyMs))ms")
-        if let anchorTileAX {
-            discovery.relocateNewlyOpenedPopup(
-                forPID: target.pid,
-                previousWindowFrames: prevWindows,
-                anchorTileAX: anchorTileAX,
-                panelFrameAX: panelFrameAX,
-                panelStaysOpen: panelStaysOpen
-            )
-        }
-        if wasTemporarilyRevealed {
-            scheduleRehide(itemID: originalItemID, bundleID: bundleID, delay: 2.5)
-        }
-        completion?(outcome)
-    }
-
-    private func pollAndInvokeSinglePID(
-        item: MenuBarItem,
-        minVisibleX: CGFloat,
-        attemptsRemaining: Int,
-        invokeAction: @escaping @MainActor (MenuBarItem) -> Void,
-        afterInvoked: @escaping @MainActor () -> Void
-    ) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self] in
-            guard let self else { return }
-            if let live = self.discovery.discoverSinglePID(
-                item.pid,
-                bundleID: item.key.bundleID,
-                appName: item.appName,
-                appPath: item.appPath
-            ), live.frame.width > 0 {
-                // Ensure macOS 27 moved the icon OUT of its hidden parked coordinate before clicking!
-                let isOnVisibleBar = live.frame.minX >= minVisibleX - 4
-                if isOnVisibleBar || attemptsRemaining <= 3 {
-                    invokeAction(live)
-                    afterInvoked()
-                    return
-                }
-            }
-            if attemptsRemaining > 1 {
-                self.pollAndInvokeSinglePID(
-                    item: item,
-                    minVisibleX: minVisibleX,
-                    attemptsRemaining: attemptsRemaining - 1,
-                    invokeAction: invokeAction,
-                    afterInvoked: afterInvoked
-                )
-            } else {
-                invokeAction(item)
-                afterInvoked()
-            }
+            self.activePopupWatchTasks[bid] = nil
         }
     }
 
     public func restoreAllOnTerminate() {
-        for (_, work) in temporaryRevealTasks { work.cancel() }
-        temporaryRevealTasks.removeAll()
+        for pid in Array(exitWatchSources.keys) { cancelExitWatch(for: pid) }
         for (_, task) in activePopupWatchTasks { task.cancel() }
         activePopupWatchTasks.removeAll()
 
