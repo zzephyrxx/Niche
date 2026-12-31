@@ -45,6 +45,7 @@ public final class MenuBarEngine {
     public let discovery: AXDiscoveryService
     public let hider: SingleIconHider
     public let nativeHider: NativeControlCenterHider
+    public let protectionOverrideHider: ProtectionOverrideHider
     public let switchLedger: SwitchLedger
     public let learnedOpenMethods: LearnedOpenMethods
     public let dockBadges: DockBadgeMonitor
@@ -111,6 +112,7 @@ public final class MenuBarEngine {
         self.backend = MenuBarBackendFactory.makeForCurrentOS()
         self.discovery = AXDiscoveryService()
         self.nativeHider = NativeControlCenterHider()
+        self.protectionOverrideHider = ProtectionOverrideHider(nativeHider: self.nativeHider)
         self.switchLedger = switchLedger ?? SwitchLedger()
         self.learnedOpenMethods = learnedOpenMethods ?? LearnedOpenMethods()
         self.dockBadges = DockBadgeMonitor()
@@ -321,7 +323,7 @@ public final class MenuBarEngine {
                                 merged[idx].isInHiddenZone = false
                             }
                             externallyRestoredAny = true
-                            setStatus(L10n.t("已在系统设置中恢复显示，已移出壁龛", "Restored in System Settings — removed from alcove"))
+                            setStatus(L10n.t("已在系统设置中恢复显示，已移出 Niche", "Restored in System Settings — removed from Niche"))
                         } else if switchLedger.contains(rec.primaryBundleID) || family.contains(where: { switchLedger.contains($0) }) {
                             if nativeHider.setAllowed(false, forBundleID: rec.primaryBundleID) {
                                 observedAllowed = false
@@ -550,6 +552,7 @@ public final class MenuBarEngine {
             ? L10n.t("已暂停隐藏 · 所有菜单栏图标已临时恢复", "Hiding paused · All icons temporarily restored")
             : L10n.t("已恢复隐藏收纳", "Hiding resumed"))
         applyBadgeSettings()
+        applyProtectionOverrideSettings()
         onPauseStateChanged?(paused)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) { [weak self] in
             self?.refresh(forceFullScan: false)
@@ -580,10 +583,22 @@ public final class MenuBarEngine {
             hider.setLegacySpacerCollapsed(false, hasHiddenItems: false)
         }
         setStatus(L10n.t("安全启动恢复完成 · 已恢复 \(restored) 个菜单栏应用", "Safe Recovery restored \(restored) menu bar apps"))
+        protectionOverrideHider.restoreAllSynchronously()
         applyBadgeSettings()
         onPauseStateChanged?(true)
         refresh(forceFullScan: true)
         return restored
+    }
+
+    /// Applies macOS 27.3+ Protection Override Live Activity & fallback icon hiding preferences.
+    public func applyProtectionOverrideSettings() {
+        let s = store.settings
+        let effectiveLive = !isHidingPaused && s.hideProtectionOverrideLiveActivity
+        let effectiveFallback = effectiveLive && s.hideProtectionOverrideFallbackIcon
+        protectionOverrideHider.applySettings(
+            hideLiveActivity: effectiveLive,
+            hideFallbackIcon: effectiveFallback
+        )
     }
 
     /// Startup reconciliation: heals Niche self-visibility first, then applies native per-app hiding
@@ -594,6 +609,7 @@ public final class MenuBarEngine {
         }
         refresh(forceFullScan: true)
         applyBadgeSettings()
+        applyProtectionOverrideSettings()
         guard backend.usesNativePerAppHiding, !isHidingPaused else { return }
 
         if nativeHider.hasAccess {
@@ -701,7 +717,7 @@ public final class MenuBarEngine {
                 items[idx].isInHiddenZone = true
             }
             setStatus(isHidingPaused
-                ? L10n.t("已加入壁龛分组「\(item.displayLabel)」（暂停隐藏中）", "Added \(item.displayLabel) to alcove (hiding paused)")
+                ? L10n.t("已加入 Niche 分组「\(item.displayLabel)」（暂停隐藏中）", "Added \(item.displayLabel) to Niche (hiding paused)")
                 : L10n.t("已收纳并隐藏「\(item.displayLabel)」", "Tucked & hidden \(item.displayLabel)"))
             applyBadgeSettings()
             onItemsUpdated?(items)
@@ -1638,6 +1654,7 @@ public final class MenuBarEngine {
 
     public func restoreAllOnTerminate() {
         dockBadges.stop()
+        protectionOverrideHider.restoreAllSynchronously()
         for pid in Array(exitWatchSources.keys) { cancelExitWatch(for: pid) }
         cancelAllPopupWatchTasks(notifyClosed: false)
 

@@ -137,11 +137,11 @@ public final class GitHubReleaseUpdater {
     }
 
     public var currentVersionString: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.2.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.3.0"
     }
 
     public var currentVersion: SemanticVersion {
-        SemanticVersion(parsing: currentVersionString) ?? SemanticVersion(major: 0, minor: 2, patch: 0)
+        SemanticVersion(parsing: currentVersionString) ?? SemanticVersion(major: 0, minor: 2, patch: 1)
     }
 
     public var latestReleaseAPIURL: URL {

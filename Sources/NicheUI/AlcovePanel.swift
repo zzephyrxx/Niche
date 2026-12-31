@@ -4,6 +4,16 @@ import NicheCore
 import NicheMenuBarEngine
 import QuartzCore
 
+public extension AppAppearanceMode {
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
 /// Reads macOS 26/27 live Liquid Glass system preference (`NSGlassTintAmount` plus Accessibility
 /// Reduce Transparency / Increase Contrast) so Niche's adaptive Liquid Glass follows the user's
 /// system environment cleanly.
@@ -28,26 +38,33 @@ public enum SystemGlassEnvironment {
         NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
     }
 
+    /// Maps macOS system glass tint (`0.0 = max Clear` ... `1.0 = max Tinted`) into a safe veil
+    /// opacity with a strict readability floor (`0.28`), ensuring Niche never becomes unreadable
+    /// even when the user dials macOS Liquid Glass transparency to maximum.
+    public static func clampedAutoVeilAlpha(systemTint: Double?, isDark: Bool) -> CGFloat {
+        let clamped = min(max(systemTint ?? 0.5, 0.0), 1.0)
+        let floorAlpha: CGFloat = 0.28
+        let ceilingAlpha: CGFloat = isDark ? 0.78 : 0.74
+        return floorAlpha + CGFloat(clamped) * (ceilingAlpha - floorAlpha)
+    }
+
     public static func localizedSummary() -> String {
         if reduceTransparency {
-            return L10n.t("已开启「降低透明度」· 自动切换高可读不透明材质", "Reduce Transparency On · High-Contrast Opaque Surface")
+            return L10n.t("已开启「降低透明度」· 自动切换高可读纯色", "Reduce Transparency On · High-Contrast Opaque Surface")
         }
-        guard #available(macOS 26.0, *) else {
-            return L10n.t("macOS 15 兼容模式 · 原生毛玻璃材质", "macOS 15 Compatibility · Native Vibrancy Material")
-        }
-        guard let tint = currentSystemTintAmount() else {
-            return L10n.t("系统原生液态玻璃", "Native System Liquid Glass")
+        guard #available(macOS 26.0, *), let tint = currentSystemTintAmount() else {
+            return L10n.t("随系统透明度平滑适配（保留清晰下限）", "Adapts to macOS transparency with readability floor")
         }
         let pct = Int((tint * 100.0).rounded())
         let level: String
         if tint < 0.25 {
-            level = L10n.t("清透", "Clear")
+            level = L10n.t("清透（已保护清晰下限）", "Clear (readability floor active)")
         } else if tint < 0.65 {
             level = L10n.t("均衡", "Balanced")
         } else {
             level = L10n.t("柔雾", "Frosted")
         }
-        return L10n.t("系统液态玻璃：\(level)（强度 \(pct)%）", "Liquid Glass: \(level) (\(pct)%)")
+        return L10n.t("跟随系统：\(level) · 系统强度 \(pct)%", "Follow System: \(level) · System \(pct)%")
     }
 }
 
@@ -70,59 +87,55 @@ public struct AlcoveLegibilityPalette: Equatable {
         systemAppearance: NSAppearance,
         darkBackdropOverride: Bool? = nil
     ) -> AlcoveLegibilityPalette {
-        let systemDark = systemAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let sysTint = SystemGlassEnvironment.currentSystemTintAmount() ?? 0.5
-        let isUltraClear = (theme == .clear) || (theme == .auto && sysTint < 0.25 && !SystemGlassEnvironment.reduceTransparency)
-        let darkSurface = isUltraClear ? (darkBackdropOverride ?? systemDark) : systemDark
-
-        if isUltraClear {
-            if darkSurface {
-                return AlcoveLegibilityPalette(
-                    primaryInk: NSColor.white.withAlphaComponent(0.97),
-                    secondaryInk: NSColor.white.withAlphaComponent(0.84),
-                    tertiaryInk: NSColor.white.withAlphaComponent(0.72),
-                    dividerColor: NSColor.white.withAlphaComponent(0.22),
-                    hoverPillColor: NSColor.white.withAlphaComponent(0.16),
-                    subtleWellColor: NSColor.black.withAlphaComponent(0.22),
-                    usesTextHalo: true,
-                    haloShadowColor: NSColor.black.withAlphaComponent(0.58),
-                    haloBlurRadius: 3.4
-                )
-            } else {
-                return AlcoveLegibilityPalette(
-                    primaryInk: NSColor(srgbRed: 0.06, green: 0.07, blue: 0.09, alpha: 0.96),
-                    secondaryInk: NSColor(srgbRed: 0.12, green: 0.14, blue: 0.18, alpha: 0.84),
-                    tertiaryInk: NSColor(srgbRed: 0.18, green: 0.20, blue: 0.25, alpha: 0.72),
-                    dividerColor: NSColor.black.withAlphaComponent(0.18),
-                    hoverPillColor: NSColor.black.withAlphaComponent(0.10),
-                    subtleWellColor: NSColor.white.withAlphaComponent(0.28),
-                    usesTextHalo: true,
-                    haloShadowColor: NSColor.white.withAlphaComponent(0.72),
-                    haloBlurRadius: 3.2
-                )
-            }
-        }
+        let darkSurface = systemAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let isWarmPaper = (theme == .clear)
 
         if darkSurface {
+            if isWarmPaper {
+                return AlcoveLegibilityPalette(
+                    primaryInk: NSColor(srgbRed: 0.96, green: 0.94, blue: 0.90, alpha: 0.95),
+                    secondaryInk: NSColor(srgbRed: 0.84, green: 0.80, blue: 0.74, alpha: 0.74),
+                    tertiaryInk: NSColor(srgbRed: 0.74, green: 0.69, blue: 0.62, alpha: 0.54),
+                    dividerColor: NSColor(srgbRed: 0.90, green: 0.84, blue: 0.74, alpha: 0.13),
+                    hoverPillColor: NSColor(srgbRed: 0.92, green: 0.86, blue: 0.76, alpha: 0.12),
+                    subtleWellColor: NSColor(srgbRed: 0.92, green: 0.86, blue: 0.76, alpha: 0.08),
+                    usesTextHalo: false,
+                    haloShadowColor: .clear,
+                    haloBlurRadius: 0
+                )
+            }
             return AlcoveLegibilityPalette(
-                primaryInk: NSColor.white.withAlphaComponent(0.94),
-                secondaryInk: NSColor.white.withAlphaComponent(0.68),
-                tertiaryInk: NSColor.white.withAlphaComponent(0.48),
-                dividerColor: NSColor.white.withAlphaComponent(0.10),
-                hoverPillColor: NSColor.white.withAlphaComponent(0.10),
-                subtleWellColor: NSColor.white.withAlphaComponent(0.06),
+                primaryInk: NSColor.white.withAlphaComponent(0.95),
+                secondaryInk: NSColor.white.withAlphaComponent(0.70),
+                tertiaryInk: NSColor.white.withAlphaComponent(0.50),
+                dividerColor: NSColor.white.withAlphaComponent(0.11),
+                hoverPillColor: NSColor.white.withAlphaComponent(0.11),
+                subtleWellColor: NSColor.white.withAlphaComponent(0.07),
                 usesTextHalo: false,
                 haloShadowColor: .clear,
                 haloBlurRadius: 0
             )
         } else {
+            if isWarmPaper {
+                return AlcoveLegibilityPalette(
+                    primaryInk: NSColor(srgbRed: 0.14, green: 0.12, blue: 0.10, alpha: 0.95),
+                    secondaryInk: NSColor(srgbRed: 0.34, green: 0.30, blue: 0.25, alpha: 0.82),
+                    tertiaryInk: NSColor(srgbRed: 0.44, green: 0.39, blue: 0.33, alpha: 0.66),
+                    dividerColor: NSColor(srgbRed: 0.36, green: 0.30, blue: 0.22, alpha: 0.12),
+                    hoverPillColor: NSColor(srgbRed: 0.36, green: 0.30, blue: 0.22, alpha: 0.075),
+                    subtleWellColor: NSColor(srgbRed: 0.36, green: 0.30, blue: 0.22, alpha: 0.055),
+                    usesTextHalo: false,
+                    haloShadowColor: .clear,
+                    haloBlurRadius: 0
+                )
+            }
             return AlcoveLegibilityPalette(
-                primaryInk: NSColor(srgbRed: 0.09, green: 0.10, blue: 0.12, alpha: 0.94),
-                secondaryInk: NSColor(srgbRed: 0.24, green: 0.25, blue: 0.29, alpha: 0.72),
-                tertiaryInk: NSColor(srgbRed: 0.34, green: 0.36, blue: 0.40, alpha: 0.56),
-                dividerColor: NSColor.black.withAlphaComponent(0.085),
+                primaryInk: NSColor(srgbRed: 0.08, green: 0.09, blue: 0.12, alpha: 0.95),
+                secondaryInk: NSColor(srgbRed: 0.23, green: 0.25, blue: 0.30, alpha: 0.78),
+                tertiaryInk: NSColor(srgbRed: 0.33, green: 0.35, blue: 0.40, alpha: 0.62),
+                dividerColor: NSColor.black.withAlphaComponent(0.09),
                 hoverPillColor: NSColor.black.withAlphaComponent(0.065),
-                subtleWellColor: NSColor.black.withAlphaComponent(0.045),
+                subtleWellColor: NSColor.black.withAlphaComponent(0.05),
                 usesTextHalo: false,
                 haloShadowColor: .clear,
                 haloBlurRadius: 0
@@ -206,6 +219,10 @@ private final class PanelBorderOverlayView: NSView {
         didSet { updateBorderPathAndColor() }
     }
 
+    var warmPaperTint: Bool = false {
+        didSet { updateBorderPathAndColor() }
+    }
+
     var arrowCenterXInLocal: CGFloat? {
         didSet { updateBorderPathAndColor() }
     }
@@ -267,10 +284,88 @@ private final class PanelBorderOverlayView: NSView {
         )
 
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        rimLayer.lineWidth = 0.7
-        rimLayer.strokeColor = isDark
-            ? NSColor.white.withAlphaComponent(0.20).cgColor
-            : NSColor.black.withAlphaComponent(0.11).cgColor
+        rimLayer.lineWidth = 0.75
+        if warmPaperTint {
+            rimLayer.strokeColor = isDark
+                ? NSColor(srgbRed: 0.88, green: 0.78, blue: 0.64, alpha: 0.20).cgColor
+                : NSColor(srgbRed: 0.45, green: 0.38, blue: 0.28, alpha: 0.18).cgColor
+        } else {
+            rimLayer.strokeColor = isDark
+                ? NSColor.white.withAlphaComponent(0.20).cgColor
+                : NSColor.black.withAlphaComponent(0.11).cgColor
+        }
+    }
+}
+
+/// Pure CoreGraphics surface finish rendered above `NSVisualEffectView` and clipped to the exact
+/// unified popover silhouette: supports subtle gradient washes, precision 1pt top bevel highlights,
+/// and ultra-restrained organic paper micro-grain for `Niche纸感` (`Niche Paper`).
+@MainActor
+private final class TactileSurfaceOverlayView: NSView {
+    struct Style {
+        var gradientColors: [NSColor] = [.clear]
+        var innerTopHighlight: NSColor? = nil
+        var paperGrainAlpha: CGFloat = 0
+    }
+
+    var silhouettePath: CGPath? {
+        didSet { needsDisplay = true }
+    }
+
+    var style: Style = Style() {
+        didSet { needsDisplay = true }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    override var isOpaque: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext,
+              let path = silhouettePath else { return }
+
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.clip()
+
+        if style.gradientColors.count >= 2, let grad = NSGradient(colors: style.gradientColors) {
+            grad.draw(in: bounds, angle: -90)
+        } else if let solid = style.gradientColors.first {
+            solid.setFill()
+            bounds.fill()
+        }
+
+        if style.paperGrainAlpha > 0, bounds.width > 40, bounds.height > 40 {
+            ctx.setFillColor(NSColor(srgbRed: 0.36, green: 0.30, blue: 0.22, alpha: style.paperGrainAlpha).cgColor)
+            var seed: UInt64 = 0x5EED1234
+            let dotCount = min(420, max(160, Int((bounds.width * bounds.height) / 360.0)))
+            for _ in 0..<dotCount {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                let rx = CGFloat(seed & 0xFFFF) / 65535.0 * bounds.width
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                let ry = CGFloat(seed & 0xFFFF) / 65535.0 * bounds.height
+                ctx.fill(CGRect(x: rx, y: ry, width: 1.0, height: 1.0))
+            }
+        }
+
+        if let hi = style.innerTopHighlight {
+            ctx.saveGState()
+            ctx.translateBy(x: 0, y: -0.9)
+            ctx.addPath(path)
+            ctx.setStrokeColor(hi.cgColor)
+            ctx.setLineWidth(1.1)
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+
+        ctx.restoreGState()
     }
 }
 
@@ -472,10 +567,11 @@ private final class ExteriorRoundedShadowView: NSView {
 }
 
 /// Pure AppKit borderless floating popover panel with a seamless **protruding triangular arrow**
-/// and 3 clean native Apple surface materials:
-/// - **跟随系统 (`.auto`)**: Native macOS 26/27 Liquid Glass (`NSGlassEffectView`), masked to the unified protruding-arrow silhouette.
-/// - **清透玻璃 (`.clear`)**: Pure crystal transparent Liquid Glass (`NSGlassEffectView.Style.clear`) + adaptive high-contrast text legibility.
-/// - **柔雾微透 (`.tinted`)**: FanBar-grade soft matte vibrancy (`NSVisualEffectView.maskImage`, neutral near-black dark mode & porcelain white light mode).
+/// and 3 rock-solid 100% public AppKit surface materials (`NSVisualEffectView(state: .active)` —
+/// zero key-window transparency jump, consistent across macOS 15–27):
+/// - **跟随系统 (`.auto`)**: Adapts to macOS transparency/Reduce Transparency with a strict readability floor.
+/// - **经典磨砂 (`.clear`)**: Classic macOS `.popover` frosted glass + subtle optical top sheen.
+/// - **极简纯色 (`.tinted`)**: Clean minimalist opaque card (porcelain Light / carbon Dark).
 @MainActor
 public final class AlcovePanel: NSPanel {
     /// Window level placed strictly below `NSStatusWindowLevel` (25) and `NSPopUpMenuWindowLevel` (101),
@@ -492,6 +588,7 @@ public final class AlcovePanel: NSPanel {
 
     public var isInternalDragActive: Bool = false
     public var shouldSuppressOutsideDismiss: (() -> Bool)?
+    public var triggerExclusionFrameProvider: (() -> CGRect?)?
     public var onDismissRequested: (() -> Void)?
     public var onEscapeDuringDrag: (() -> Void)?
     public var onLegibilityPaletteChanged: ((AlcoveLegibilityPalette) -> Void)?
@@ -517,8 +614,7 @@ public final class AlcovePanel: NSPanel {
     private var glassMaskLayer: CAShapeLayer?
     private var clearReadabilityScrim: NSView?
     private var visualEffectView: NSVisualEffectView?
-    private var frostedVeilView: NSView?
-    private var frostedVeilMaskLayer: CAShapeLayer?
+    private var tactileSurfaceView: TactileSurfaceOverlayView?
     private var activeSurfaceKind: SurfaceKind?
     private var shadowView: ExteriorRoundedShadowView?
     private var borderOverlayView: PanelBorderOverlayView?
@@ -608,98 +704,122 @@ public final class AlcovePanel: NSPanel {
 
     public func applyGlassTheme(_ theme: GlassThemeStyle) {
         currentGlassTheme = theme
+        backdropLumaOverride = nil
+        lumaProbeTask?.cancel()
+        lumaProbeTask = nil
+
         let reduceTrans = SystemGlassEnvironment.reduceTransparency
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
 
-        if #available(macOS 26.0, *) {
-            switch theme {
-            case .auto:
-                if reduceTrans {
-                    mountVisualEffectSurface()
+        // Use 100% public `NSVisualEffectView(state: .active)` + pure CoreGraphics tactile finish across
+        // all 3 materials so:
+        // 1. Clicking inside the panel NEVER causes a key-window transparency jump.
+        // 2. `跟随系统` clearly steps across `.hudWindow` (0%) → `.popover` (50%) → `.menu` (100%) → Solid.
+        // 3. `Niche纸感` delivers warm parchment Light / walnut charcoal Dark paper craft.
+        // 4. `极简纯色` delivers zero-distraction porcelain Light / carbon Dark solid cards.
+        mountVisualEffectSurface()
+        borderOverlayView?.warmPaperTint = (theme == .clear)
+
+        switch theme {
+        case .auto:
+            if reduceTrans {
+                let solid = isDark
+                    ? NSColor(srgbRed: 0.105, green: 0.11, blue: 0.125, alpha: 0.985)
+                    : NSColor(srgbRed: 0.958, green: 0.962, blue: 0.974, alpha: 0.985)
+                configureVisualEffect(
+                    material: .windowBackground,
+                    style: TactileSurfaceOverlayView.Style(gradientColors: [solid])
+                )
+                activeMaterialName = "NSVisualEffectView (Auto · Reduce Transparency)"
+            } else {
+                let sysTint = min(max(SystemGlassEnvironment.currentSystemTintAmount() ?? 0.5, 0.0), 1.0)
+                let pct = Int((sysTint * 100.0).rounded())
+                if sysTint < 0.25 {
+                    // System 0% (Clear tier) — airy `.hudWindow` with readability floor & bright top edge
+                    let grad = isDark
+                        ? [NSColor(srgbRed: 0.09, green: 0.10, blue: 0.13, alpha: 0.36), NSColor(srgbRed: 0.08, green: 0.09, blue: 0.12, alpha: 0.42)]
+                        : [NSColor(srgbRed: 0.92, green: 0.935, blue: 0.96, alpha: 0.34), NSColor(srgbRed: 0.93, green: 0.94, blue: 0.965, alpha: 0.38)]
+                    let hi = NSColor.white.withAlphaComponent(isDark ? 0.28 : 0.85)
                     configureVisualEffect(
-                        material: .windowBackground,
-                        veilColor: NSColor.windowBackgroundColor.withAlphaComponent(0.92)
+                        material: .hudWindow,
+                        style: TactileSurfaceOverlayView.Style(gradientColors: grad, innerTopHighlight: hi)
                     )
-                    activeMaterialName = "Opaque Fallback (Auto · Reduce Transparency)"
+                    activeMaterialName = "NSVisualEffectView (Auto · Clear Tier \(pct)%)"
+                } else if sysTint < 0.70 {
+                    // System 50% (Balanced tier) — classic `.popover` soft frost
+                    let grad = isDark
+                        ? [NSColor(srgbRed: 0.10, green: 0.105, blue: 0.12, alpha: 0.58), NSColor(srgbRed: 0.095, green: 0.10, blue: 0.115, alpha: 0.62)]
+                        : [NSColor(srgbRed: 0.94, green: 0.948, blue: 0.965, alpha: 0.56), NSColor(srgbRed: 0.94, green: 0.948, blue: 0.965, alpha: 0.60)]
+                    let hi = NSColor.white.withAlphaComponent(isDark ? 0.18 : 0.65)
+                    configureVisualEffect(
+                        material: .popover,
+                        style: TactileSurfaceOverlayView.Style(gradientColors: grad, innerTopHighlight: hi)
+                    )
+                    activeMaterialName = "NSVisualEffectView (Auto · Balanced Tier \(pct)%)"
                 } else {
-                    mountLiquidGlassSurface()
-                    if let glass = glassSurfaceView as? NSGlassEffectView {
-                        let sysTint = SystemGlassEnvironment.currentSystemTintAmount()
-                        if let t = sysTint, t < 0.25 {
-                            glass.style = .clear
-                            glass.tintColor = nil
-                            updateClearScrim(enabled: true)
-                            activeMaterialName = "NSGlassEffectView (Auto · Clear Liquid Glass)"
-                        } else {
-                            glass.style = .regular
-                            glass.tintColor = nil
-                            updateClearScrim(enabled: false)
-                            let pct = Int(((sysTint ?? 0.5) * 100.0).rounded())
-                            activeMaterialName = "NSGlassEffectView (Auto · Adaptive Liquid Glass \(pct)%)"
-                        }
-                    }
+                    // System 100% (Tinted/Frosted tier) — deep `.menu` creamy blur
+                    let grad = isDark
+                        ? [NSColor(srgbRed: 0.10, green: 0.102, blue: 0.112, alpha: 0.86), NSColor(srgbRed: 0.095, green: 0.098, blue: 0.108, alpha: 0.88)]
+                        : [NSColor(srgbRed: 0.95, green: 0.955, blue: 0.968, alpha: 0.84), NSColor(srgbRed: 0.95, green: 0.955, blue: 0.968, alpha: 0.86)]
+                    let hi = NSColor.white.withAlphaComponent(isDark ? 0.14 : 0.45)
+                    configureVisualEffect(
+                        material: .menu,
+                        style: TactileSurfaceOverlayView.Style(gradientColors: grad, innerTopHighlight: hi)
+                    )
+                    activeMaterialName = "NSVisualEffectView (Auto · Frosted Tier \(pct)%)"
                 }
-
-            case .clear:
-                mountLiquidGlassSurface()
-                if let glass = glassSurfaceView as? NSGlassEffectView {
-                    glass.style = .clear
-                    glass.tintColor = nil
-                    updateClearScrim(enabled: true)
-                    activeMaterialName = "NSGlassEffectView (Clear Liquid Glass)"
-                }
-
-            case .tinted:
-                mountVisualEffectSurface()
-                let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                // FanBar-inspired neutral near-black in Dark Mode (no muddy blue-gray) & crisp white in Light Mode
-                let veil = isDark
-                    ? NSColor(srgbRed: 0.095, green: 0.095, blue: 0.10, alpha: 0.84)
-                    : NSColor(srgbRed: 0.985, green: 0.985, blue: 0.99, alpha: 0.78)
-                configureVisualEffect(
-                    material: .popover,
-                    veilColor: veil
-                )
-                activeMaterialName = "NSVisualEffectView (Soft Matte Frosted Veil)"
             }
-        } else {
-            mountVisualEffectSurface()
-            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            switch theme {
-            case .clear:
-                configureVisualEffect(material: .hudWindow, veilColor: nil)
-                activeMaterialName = "NSVisualEffectView (.hudWindow)"
-            case .tinted:
-                let veil = isDark
-                    ? NSColor(srgbRed: 0.095, green: 0.095, blue: 0.10, alpha: 0.84)
-                    : NSColor(srgbRed: 0.985, green: 0.985, blue: 0.99, alpha: 0.78)
-                configureVisualEffect(material: .popover, veilColor: veil)
-                activeMaterialName = "NSVisualEffectView (Soft Matte Veil)"
-            case .auto:
-                configureVisualEffect(
-                    material: reduceTrans ? .windowBackground : .popover,
-                    veilColor: reduceTrans ? NSColor.windowBackgroundColor.withAlphaComponent(0.90) : nil
+
+        case .clear:
+            // 纸感 (Paper · Option A): Warm parchment Light / Walnut charcoal Dark + fine paper grain
+            let grad = isDark
+                ? [
+                    NSColor(srgbRed: 0.135, green: 0.122, blue: 0.108, alpha: 0.88),
+                    NSColor(srgbRed: 0.100, green: 0.090, blue: 0.080, alpha: 0.92)
+                ]
+                : [
+                    NSColor(srgbRed: 0.968, green: 0.952, blue: 0.922, alpha: 0.88),
+                    NSColor(srgbRed: 0.945, green: 0.928, blue: 0.892, alpha: 0.90)
+                ]
+            let hi = isDark
+                ? NSColor(srgbRed: 0.92, green: 0.84, blue: 0.72, alpha: 0.16)
+                : NSColor.white.withAlphaComponent(0.75)
+            configureVisualEffect(
+                material: .popover,
+                style: TactileSurfaceOverlayView.Style(
+                    gradientColors: grad,
+                    innerTopHighlight: hi,
+                    paperGrainAlpha: isDark ? 0.0 : 0.020
                 )
-                activeMaterialName = "NSVisualEffectView (Auto)"
-            }
+            )
+            activeMaterialName = "NSVisualEffectView (Paper)"
+
+        case .glass:
+            // 玻璃 (Glass): standalone System-0% airy `.hudWindow` translucent tier with readability floor
+            let grad = isDark
+                ? [NSColor(srgbRed: 0.09, green: 0.10, blue: 0.13, alpha: 0.36), NSColor(srgbRed: 0.08, green: 0.09, blue: 0.12, alpha: 0.42)]
+                : [NSColor(srgbRed: 0.92, green: 0.935, blue: 0.96, alpha: 0.34), NSColor(srgbRed: 0.93, green: 0.94, blue: 0.965, alpha: 0.38)]
+            let hi = NSColor.white.withAlphaComponent(isDark ? 0.28 : 0.85)
+            configureVisualEffect(
+                material: .hudWindow,
+                style: TactileSurfaceOverlayView.Style(gradientColors: grad, innerTopHighlight: hi)
+            )
+            activeMaterialName = "NSVisualEffectView (Glass)"
+
+        case .tinted:
+            // 纯色 (Solid · Option 5): porcelain paper-white Light / carbon graphite Dark
+            let solid = isDark
+                ? NSColor(srgbRed: 0.105, green: 0.11, blue: 0.125, alpha: 0.985)
+                : NSColor(srgbRed: 0.958, green: 0.962, blue: 0.974, alpha: 0.985)
+            configureVisualEffect(
+                material: .windowBackground,
+                style: TactileSurfaceOverlayView.Style(gradientColors: [solid])
+            )
+            activeMaterialName = "NSVisualEffectView (Solid)"
         }
 
         updateSurfaceSilhouetteMask()
         notifyLegibilityPalette()
-    }
-
-    private func updateClearScrim(enabled: Bool) {
-        guard let scrim = clearReadabilityScrim else { return }
-        guard enabled else {
-            scrim.layer?.backgroundColor = NSColor.clear.cgColor
-            return
-        }
-        // Keep Clear Liquid Glass genuinely crystal-transparent; high-contrast ink + subtle
-        // text halo in `AlcoveLegibilityPalette` carries readability without clouding the glass.
-        let isDarkSurface = backdropLumaOverride
-            ?? (effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
-        scrim.layer?.backgroundColor = isDarkSurface
-            ? NSColor.black.withAlphaComponent(0.05).cgColor
-            : NSColor.white.withAlphaComponent(0.03).cgColor
     }
 
     private func notifyLegibilityPalette() {
@@ -710,23 +830,9 @@ public final class AlcovePanel: NSPanel {
 
     private func scheduleClearGlassLuminanceProbe(for glassFrame: NSRect) {
         lumaProbeTask?.cancel()
-        let sysTint = SystemGlassEnvironment.currentSystemTintAmount() ?? 0.5
-        let isClearActive = (currentGlassTheme == .clear) || (currentGlassTheme == .auto && sysTint < 0.25)
-        guard isClearActive, LiveIconCapture.hasScreenRecordingPermission else {
-            backdropLumaOverride = nil
-            notifyLegibilityPalette()
-            return
-        }
-
-        lumaProbeTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            if let isDark = await LiveIconCapture.probeRegionIsDark(screenRect: glassFrame) {
-                guard !Task.isCancelled else { return }
-                self.backdropLumaOverride = isDark
-                self.updateClearScrim(enabled: true)
-                self.notifyLegibilityPalette()
-            }
-        }
+        lumaProbeTask = nil
+        backdropLumaOverride = nil
+        notifyLegibilityPalette()
     }
 
     private func makeWrapperView() -> NSView {
@@ -871,15 +977,10 @@ public final class AlcovePanel: NSPanel {
         visual.wantsLayer = true
         visual.translatesAutoresizingMaskIntoConstraints = false
 
-        let veil = NSView()
-        veil.wantsLayer = true
-        veil.layer?.backgroundColor = NSColor.clear.cgColor
-        veil.translatesAutoresizingMaskIntoConstraints = false
-        let veilMask = CAShapeLayer()
-        veil.layer?.mask = veilMask
-        self.frostedVeilMaskLayer = veilMask
+        let tactile = TactileSurfaceOverlayView()
+        tactile.translatesAutoresizingMaskIntoConstraints = false
 
-        visual.addSubview(veil)
+        visual.addSubview(tactile)
         visual.addSubview(embeddedChildView)
         surfaceContainer.addSubview(visual)
 
@@ -889,10 +990,10 @@ public final class AlcovePanel: NSPanel {
             visual.topAnchor.constraint(equalTo: surfaceContainer.topAnchor),
             visual.bottomAnchor.constraint(equalTo: surfaceContainer.bottomAnchor),
 
-            veil.leadingAnchor.constraint(equalTo: visual.leadingAnchor),
-            veil.trailingAnchor.constraint(equalTo: visual.trailingAnchor),
-            veil.topAnchor.constraint(equalTo: visual.topAnchor),
-            veil.bottomAnchor.constraint(equalTo: visual.bottomAnchor),
+            tactile.leadingAnchor.constraint(equalTo: visual.leadingAnchor),
+            tactile.trailingAnchor.constraint(equalTo: visual.trailingAnchor),
+            tactile.topAnchor.constraint(equalTo: visual.topAnchor),
+            tactile.bottomAnchor.constraint(equalTo: visual.bottomAnchor),
 
             embeddedChildView.leadingAnchor.constraint(equalTo: visual.leadingAnchor),
             embeddedChildView.trailingAnchor.constraint(equalTo: visual.trailingAnchor),
@@ -901,7 +1002,7 @@ public final class AlcovePanel: NSPanel {
         ])
 
         visualEffectView = visual
-        frostedVeilView = veil
+        tactileSurfaceView = tactile
         activeSurfaceKind = .visualEffect
         updateSurfaceSilhouetteMask()
     }
@@ -923,20 +1024,19 @@ public final class AlcovePanel: NSPanel {
 
         if let visual = visualEffectView {
             visual.maskImage = nil
-            frostedVeilView?.layer?.mask = nil
-            frostedVeilMaskLayer = nil
+            tactileSurfaceView?.removeFromSuperview()
+            tactileSurfaceView = nil
             visual.removeFromSuperview()
             visualEffectView = nil
-            frostedVeilView = nil
         }
         activeSurfaceKind = nil
     }
 
-    private func configureVisualEffect(material: NSVisualEffectView.Material, veilColor: NSColor?) {
+    private func configureVisualEffect(material: NSVisualEffectView.Material, style: TactileSurfaceOverlayView.Style) {
         guard let visual = visualEffectView else { return }
         visual.material = material
         visual.state = .active
-        frostedVeilView?.layer?.backgroundColor = (veilColor ?? .clear).cgColor
+        tactileSurfaceView?.style = style
     }
 
     /// Synchronizes the exact unified protruding-triangle `CGPath` across the glass mask,
@@ -967,13 +1067,7 @@ public final class AlcovePanel: NSPanel {
             CATransaction.commit()
         }
 
-        if let veilMask = frostedVeilMaskLayer {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            veilMask.frame = CGRect(origin: .zero, size: hostSize)
-            veilMask.path = silhouette
-            CATransaction.commit()
-        }
+        tactileSurfaceView?.silhouettePath = silhouette
 
         if let visual = visualEffectView {
             let maskImg = NSImage(size: hostSize, flipped: false) { _ in
@@ -1191,6 +1285,24 @@ public final class AlcovePanel: NSPanel {
         timestamp > menuCancelledAt
     }
 
+    /// Returns true when an external `mouseDown` at `point` should dismiss the panel.
+    /// Excludes clicks inside the panel body/arrow AND clicks on Niche's own menu bar trigger icon
+    /// (so clicking Niche's menu bar icon while open cleanly closes it on `mouseUp` instead of
+    /// closing on `mouseDown` and immediately re-opening on `mouseUp`).
+    public static func shouldDismissForOutsideClick(
+        at point: NSPoint,
+        activeHitRect: NSRect,
+        triggerExclusionRect: CGRect?
+    ) -> Bool {
+        if activeHitRect.contains(point) {
+            return false
+        }
+        if let trigger = triggerExclusionRect, !trigger.isEmpty, trigger.insetBy(dx: -4, dy: -4).contains(point) {
+            return false
+        }
+        return true
+    }
+
     private func installDismissMonitors() {
         removeDismissMonitors()
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
@@ -1222,7 +1334,12 @@ public final class AlcovePanel: NSPanel {
                         height: self.arrowHeight
                     )
                 )
-                if !activeHitRect.contains(clickLoc) {
+                let triggerRect = self.triggerExclusionFrameProvider?()
+                if Self.shouldDismissForOutsideClick(
+                    at: clickLoc,
+                    activeHitRect: activeHitRect,
+                    triggerExclusionRect: triggerRect
+                ) {
                     self.onDismissRequested?()
                 }
             }

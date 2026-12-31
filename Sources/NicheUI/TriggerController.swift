@@ -8,8 +8,9 @@ import NicheMenuBarEngine
 public final class TriggerController {
     public var hoverEnabled: Bool = true
     public var scrollGestureEnabled: Bool = true
-    public var hoverOpenDelay: TimeInterval = 0.12
+    public var hoverOpenDelay: TimeInterval = 0.40
     public var hoverCloseDelay: TimeInterval = 0.24
+    public var isRightClickMenuActive: Bool = false
 
     private let triggerFrameProvider: () -> CGRect?
     private let panelFrameProvider: () -> CGRect?
@@ -21,6 +22,9 @@ public final class TriggerController {
 
     private var mouseMoveMonitor: Any?
     private var scrollMonitor: Any?
+    private var globalRightClickMonitor: Any?
+    private var localRightClickMonitor: Any?
+    private var isHoverSuppressedUntilExit: Bool = false
     private var pendingOpenTask: Task<Void, Never>?
     private var pendingCloseTask: Task<Void, Never>?
     private var lastScrollTriggerTime: CFAbsoluteTime = 0
@@ -60,6 +64,15 @@ public final class TriggerController {
                 self?.handleScroll(deltaY: deltaY, location: NSEvent.mouseLocation)
             }
         }
+        globalRightClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.rightMouseDown]) { [weak self] _ in
+            Task { @MainActor in
+                self?.suppressHoverUntilTriggerExit()
+            }
+        }
+        localRightClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown]) { [weak self] event in
+            self?.suppressHoverUntilTriggerExit()
+            return event
+        }
     }
 
     public func stop() {
@@ -71,6 +84,15 @@ public final class TriggerController {
             NSEvent.removeMonitor(scrollMonitor)
             self.scrollMonitor = nil
         }
+        if let globalRightClickMonitor {
+            NSEvent.removeMonitor(globalRightClickMonitor)
+            self.globalRightClickMonitor = nil
+        }
+        if let localRightClickMonitor {
+            NSEvent.removeMonitor(localRightClickMonitor)
+            self.localRightClickMonitor = nil
+        }
+        isHoverSuppressedUntilExit = false
         cancelPendingTasks()
     }
 
@@ -79,6 +101,32 @@ public final class TriggerController {
         pendingOpenTask = nil
         pendingCloseTask?.cancel()
         pendingCloseTask = nil
+    }
+
+    /// Cancels any pending hover-open immediately and suppresses re-triggering until the cursor
+    /// leaves Niche's menu bar icon (used on right-click so opening/closing the context menu never
+    /// accidentally pops open the floating panel).
+    public func suppressHoverUntilTriggerExit() {
+        pendingOpenTask?.cancel()
+        pendingOpenTask = nil
+        isHoverSuppressedUntilExit = true
+    }
+
+    /// Pure decision helper determining whether hover-open is allowed to schedule or fire.
+    public static func shouldAllowHoverOpen(
+        hoverEnabled: Bool,
+        isPanelOpen: Bool,
+        isDragSuspended: Bool,
+        isRightClickMenuActive: Bool,
+        isHoverSuppressedUntilExit: Bool,
+        isRightMouseButtonPressed: Bool
+    ) -> Bool {
+        hoverEnabled
+            && !isPanelOpen
+            && !isDragSuspended
+            && !isRightClickMenuActive
+            && !isHoverSuppressedUntilExit
+            && !isRightMouseButtonPressed
     }
 
     /// True when the user is holding `⌘` while positioned in the top macOS menu bar strip
@@ -126,13 +174,35 @@ public final class TriggerController {
 
         if !isPanelOpenProvider() {
             if isOverTrigger {
+                let rightButtonDown = (NSEvent.pressedMouseButtons & (1 << 1)) != 0
+                if rightButtonDown {
+                    suppressHoverUntilTriggerExit()
+                    return
+                }
+                guard Self.shouldAllowHoverOpen(
+                    hoverEnabled: hoverEnabled,
+                    isPanelOpen: false,
+                    isDragSuspended: isDragSuspendedProvider(),
+                    isRightClickMenuActive: isRightClickMenuActive,
+                    isHoverSuppressedUntilExit: isHoverSuppressedUntilExit,
+                    isRightMouseButtonPressed: false
+                ) else {
+                    return
+                }
                 if pendingOpenTask == nil {
                     pendingOpenTask = Task { @MainActor [weak self] in
                         guard let self else { return }
                         try? await Task.sleep(nanoseconds: UInt64(self.hoverOpenDelay * 1_000_000_000))
                         guard !Task.isCancelled else { return }
-                        if !self.isPanelOpenProvider(),
-                           !self.isDragSuspendedProvider(),
+                        let rightDownNow = (NSEvent.pressedMouseButtons & (1 << 1)) != 0
+                        if Self.shouldAllowHoverOpen(
+                            hoverEnabled: self.hoverEnabled,
+                            isPanelOpen: self.isPanelOpenProvider(),
+                            isDragSuspended: self.isDragSuspendedProvider(),
+                            isRightClickMenuActive: self.isRightClickMenuActive,
+                            isHoverSuppressedUntilExit: self.isHoverSuppressedUntilExit,
+                            isRightMouseButtonPressed: rightDownNow
+                        ),
                            let tf = self.triggerFrameProvider(),
                            tf.insetBy(dx: -5, dy: -4).contains(NSEvent.mouseLocation) {
                             self.onOpenRequested(L10n.t("悬停", "Hover"), true)
@@ -141,6 +211,7 @@ public final class TriggerController {
                     }
                 }
             } else {
+                isHoverSuppressedUntilExit = false
                 pendingOpenTask?.cancel()
                 pendingOpenTask = nil
             }

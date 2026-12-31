@@ -59,8 +59,8 @@ public enum L10n {
     /// Maps the default built-in group names seamlessly when the user switches languages,
     /// while preserving any custom user-renamed group names verbatim.
     public static func displayGroupName(_ storedName: String) -> String {
-        if storedName == "壁龛收纳" || storedName == "Alcove" {
-            return t("壁龛收纳", "Alcove")
+        if storedName == "Niche收纳" || storedName == "壁龛收纳" || storedName == "Niche" || storedName == "Alcove" {
+            return t("Niche收纳", "Niche")
         }
         if storedName == "常驻后台" || storedName == "Background" {
             return t("常驻后台", "Background")

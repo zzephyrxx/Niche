@@ -264,6 +264,347 @@ private final class HeaderUpdatePillView: NSView {
     }
 }
 
+/// Pure, deterministic layout & prefix-fitting engine for the Alcove "System · Input Method" pill bar.
+/// Handles multi-column adaptive wrapping (never crushing pills into unreadable slivers) and smart
+/// leading-character truncation across 3-col, 4-col, 5-col, 1-Row, and List widths.
+enum InputSourcePillLayout {
+    static let pillHeight: CGFloat = 28
+    static let horizontalGap: CGFloat = 6
+    static let verticalGap: CGFloat = 5
+    static let minGridPillWidth: CGFloat = 52
+
+    /// Computes pill frames relative to `(originX: padX, originY: startY)` and returns `(frames, endY)`.
+    static func layoutFrames(
+        count: Int,
+        startY: CGFloat,
+        padX: CGFloat,
+        availableWidth: CGFloat,
+        fullWidth: Bool
+    ) -> (frames: [NSRect], endY: CGFloat) {
+        guard count > 0 else { return ([], startY) }
+        if fullWidth {
+            var frames: [NSRect] = []
+            frames.reserveCapacity(count)
+            var y = startY
+            for _ in 0..<count {
+                frames.append(NSRect(x: padX, y: y, width: availableWidth, height: pillHeight))
+                y += pillHeight + verticalGap
+            }
+            return (frames, y)
+        }
+
+        let maxPerRow = max(1, Int(floor((availableWidth + horizontalGap) / (minGridPillWidth + horizontalGap))))
+        let rowCount = Int(ceil(Double(count) / Double(maxPerRow)))
+        // Distribute evenly across rows (e.g. 4 pills across 2 rows -> 2 + 2 instead of 3 + 1!)
+        let basePerRow = count / rowCount
+        let extraRows = count % rowCount
+
+        var frames: [NSRect] = []
+        frames.reserveCapacity(count)
+        var y = startY
+        for r in 0..<rowCount {
+            let itemsInRow = basePerRow + (r < extraRows ? 1 : 0)
+            let pillW = floor((availableWidth - CGFloat(itemsInRow - 1) * horizontalGap) / CGFloat(itemsInRow))
+            for c in 0..<itemsInRow {
+                let x = padX + CGFloat(c) * (pillW + horizontalGap)
+                frames.append(NSRect(x: x, y: y, width: pillW, height: pillHeight))
+            }
+            y += pillHeight + verticalGap
+        }
+        return (frames, y)
+    }
+
+    /// Adaptively fits an input source's localized name inside `maxWidth`:
+    /// - Shows the full name when it fits cleanly.
+    /// - Otherwise shows as many leading characters as fit + `…` (when >= 2 chars fit before `…`).
+    /// - On ultra-narrow pills (e.g. 3 cols × 3 IMEs) where `…` would cut a 2-char distinguishing prefix
+    ///   down to 1 char, shows the clean leading prefix without wasting space on `…` (full name is always
+    ///   shown in tooltip & footer hover).
+    /// - Returns `nil` when `maxWidth` cannot fit even a single character (icon-only fallback).
+    static func fittedLabel(for fullName: String, font: NSFont, maxWidth: CGFloat) -> String? {
+        let trimmed = fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, maxWidth >= 10 else { return nil }
+
+        let attrs: [NSAttributedString.Key: Any] = [.font: font]
+        func measuredWidth(_ s: String) -> CGFloat {
+            ceil((s as NSString).size(withAttributes: attrs).width)
+        }
+
+        if measuredWidth(trimmed) <= maxWidth {
+            return trimmed
+        }
+
+        let chars = Array(trimmed)
+        let ellipsis = "…"
+
+        // Try longest prefix + `…`
+        var bestEllipsisPrefixCount = 0
+        for len in stride(from: chars.count - 1, through: 1, by: -1) {
+            let cand = String(chars[0..<len]).trimmingCharacters(in: .whitespaces) + ellipsis
+            if measuredWidth(cand) <= maxWidth {
+                bestEllipsisPrefixCount = len
+                break
+            }
+        }
+        if bestEllipsisPrefixCount >= 2 {
+            return String(chars[0..<bestEllipsisPrefixCount]).trimmingCharacters(in: .whitespaces) + ellipsis
+        }
+
+        // Tight pill (e.g. 3-col × 3 IMEs): prefer 2+ crisp leading chars ("简体" / "微信" / "ABC")
+        // over a cramped 1-char "简…"
+        for len in stride(from: chars.count - 1, through: 1, by: -1) {
+            let cand = String(chars[0..<len]).trimmingCharacters(in: .whitespaces)
+            if !cand.isEmpty && measuredWidth(cand) <= maxWidth {
+                return cand
+            }
+        }
+        return nil
+    }
+}
+
+/// Interactive native-icon + adaptive-label input source pill for the Alcove "System · Input Method" bar.
+@MainActor
+private final class InputSourcePillView: NSView {
+    override var isFlipped: Bool { true }
+
+    private let source: InputSourceInfo
+    private let palette: AlcoveLegibilityPalette
+    private let fullWidth: Bool
+    private let iconView = NSImageView()
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let checkView = NSImageView()
+    private var trackingRef: NSTrackingArea?
+    private var isHovered = false
+    private var isPressed = false
+
+    var onSelect: ((String) -> Void)?
+    var onHoverChanged: ((InputSourceInfo?) -> Void)?
+
+    init(
+        source: InputSourceInfo,
+        icon: NSImage?,
+        fullWidth: Bool,
+        palette: AlcoveLegibilityPalette,
+        frame: NSRect
+    ) {
+        self.source = source
+        self.fullWidth = fullWidth
+        self.palette = palette
+        super.init(frame: frame)
+
+        wantsLayer = true
+        layer?.cornerRadius = 8.5
+        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = true
+        toolTip = source.localizedName
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(source.localizedName)
+        setAccessibilitySelected(source.isSelected)
+
+        let hasIcon = (icon != nil)
+        let font = NSFont.systemFont(
+            ofSize: fullWidth ? 11.5 : (frame.width >= 88 ? 11.5 : (frame.width >= 70 ? 11.0 : 10.5)),
+            weight: source.isSelected ? .semibold : .medium
+        )
+        let textColor: NSColor = source.isSelected ? .white : palette.primaryInk
+
+        titleLabel.font = font
+        titleLabel.textColor = textColor
+        titleLabel.isEditable = false
+        titleLabel.isBezeled = false
+        titleLabel.drawsBackground = false
+        titleLabel.lineBreakMode = .byClipping
+        if !source.isSelected && palette.usesTextHalo {
+            titleLabel.wantsLayer = true
+            let s = NSShadow()
+            s.shadowColor = palette.haloShadowColor
+            s.shadowBlurRadius = palette.haloBlurRadius
+            s.shadowOffset = NSSize(width: 0, height: -0.5)
+            titleLabel.shadow = s
+        }
+
+        if let icon {
+            let copy = (icon.copy() as? NSImage) ?? icon
+            iconView.image = copy
+            iconView.imageScaling = .scaleProportionallyDown
+            if copy.isTemplate {
+                iconView.contentTintColor = textColor
+            }
+            addSubview(iconView)
+        }
+
+        // NSTextFieldCell reserves ~2pt horizontal inset on each side and draws ascender-top
+        // inside its cell box (leaving ~3pt descender/leading space below the baseline).
+        // Compensate both X padding and +1.5pt optical Y offset so text aligns dead-center with the icon.
+        let cellInsetX: CGFloat = 2
+        let opticalTextOffsetY: CGFloat = 1.5
+        let isWideNativeBadge: Bool = {
+            guard let icon, icon.size.height > 0 else { return false }
+            return (icon.size.width / icon.size.height) > 1.15
+        }()
+
+        if fullWidth {
+            let padLeft: CGFloat = 8
+            let iconSide: CGFloat = 19
+            let iconW: CGFloat = isWideNativeBadge ? 22 : iconSide
+            let iconH: CGFloat = isWideNativeBadge ? 16 : iconSide
+            let gap: CGFloat = 7
+            let rightReserve: CGFloat = source.isSelected ? 24 : 10
+            let textX = hasIcon ? (padLeft + iconW + gap) : padLeft
+            let textAvailW = max(0, frame.width - textX - rightReserve)
+
+            if hasIcon {
+                iconView.frame = NSRect(x: padLeft, y: (frame.height - iconH) / 2, width: iconW, height: iconH)
+            }
+            if let fitted = InputSourcePillLayout.fittedLabel(for: source.localizedName, font: font, maxWidth: textAvailW) {
+                titleLabel.stringValue = fitted
+                titleLabel.alignment = .left
+                let labelH = max(15, ceil(titleLabel.fittingSize.height))
+                titleLabel.frame = NSRect(
+                    x: textX - cellInsetX,
+                    y: (frame.height - labelH) / 2 + opticalTextOffsetY,
+                    width: textAvailW + cellInsetX * 2,
+                    height: labelH
+                )
+                addSubview(titleLabel)
+            }
+            if source.isSelected {
+                let cfg = NSImage.SymbolConfiguration(pointSize: 10.5, weight: .bold)
+                checkView.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
+                checkView.contentTintColor = .white
+                checkView.frame = NSRect(x: frame.width - 20, y: (frame.height - 12) / 2, width: 12, height: 12)
+                addSubview(checkView)
+            }
+        } else {
+            let padX: CGFloat = frame.width >= 90 ? 8 : (frame.width >= 64 ? 5 : 4)
+            let iconSide: CGFloat = frame.width >= 66 ? 18 : 17
+            let iconW: CGFloat = isWideNativeBadge ? (frame.width >= 66 ? 21 : 19) : iconSide
+            let iconH: CGFloat = isWideNativeBadge ? (frame.width >= 66 ? 15.5 : 14) : iconSide
+            let gap: CGFloat = frame.width >= 76 ? 5 : 4
+            let availTextW = frame.width - padX * 2 - (hasIcon ? (iconW + gap) : 0)
+            let fitted = InputSourcePillLayout.fittedLabel(for: source.localizedName, font: font, maxWidth: availTextW)
+                ?? (hasIcon ? nil : source.shortBadge)
+
+            if let fitted {
+                let glyphW = min(availTextW, ceil((fitted as NSString).size(withAttributes: [.font: font]).width))
+                let groupW = (hasIcon ? (iconW + gap) : 0) + glyphW
+                let startX = max(padX, floor((frame.width - groupW) / 2))
+                if hasIcon {
+                    iconView.frame = NSRect(x: startX, y: (frame.height - iconH) / 2, width: iconW, height: iconH)
+                }
+                let textX = hasIcon ? (startX + iconW + gap) : startX
+                titleLabel.stringValue = fitted
+                titleLabel.alignment = .left
+                let labelH = max(15, ceil(titleLabel.fittingSize.height))
+                titleLabel.frame = NSRect(
+                    x: textX - cellInsetX,
+                    y: (frame.height - labelH) / 2 + opticalTextOffsetY,
+                    width: max(10, glyphW) + cellInsetX * 2,
+                    height: labelH
+                )
+                addSubview(titleLabel)
+            } else if hasIcon {
+                iconView.frame = NSRect(
+                    x: (frame.width - iconW) / 2,
+                    y: (frame.height - iconH) / 2,
+                    width: iconW,
+                    height: iconH
+                )
+            }
+        }
+
+        updateBackground()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        bounds.contains(convert(point, from: superview)) ? self : nil
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingRef { removeTrackingArea(trackingRef) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        trackingRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        updateBackground()
+        onHoverChanged?(source)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        updateBackground()
+        onHoverChanged?(nil)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        isPressed = true
+        updateBackground()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isPressed else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        if isHovered != inside {
+            isHovered = inside
+            updateBackground()
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let wasPressed = isPressed
+        isPressed = false
+        updateBackground()
+        guard wasPressed, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        onSelect?(source.id)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onSelect?(source.id)
+        return true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateBackground()
+    }
+
+    private func updateBackground() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            if self.source.isSelected {
+                let base = NSColor.controlAccentColor
+                let fill: NSColor
+                if self.isPressed {
+                    fill = base.blended(withFraction: 0.14, of: .black) ?? base
+                } else if self.isHovered {
+                    fill = base.blended(withFraction: 0.10, of: .white) ?? base
+                } else {
+                    fill = base
+                }
+                self.layer?.backgroundColor = fill.cgColor
+            } else {
+                let fill: NSColor
+                if self.isPressed {
+                    fill = self.palette.hoverPillColor.withAlphaComponent(min(1.0, self.palette.hoverPillColor.alphaComponent * 1.4))
+                } else if self.isHovered {
+                    fill = self.palette.hoverPillColor
+                } else {
+                    fill = self.palette.subtleWellColor
+                }
+                self.layer?.backgroundColor = fill.cgColor
+            }
+        }
+    }
+}
+
 /// Clean floating ghost icon tracking the cursor smoothly during drag-and-drop
 /// (no heavy opaque box — just the crisp icon with a subtle shadow).
 @MainActor
@@ -1234,7 +1575,7 @@ public final class AlcoveViewController: NSViewController {
         topBarPreviewGroupID = nil
         topBarPreviewIndex = nil
         isInternalReleaseActive = false
-        topDropLabel.stringValue = L10n.t("↓ 拖到此处松手，收纳「\(item.displayLabel)」到壁龛", "↓ Drop here to tuck \(item.displayLabel)")
+        topDropLabel.stringValue = L10n.t("↓ 拖到此处松手，收纳「\(item.displayLabel)」到 Niche", "↓ Drop here to tuck \(item.displayLabel)")
         topDropBanner.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.90).cgColor
         topDropBanner.layer?.borderColor = NSColor.controlAccentColor.cgColor
         topDropLabel.textColor = .white
@@ -1261,8 +1602,8 @@ public final class AlcoveViewController: NSViewController {
         }
         let overPanel = (view.window as? AlcovePanel)?.visibleGlassFrameInScreen.insetBy(dx: -16, dy: -16).contains(screenPoint) ?? false
         topDropLabel.stringValue = overPanel
-            ? L10n.t("✓ 松手即可收纳「\(dragged.displayLabel)」到壁龛", "✓ Release to tuck \(dragged.displayLabel)")
-            : L10n.t("↓ 拖到此处松手，收纳「\(dragged.displayLabel)」到壁龛", "↓ Drop here to tuck \(dragged.displayLabel)")
+            ? L10n.t("✓ 松手即可收纳「\(dragged.displayLabel)」到 Niche", "✓ Release to tuck \(dragged.displayLabel)")
+            : L10n.t("↓ 拖到此处松手，收纳「\(dragged.displayLabel)」到 Niche", "↓ Drop here to tuck \(dragged.displayLabel)")
     }
 
     public func hideTopBarDropInBanner() -> UUID? {
@@ -1349,15 +1690,15 @@ public final class AlcoveViewController: NSViewController {
         permCallout.layer?.borderWidth = 0.75
         permCallout.layer?.borderColor = NSColor.systemOrange.withAlphaComponent(0.42).cgColor
         permCallout.isHidden = true
-        permCalloutLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        permCalloutLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
         permCalloutLabel.textColor = NSColor.labelColor.withAlphaComponent(0.88)
         permCalloutLabel.lineBreakMode = .byTruncatingTail
         permCallout.addSubview(permCalloutLabel)
 
         permCalloutButton.title = L10n.t("授权", "Grant")
         permCalloutButton.bezelStyle = .rounded
-        permCalloutButton.controlSize = .mini
-        permCalloutButton.font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+        permCalloutButton.controlSize = .small
+        permCalloutButton.font = NSFont.systemFont(ofSize: 11, weight: .medium)
         permCalloutButton.target = self
         permCalloutButton.action = #selector(handleNativePermGrantClicked)
         permCallout.addSubview(permCalloutButton)
@@ -1370,15 +1711,15 @@ public final class AlcoveViewController: NSViewController {
         pausedBanner.layer?.borderWidth = 0.75
         pausedBanner.layer?.borderColor = NSColor.systemBlue.withAlphaComponent(0.38).cgColor
         pausedBanner.isHidden = true
-        pausedBannerLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        pausedBannerLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
         pausedBannerLabel.textColor = NSColor.labelColor.withAlphaComponent(0.88)
         pausedBannerLabel.lineBreakMode = .byTruncatingTail
         pausedBanner.addSubview(pausedBannerLabel)
 
         pausedResumeButton.title = L10n.t("恢复", "Resume")
         pausedResumeButton.bezelStyle = .rounded
-        pausedResumeButton.controlSize = .mini
-        pausedResumeButton.font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+        pausedResumeButton.controlSize = .small
+        pausedResumeButton.font = NSFont.systemFont(ofSize: 11, weight: .medium)
         pausedResumeButton.target = self
         pausedResumeButton.action = #selector(handleResumeHidingClicked)
         pausedBanner.addSubview(pausedResumeButton)
@@ -1632,10 +1973,25 @@ public final class AlcoveViewController: NSViewController {
         permCalloutButton.title = L10n.t("授权", "Grant")
         permCallout.isHidden = !showPermCallout
         if showPermCallout {
-            permCallout.frame = NSRect(x: padX, y: topOffset, width: viewportInnerW, height: 30)
-            permCalloutButton.frame = NSRect(x: viewportInnerW - 48, y: 5, width: 42, height: 20)
-            permCalloutLabel.frame = NSRect(x: 8, y: 8, width: viewportInnerW - 60, height: 14)
-            topOffset += 36
+            let bannerH: CGFloat = 32
+            permCallout.frame = NSRect(x: padX, y: topOffset, width: viewportInnerW, height: bannerH)
+            permCalloutButton.sizeToFit()
+            let btnH = max(22, ceil(permCalloutButton.frame.height))
+            let btnW = max(ceil(permCalloutButton.frame.width) + 6, L10n.isChinese ? 48 : 56)
+            permCalloutButton.frame = NSRect(
+                x: viewportInnerW - btnW - 6,
+                y: round((bannerH - btnH) / 2),
+                width: btnW,
+                height: btnH
+            )
+            let lblH = max(15, ceil(permCalloutLabel.fittingSize.height))
+            permCalloutLabel.frame = NSRect(
+                x: 9,
+                y: round((bannerH - lblH) / 2),
+                width: viewportInnerW - btnW - 20,
+                height: lblH
+            )
+            topOffset += bannerH + 6
         }
 
         let showPausedBanner = isPaused && !showTopDrop && !showPermCallout
@@ -1643,11 +1999,25 @@ public final class AlcoveViewController: NSViewController {
         pausedResumeButton.title = L10n.t("恢复", "Resume")
         pausedBanner.isHidden = !showPausedBanner
         if showPausedBanner {
-            pausedBanner.frame = NSRect(x: padX, y: topOffset, width: viewportInnerW, height: 30)
-            let resumeW: CGFloat = L10n.isChinese ? 44 : 54
-            pausedResumeButton.frame = NSRect(x: viewportInnerW - resumeW - 6, y: 5, width: resumeW, height: 20)
-            pausedBannerLabel.frame = NSRect(x: 8, y: 8, width: viewportInnerW - resumeW - 18, height: 14)
-            topOffset += 36
+            let bannerH: CGFloat = 32
+            pausedBanner.frame = NSRect(x: padX, y: topOffset, width: viewportInnerW, height: bannerH)
+            pausedResumeButton.sizeToFit()
+            let btnH = max(22, ceil(pausedResumeButton.frame.height))
+            let resumeW = max(ceil(pausedResumeButton.frame.width) + 6, L10n.isChinese ? 48 : 58)
+            pausedResumeButton.frame = NSRect(
+                x: viewportInnerW - resumeW - 6,
+                y: round((bannerH - btnH) / 2),
+                width: resumeW,
+                height: btnH
+            )
+            let lblH = max(15, ceil(pausedBannerLabel.fittingSize.height))
+            pausedBannerLabel.frame = NSRect(
+                x: 9,
+                y: round((bannerH - lblH) / 2),
+                width: viewportInnerW - resumeW - 20,
+                height: lblH
+            )
+            topOffset += bannerH + 6
         }
 
         // Build Scrollable Content
@@ -1964,54 +2334,37 @@ public final class AlcoveViewController: NSViewController {
 
     private func populateInputSources(startY: CGFloat, padX: CGFloat, innerW: CGFloat, showNames: Bool) -> CGFloat {
         let sources = engine.inputSources.sources
-        var y = startY
-        if showNames {
-            for src in sources {
-                let btn = makeInputSourceButton(src, fullWidth: true, frame: NSRect(x: padX, y: y, width: innerW, height: 26))
-                documentContentView.addSubview(btn)
-                y += 30
+        guard !sources.isEmpty else { return startY }
+        let layout = InputSourcePillLayout.layoutFrames(
+            count: sources.count,
+            startY: startY,
+            padX: padX,
+            availableWidth: innerW,
+            fullWidth: showNames
+        )
+        for (i, src) in sources.enumerated() where i < layout.frames.count {
+            let icon = engine.inputSources.nativeIcon(forSourceID: src.id, preferAppIcon: true, pointSize: showNames ? 19 : 18)
+            let pill = InputSourcePillView(
+                source: src,
+                icon: icon,
+                fullWidth: showNames,
+                palette: legibilityPalette,
+                frame: layout.frames[i]
+            )
+            pill.onSelect = { [weak self] sourceID in
+                self?.handleInputSourceSelected(id: sourceID)
             }
-        } else {
-            let count = max(sources.count, 1)
-            let gap: CGFloat = 6
-            let pillW = floor((innerW - CGFloat(count - 1) * gap) / CGFloat(count))
-            for (i, src) in sources.enumerated() {
-                let frame = NSRect(x: padX + CGFloat(i) * (pillW + gap), y: y, width: pillW, height: 26)
-                let btn = makeInputSourceButton(src, fullWidth: false, frame: frame)
-                documentContentView.addSubview(btn)
+            pill.onHoverChanged = { [weak self] hoveredSource in
+                guard let self else { return }
+                if let hoveredSource {
+                    self.updateFooter(status: L10n.t("输入法 · \(hoveredSource.localizedName)", "Input · \(hoveredSource.localizedName)"))
+                } else if self.activeHoveredTile == nil {
+                    self.updateFooter(status: self.engine.lastStatusMessage)
+                }
             }
-            y += 30
+            documentContentView.addSubview(pill)
         }
-        return y
-    }
-
-    private func makeInputSourceButton(_ src: InputSourceInfo, fullWidth: Bool, frame: NSRect) -> NSButton {
-        let btn = NSButton(frame: frame)
-        btn.isBordered = false
-        btn.wantsLayer = true
-        btn.layer?.cornerRadius = 8
-        btn.layer?.backgroundColor = src.isSelected
-            ? NSColor.controlAccentColor.cgColor
-            : legibilityPalette.subtleWellColor.cgColor
-
-        let title = fullWidth ? "\(src.shortBadge)  \(src.localizedName)" : src.shortBadge
-        var attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: fullWidth ? 11.5 : 11, weight: src.isSelected ? .semibold : .medium),
-            .foregroundColor: src.isSelected ? NSColor.white : legibilityPalette.primaryInk
-        ]
-        if !src.isSelected && legibilityPalette.usesTextHalo {
-            let s = NSShadow()
-            s.shadowColor = legibilityPalette.haloShadowColor
-            s.shadowBlurRadius = legibilityPalette.haloBlurRadius
-            s.shadowOffset = NSSize(width: 0, height: -0.5)
-            attrs[.shadow] = s
-        }
-        btn.attributedTitle = NSAttributedString(string: title, attributes: attrs)
-        btn.toolTip = src.localizedName
-        btn.identifier = NSUserInterfaceItemIdentifier(src.id)
-        btn.target = self
-        btn.action = #selector(handleInputSourceClicked(_:))
-        return btn
+        return layout.endY
     }
 
     private func makeSectionHeader(title: String, count: Int, width: CGFloat) -> NSView {
@@ -2357,7 +2710,7 @@ public final class AlcoveViewController: NSViewController {
                     removingAliases: itemAliases,
                     beforeAliases: beforeAliases
                 )
-                engine.setStatus(L10n.t("已调整壁龛排序", "Updated alcove order"))
+                engine.setStatus(L10n.t("已调整 Niche 排序", "Updated Niche order"))
                 reloadData()
             }
 
@@ -2594,7 +2947,7 @@ public final class AlcoveViewController: NSViewController {
         } else {
             for g in store.groups {
                 let title = store.groups.count == 1
-                    ? L10n.t("收纳到 Niche 壁龛", "Tuck into Niche")
+                    ? L10n.t("收纳到 Niche", "Tuck into Niche")
                     : L10n.t("收纳到「\(L10n.displayGroupName(g.name))」", "Tuck into “\(L10n.displayGroupName(g.name))”")
                 let tuckMI = NSMenuItem(title: title, action: #selector(ctxTuck(_:)), keyEquivalent: "")
                 tuckMI.target = self
@@ -2746,8 +3099,7 @@ public final class AlcoveViewController: NSViewController {
         reloadData()
     }
 
-    @objc private func handleInputSourceClicked(_ sender: NSButton) {
-        guard let id = sender.identifier?.rawValue else { return }
+    private func handleInputSourceSelected(id: String) {
         if engine.inputSources.select(id: id) {
             engine.syncNativeInputSourceIcons()
             if let src = engine.inputSources.sources.first(where: { $0.id == id }) {

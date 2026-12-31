@@ -29,7 +29,7 @@ struct LayoutStoreTests {
         var s = store1.settings
         s.showAppNames = true
         s.gridColumns = 3
-        s.hoverOpenDelayMs = 180
+        s.hoverOpenDelayMs = 250
         s.triggerIconStyle = .drawer
         store1.settings = s
 
@@ -39,7 +39,7 @@ struct LayoutStoreTests {
         #expect(store2.groups.last?.itemKeys == ["org.p0deje.Maccy#0", "com.depthpicture.PixPin#0"])
         #expect(store2.settings.showAppNames == true)
         #expect(store2.settings.gridColumns == 3)
-        #expect(store2.settings.hoverOpenDelayMs == 180)
+        #expect(store2.settings.hoverOpenDelayMs == 250)
         #expect(store2.settings.triggerIconStyle == .drawer)
     }
 
@@ -200,7 +200,7 @@ struct LayoutStoreTests {
         #expect(bothOn.panelBorderEnabled == false)
         #expect(NicheLogoOption.builtIn.count == 9)
         #expect(LogoColorMode.monochrome.displayName == "单色")
-        #expect(GlassThemeStyle.allCases.map(\.displayName) == ["跟随系统", "清透玻璃", "柔雾微透"])
+        #expect(GlassThemeStyle.allCases.map(\.displayName) == ["跟随系统", "纸感", "玻璃", "纯色"])
         #expect(GridColumnLayoutMode.allCases.map(\.displayName) == ["3 列", "4 列", "5 列", "一行", "自定义"])
 
         // Input Method (`com.apple.TextInputMenuAgent`) must be a first-class manageable item with friendly label
@@ -488,11 +488,12 @@ struct LayoutStoreTests {
         store.settings = s
         #expect(L10n.currentLanguage == .en)
         #expect(L10n.isChinese == false)
-        #expect(GlassThemeStyle.allCases.map(\.displayName) == ["Follow System", "Clear Glass", "Soft Matte"])
+        #expect(GlassThemeStyle.allCases.map(\.displayName) == ["System", "Paper", "Glass", "Solid"])
         #expect(GridColumnLayoutMode.allCases.map(\.displayName) == ["3 Cols", "4 Cols", "5 Cols", "1 Row", "Custom"])
         #expect(LogoColorMode.monochrome.displayName == "Monochrome")
         #expect(NicheLogoOption.builtIn.first?.displayName == "Peek")
-        #expect(L10n.displayGroupName("壁龛收纳") == "Alcove")
+        #expect(L10n.displayGroupName("Niche收纳") == "Niche")
+        #expect(L10n.displayGroupName("壁龛收纳") == "Niche")
         #expect(L10n.displayGroupName("常驻后台") == "Background")
         #expect(L10n.displayGroupName("Custom Group") == "Custom Group")
 
@@ -521,8 +522,10 @@ struct LayoutStoreTests {
         zh.appLanguage = .zhHans
         reloaded.settings = zh
         #expect(L10n.isChinese == true)
-        #expect(GlassThemeStyle.allCases.map(\.displayName) == ["跟随系统", "清透玻璃", "柔雾微透"])
-        #expect(L10n.displayGroupName("Alcove") == "壁龛收纳")
+        #expect(GlassThemeStyle.allCases.map(\.displayName) == ["跟随系统", "纸感", "玻璃", "纯色"])
+        #expect(L10n.displayGroupName("Niche") == "Niche收纳")
+        #expect(L10n.displayGroupName("壁龛收纳") == "Niche收纳")
+        #expect(L10n.displayGroupName("Alcove") == "Niche收纳")
         #expect(ime.displayLabel == "输入法")
     }
 
@@ -1290,5 +1293,178 @@ struct LayoutStoreTests {
         #expect(updater.dismissedBannerTag == nil)
         #expect(observerACount == 1 && observerBCount == 2)
         updater.removeStateObserver(tokenB)
+    }
+
+    @Test("InputSourcePillLayout adapts rows and leading-character labels across 3/4/5-col and List widths")
+    func inputSourcePillLayoutAndAdaptivePrefix() throws {
+        // 5-col width (280pt) with 2 IMEs -> 1 row of two generous ~137pt pills
+        let twoWide = InputSourcePillLayout.layoutFrames(count: 2, startY: 10, padX: 16, availableWidth: 280, fullWidth: false)
+        #expect(twoWide.frames.count == 2)
+        #expect(twoWide.frames[0].minY == twoWide.frames[1].minY)
+        #expect(twoWide.frames[0].width == 137)
+
+        // 3-col width (172pt) with 3 IMEs -> still 1 clean row (~53pt each), while 4 IMEs wrap evenly to 2×2 (~83pt each)
+        let threeNarrow = InputSourcePillLayout.layoutFrames(count: 3, startY: 10, padX: 16, availableWidth: 172, fullWidth: false)
+        #expect(threeNarrow.frames.count == 3)
+        #expect(Set(threeNarrow.frames.map(\.minY)).count == 1)
+        #expect(threeNarrow.frames[0].width >= InputSourcePillLayout.minGridPillWidth)
+
+        let fourNarrow = InputSourcePillLayout.layoutFrames(count: 4, startY: 10, padX: 16, availableWidth: 172, fullWidth: false)
+        #expect(fourNarrow.frames.count == 4)
+        #expect(Set(fourNarrow.frames.map(\.minY)).count == 2)
+        #expect(fourNarrow.frames[0].width == 83)
+        #expect(fourNarrow.frames[2].width == 83)
+
+        // List mode -> 1 full-width pill per row
+        let listLayout = InputSourcePillLayout.layoutFrames(count: 3, startY: 0, padX: 16, availableWidth: 240, fullWidth: true)
+        #expect(listLayout.frames.count == 3)
+        #expect(listLayout.frames.allSatisfy { $0.width == 240 })
+        #expect(Set(listLayout.frames.map(\.minY)).count == 3)
+
+        // Adaptive prefix fitting across wide, medium, narrow, and ultra-tight widths
+        let font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        // Wide pill fits full localized name cleanly
+        #expect(InputSourcePillLayout.fittedLabel(for: "简体拼音", font: font, maxWidth: 100) == "简体拼音")
+        #expect(InputSourcePillLayout.fittedLabel(for: "微信输入法", font: font, maxWidth: 100) == "微信输入法")
+        #expect(InputSourcePillLayout.fittedLabel(for: "ABC", font: font, maxWidth: 40) == "ABC")
+
+        // Medium width (40pt) fits >= 2 chars + ellipsis (e.g. "微信输…" or "微信…")
+        let med = try #require(InputSourcePillLayout.fittedLabel(for: "微信输入法", font: font, maxWidth: 40))
+        #expect(med.hasPrefix("微信") && med.hasSuffix("…"))
+
+        // Tight 3-col pill (~24pt text area) keeps 2 clear distinguishing Chinese chars without wasting space on "…"
+        let tightA = try #require(InputSourcePillLayout.fittedLabel(for: "简体拼音", font: font, maxWidth: 24))
+        let tightB = try #require(InputSourcePillLayout.fittedLabel(for: "微信输入法", font: font, maxWidth: 24))
+        #expect(tightA == "简体")
+        #expect(tightB == "微信")
+        #expect(tightA != tightB)
+
+        // Ultra-tiny width (<10pt) returns nil so pill renders icon-only cleanly
+        #expect(InputSourcePillLayout.fittedLabel(for: "简体拼音", font: font, maxWidth: 6) == nil)
+    }
+
+    @Test("ProtectionOverrideLogic parses DisplayInUseState, merges hidden clients safely, filters taps, and settings decode defaults")
+    func protectionOverrideLogicAndSettingsDefaults() throws {
+        // 1. Identity key normalization
+        #expect(ProtectionOverrideLogic.normalizeIdentityKey("bundle:dev.niche.app") == "dev.niche.app")
+        #expect(ProtectionOverrideLogic.normalizeIdentityKey("path:/usr/local/bin/tool") == "/usr/local/bin/tool")
+        #expect(ProtectionOverrideLogic.normalizeIdentityKey("com.example.raw") == "com.example.raw")
+
+        // 2. Binary plist DisplayInUseState parsing & deduplication
+        let plistObj: [String: Any] = [
+            "version": 1,
+            "clients": [
+                ["client": ["identityKey": "bundle:dev.niche.app", "displayName": "Niche"]],
+                ["client": ["identityKey": "bundle:com.depthpicture.PixPin", "displayName": "PixPin"]],
+                ["client": ["identityKey": "bundle:dev.niche.app", "displayName": "Niche Duplicate"]],
+                ["client": ["identityKey": "path:/opt/helper"]]
+            ]
+        ]
+        let rawData = try PropertyListSerialization.data(fromPropertyList: plistObj, format: .binary, options: 0)
+        let parsed = ProtectionOverrideLogic.parseDisplayInUseState(rawData)
+        #expect(parsed.map(\.id) == ["dev.niche.app", "com.depthpicture.PixPin", "/opt/helper"])
+        #expect(parsed[0].displayName == "Niche")
+        #expect(parsed[2].displayName == "/opt/helper")
+        #expect(ProtectionOverrideLogic.parseDisplayInUseState(nil).isEmpty)
+
+        // 3. Preserving user-hidden order & selective restore
+        let initial = ["com.user.alreadyHidden", "com.user.alreadyHidden", ""]
+        let afterHide = ProtectionOverrideLogic.updatedHiddenClients(
+            initial,
+            ids: ["dev.niche.app", "com.user.alreadyHidden", "com.depthpicture.PixPin"],
+            hidden: true
+        )
+        #expect(afterHide == ["com.user.alreadyHidden", "dev.niche.app", "com.depthpicture.PixPin"])
+        let afterRestore = ProtectionOverrideLogic.updatedHiddenClients(
+            afterHide,
+            ids: ["dev.niche.app", "com.depthpicture.PixPin"],
+            hidden: false
+        )
+        #expect(afterRestore == ["com.user.alreadyHidden"])
+
+        // 4. Modifying CGEventTap owner filter (enabled defaultTap third-party only)
+        let owners = ProtectionOverrideLogic.filterModifyingTapOwners(
+            [
+                (enabled: true, isDefaultTap: true, pid: 10),
+                (enabled: false, isDefaultTap: true, pid: 11),
+                (enabled: true, isDefaultTap: false, pid: 12),
+                (enabled: true, isDefaultTap: true, pid: 13),
+                (enabled: true, isDefaultTap: true, pid: 14),
+                (enabled: true, isDefaultTap: true, pid: 10)
+            ],
+            excludingBundleID: "dev.niche.app"
+        ) { pid in
+            switch pid {
+            case 10: return "com.depthpicture.PixPin"
+            case 11: return "com.disabled.app"
+            case 12: return "com.listenOnly.app"
+            case 13: return "com.apple.SystemUIServer"
+            case 14: return "dev.niche.app"
+            default: return nil
+            }
+        }
+        #expect(owners == ["com.depthpicture.PixPin"])
+
+        // 5. Backward-compatible NicheSettings decoding & persistence
+        let legacyJSON = Data(#"{"gridColumns":4,"hoverTriggerEnabled":true}"#.utf8)
+        let decoded = try JSONDecoder().decode(NicheSettings.self, from: legacyJSON)
+        #expect(decoded.hideProtectionOverrideLiveActivity == false)
+        #expect(decoded.hideProtectionOverrideFallbackIcon == false)
+        #expect(decoded.minimalSettingsIcons == false)
+        #expect(decoded.appearanceMode == .system)
+        #expect(decoded.hoverOpenDelayMs == 400)
+        #expect(NicheSettings(hoverOpenDelayMs: 50).hoverOpenDelayMs == 200)
+        #expect(NicheSettings(hoverOpenDelayMs: 850).hoverOpenDelayMs == 850)
+        #expect(NicheSettings(hoverOpenDelayMs: 1200).hoverOpenDelayMs == 900)
+
+        let (dir, url) = try makeTempStorage()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = LayoutStore(storageURL: url)
+        var s = store.settings
+        s.hideProtectionOverrideLiveActivity = true
+        s.hideProtectionOverrideFallbackIcon = true
+        s.minimalSettingsIcons = true
+        s.appearanceMode = .dark
+        store.settings = s
+
+        let reloaded = LayoutStore(storageURL: url)
+        #expect(reloaded.settings.hideProtectionOverrideLiveActivity == true)
+        #expect(reloaded.settings.hideProtectionOverrideFallbackIcon == true)
+        #expect(reloaded.settings.minimalSettingsIcons == true)
+        #expect(reloaded.settings.appearanceMode == .dark)
+        // 6. Trigger icon exclusion prevents 2nd-click close-then-reopen race, and Auto frost enforces a readability floor
+        let panelHit = NSRect(x: 1200, y: 600, width: 320, height: 340)
+        let triggerRect = CGRect(x: 1350, y: 954, width: 28, height: 24)
+        #expect(!AlcovePanel.shouldDismissForOutsideClick(at: NSPoint(x: 1364, y: 966), activeHitRect: panelHit, triggerExclusionRect: triggerRect))
+        #expect(!AlcovePanel.shouldDismissForOutsideClick(at: NSPoint(x: 1250, y: 700), activeHitRect: panelHit, triggerExclusionRect: triggerRect))
+        #expect(AlcovePanel.shouldDismissForOutsideClick(at: NSPoint(x: 800, y: 500), activeHitRect: panelHit, triggerExclusionRect: triggerRect))
+
+        let lightFloor = SystemGlassEnvironment.clampedAutoVeilAlpha(systemTint: 0.0, isDark: false)
+        let lightMax = SystemGlassEnvironment.clampedAutoVeilAlpha(systemTint: 1.0, isDark: false)
+        let darkFloor = SystemGlassEnvironment.clampedAutoVeilAlpha(systemTint: 0.0, isDark: true)
+        #expect(lightFloor >= 0.25 && lightFloor < lightMax)
+        #expect(darkFloor >= 0.25)
+
+        // 7. Right-click suppresses hover-open until cursor exits trigger; new `.glass` material round-trips cleanly
+        #expect(TriggerController.shouldAllowHoverOpen(
+            hoverEnabled: true, isPanelOpen: false, isDragSuspended: false,
+            isRightClickMenuActive: false, isHoverSuppressedUntilExit: false, isRightMouseButtonPressed: false
+        ))
+        #expect(!TriggerController.shouldAllowHoverOpen(
+            hoverEnabled: true, isPanelOpen: false, isDragSuspended: false,
+            isRightClickMenuActive: true, isHoverSuppressedUntilExit: false, isRightMouseButtonPressed: false
+        ))
+        #expect(!TriggerController.shouldAllowHoverOpen(
+            hoverEnabled: true, isPanelOpen: false, isDragSuspended: false,
+            isRightClickMenuActive: false, isHoverSuppressedUntilExit: true, isRightMouseButtonPressed: false
+        ))
+        #expect(!TriggerController.shouldAllowHoverOpen(
+            hoverEnabled: true, isPanelOpen: false, isDragSuspended: false,
+            isRightClickMenuActive: false, isHoverSuppressedUntilExit: false, isRightMouseButtonPressed: true
+        ))
+
+        let glassJSON = Data(#"{"glassTheme":"glass"}"#.utf8)
+        let glassDecoded = try JSONDecoder().decode(NicheSettings.self, from: glassJSON)
+        #expect(glassDecoded.glassTheme == .glass)
     }
 }

@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isTopBarDragActive = false
     private var didAutoOpenForTopBarDrag = false
     private var isRestartingNiche = false
+    private var lastAppliedProtectionFlags: (liveActivity: Bool, fallback: Bool)?
+    private var lastAppliedBadgeFlags: (dock: Bool, dot: Bool)?
 
     init(runSelfTest: Bool) {
         self.runSelfTest = runSelfTest
@@ -36,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         store = LayoutStore()
+        NSApp.appearance = store.settings.appearanceMode.nsAppearance
         engine = MenuBarEngine(store: store)
         updater = GitHubReleaseUpdater(store: store)
         alcoveVC = AlcoveViewController(engine: engine, store: store)
@@ -117,6 +120,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         panel.onDismissRequested = { [weak self] in
             self?.closeAlcove()
+        }
+        panel.triggerExclusionFrameProvider = { [weak self] in
+            self?.engine.hider.triggerFrameAppKit
         }
         panel.onLegibilityPaletteChanged = { [weak self] palette in
             self?.alcoveVC.applyLegibilityPalette(palette)
@@ -244,14 +250,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func applyTriggerSettings() {
         let s = store.settings
+        let targetAppearanceName = s.appearanceMode.nsAppearance?.name
+        if NSApp.appearance?.name != targetAppearanceName {
+            NSApp.appearance = s.appearanceMode.nsAppearance
+        }
         triggerController.hoverEnabled = s.hoverTriggerEnabled
         triggerController.hoverOpenDelay = Double(s.hoverOpenDelayMs) / 1000.0
         triggerController.scrollGestureEnabled = s.scrollGestureEnabled
         dragCoordinator.isEnabled = s.cmdDragAutoOpenEnabled
         engine.hider.logoConfig = s.logoConfig
-        engine.applyBadgeSettings()
+
+        let badgeFlags = (s.showDockBadges, s.showTriggerBadgeDot)
+        if lastAppliedBadgeFlags.map({ $0 != badgeFlags }) ?? true {
+            lastAppliedBadgeFlags = badgeFlags
+            engine.applyBadgeSettings()
+        }
+
+        if !runSelfTest {
+            let protFlags = (s.hideProtectionOverrideLiveActivity, s.hideProtectionOverrideFallbackIcon)
+            if lastAppliedProtectionFlags.map({ $0 != protFlags }) ?? true {
+                lastAppliedProtectionFlags = protFlags
+                engine.applyProtectionOverrideSettings()
+            }
+        }
+
         panel.applyGlassTheme(s.glassTheme)
         panel.applyPanelChrome(borderEnabled: s.panelBorderEnabled, shadowEnabled: s.panelShadowEnabled)
+        alcoveVC.applyLegibilityPalette(panel.currentLegibilityPalette())
+        if panel.isVisible {
+            alcoveVC.reloadData()
+        }
         if !runSelfTest {
             updater.applyAutoUpdateSetting(s.autoUpdateEnabled)
         }
@@ -320,12 +348,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showTriggerContextMenu() {
+        triggerController.suppressHoverUntilTriggerExit()
+        triggerController.isRightClickMenuActive = true
+        defer {
+            triggerController.isRightClickMenuActive = false
+            triggerController.suppressHoverUntilTriggerExit()
+        }
         let menu = NSMenu()
         if case .readyToInstall(let release, _, _) = updater.state {
             menu.addItem(withTitle: L10n.t("重启以更新至 \(release.tagName)…", "Restart to Update to \(release.tagName)…"), action: #selector(menuInstallReadyUpdate), keyEquivalent: "")
             menu.addItem(.separator())
         }
-        menu.addItem(withTitle: panel.isEffectivelyVisible ? L10n.t("收起壁龛", "Hide Niche Alcove") : L10n.t("展开 Niche 壁龛", "Open Niche Alcove"), action: #selector(menuToggleAlcove), keyEquivalent: "")
+        menu.addItem(withTitle: panel.isEffectivelyVisible ? L10n.t("收起 Niche 面板", "Hide Niche Panel") : L10n.t("展开 Niche 面板", "Open Niche Panel"), action: #selector(menuToggleAlcove), keyEquivalent: "")
         let pauseItem = NSMenuItem(
             title: engine.isHidingPaused
                 ? L10n.t("恢复隐藏收纳", "Resume Hiding")
@@ -451,7 +485,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             wc.onSettingsChanged = { [weak self] in
                 guard let self else { return }
                 self.applyTriggerSettings()
-                self.alcoveVC.reloadData()
+                if self.panel.isVisible {
+                    self.alcoveVC.reloadData()
+                }
             }
             wc.onLaunchAtLoginToggled = { [weak self] enabled in
                 self?.applyLaunchAtLogin(enabled)
@@ -487,7 +523,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             borderEnabled: store.settings.panelBorderEnabled,
             shadowEnabled: store.settings.panelShadowEnabled
         )
-        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.2.0"
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.3.0"
         print("========== Niche v\(ver) Native macOS 27 Self-Test ==========")
         print("OS: \(ProcessInfo.processInfo.operatingSystemVersionString)")
         print("Backend: \(engine.backend.backendName)")
@@ -530,6 +566,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         print("[DragCoordinator] usingCGEventTap=\(dragCoordinator.isUsingEventTap)")
         dragCoordinator.stop()
         print("[Permissions] AX=\(AXDiscoveryService.isAccessibilityTrusted) | NativeHider=\(engine.nativeHider.hasAccess) | ScreenRecording=\(LiveIconCapture.hasScreenRecordingPermission)")
+        print("[ProtectionOverride] Supported=\(ProtectionOverrideHider.isSupportedOnCurrentOS) | WriteAccess=\(engine.protectionOverrideHider.hasWriteAccess) | ActiveClients=\(engine.protectionOverrideHider.liveDetectedClientCount())")
 
         // Render both Grid and List Pure AppKit Liquid Glass views
         alcoveVC.reloadData()

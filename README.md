@@ -4,7 +4,7 @@
 
 # Niche
 
-**A quiet, restrained alcove for your always-on macOS menu bar apps.**
+**A quiet, restrained niche for your always-on macOS menu bar apps.**
 
 Ultra-lightweight, pure AppKit menu bar manager with native Liquid Glass (macOS 15 Sequoia – macOS 27 Golden Gate).
 
@@ -50,12 +50,12 @@ Ultra-lightweight, pure AppKit menu bar manager with native Liquid Glass (macOS 
   <table>
     <tr>
       <td align="center" width="50%">
-        <img src="assets/screenshots/alcove-light.png" alt="Niche Floating Liquid Glass Alcove (Light)" width="100%" /><br />
-        <sub><strong>Liquid Glass Alcove · Light</strong> (Unread badges &amp; header update pill)</sub>
+        <img src="assets/screenshots/alcove-light.png" alt="Niche Floating Liquid Glass Panel (Light)" width="100%" /><br />
+        <sub><strong>Liquid Glass Panel · Light</strong> (Unread badges &amp; header update pill)</sub>
       </td>
       <td align="center" width="50%">
-        <img src="assets/screenshots/alcove-dark.png" alt="Niche Floating Liquid Glass Alcove (Dark)" width="100%" /><br />
-        <sub><strong>Liquid Glass Alcove · Dark</strong></sub>
+        <img src="assets/screenshots/alcove-dark.png" alt="Niche Floating Liquid Glass Panel (Dark)" width="100%" /><br />
+        <sub><strong>Liquid Glass Panel · Dark</strong></sub>
       </td>
     </tr>
     <tr>
@@ -79,7 +79,7 @@ Your macOS menu bar quickly fills up with input methods, screenshot tools, displ
 
 **Niche** is built to stay native, quiet, and feather-light:
 
-- **One single icon** in the top menu bar — click to drop down the clean Alcove panel, completely clear of the MacBook camera notch.
+- **One single icon** in the top menu bar — click to drop down the clean Niche panel, completely clear of the MacBook camera notch.
 - **100% Pure AppKit** — zero Electron, zero resident SwiftUI rendering overhead, ~2 MB DMG installer, and ~20 MB typical resident memory.
 
 ---
@@ -146,7 +146,7 @@ Niche is **100% local-first** with zero analytics, telemetry, or data collection
 | **Screen Recording** | Optional | Samples backdrop brightness behind Clear Glass to keep labels legible. Processed strictly on-device — never saved or uploaded. |
 
 > [!TIP]
-> If clicks inside the alcove do not respond after updating an ad-hoc signed build, open **Niche Settings → Permissions** and re-toggle **Accessibility** for the new binary.
+> If clicks inside the Niche panel do not respond after updating an ad-hoc signed build, open **Niche Settings → Permissions** and re-toggle **Accessibility** for the new binary.
 
 ---
 
@@ -197,7 +197,7 @@ Niche/
 ├── Sources/
 │   ├── NicheCore/            # Models, grouping, atomic JSON store, ControlCenter plist codec, GitHub release model
 │   ├── NicheMenuBarEngine/   # Native hiding (macOS 27+), AX discovery, menu mirroring, TIS input bridge, auto-updater
-│   ├── NicheUI/              # Pure AppKit Liquid Glass alcove panel, floating icon grid/list, 6-tab Settings window
+│   ├── NicheUI/              # Pure AppKit Liquid Glass panel, floating icon grid/list, 6-tab Settings window
 │   └── NicheApp/             # App lifecycle, login item management, and --self-test harness
 ├── Tests/
 │   └── NicheCoreTests/       # Swift Testing unit & interaction test suite
@@ -209,7 +209,7 @@ Niche/
 
 ## 🗺️ Roadmap
 
-- [x] Single-icon menu bar alcove with Liquid Glass materials
+- [x] Single-icon menu bar panel with Liquid Glass materials
 - [x] Native zero-simulation hiding on macOS 27+ & fallback for macOS 15–26
 - [x] In-place AX menu mirroring & first-class input method switching
 - [x] Two-way `⌘`+Drag organization & custom groups

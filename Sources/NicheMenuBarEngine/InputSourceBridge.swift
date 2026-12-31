@@ -2,6 +2,83 @@ import AppKit
 import Carbon
 import Foundation
 import NicheCore
+import ObjectiveC
+
+/// Safely loads macOS's exact native menu bar input-source icons (`[A]`, `[拼]`, etc.) directly
+/// from Apple's `TextInputMenuUI.framework` (`InputSource`), matching the system menu bar and
+/// input menu pixel-for-pixel. Falls back cleanly to `nil` if unavailable on any OS version.
+@MainActor
+private enum NativeTextInputMenuIconLoader {
+    private static let loaded: Bool = {
+        dlopen("/System/Library/PrivateFrameworks/TextInputMenuUI.framework/TextInputMenuUI", RTLD_NOW) != nil
+    }()
+
+    private static let selFactory = NSSelectorFromString("inputSourceWithInputSourceID:andOwner:")
+    private static let selNewIcon = NSSelectorFromString("newIcon")
+    private static let selPrimaryLabel = NSSelectorFromString("primaryIconLabel")
+    private static let selSecondaryLabel = NSSelectorFromString("secondaryIconLabel")
+    private static let selRenderBadge = NSSelectorFromString(
+        "iconWithPrimaryLabel:secondaryLabel:size:cornerRadius:padding:scale:backgroundColor:compositingOperation:"
+    )
+
+    private typealias RenderBadgeIMP = @convention(c) (
+        AnyObject, Selector, AnyObject?, AnyObject?,
+        CGSize, CGSize, CGSize, CGFloat, NSColor?, UInt
+    ) -> Unmanaged<NSImage>?
+
+    /// Returns Apple's exact native menu bar template glyph (`22×16`, `isTemplate = true`) for
+    /// system keyboard layouts (`ABC` → `[A]`) and built-in input methods (`简体拼音` → `[拼]`).
+    static func menuBarGlyph(forSourceID sourceID: String) -> NSImage? {
+        guard loaded,
+              let cls = NSClassFromString("InputSource") as? NSObject.Type,
+              (cls as AnyObject).responds(to: selFactory),
+              let inst = (cls as AnyObject).perform(selFactory, with: sourceID, with: nil)?.takeUnretainedValue() as? NSObject else {
+            return nil
+        }
+
+        // 1. Prefer Apple's native template `newIcon` directly when it is already a crisp menu bar
+        //    template glyph (e.g. `简体拼音` `[拼]`, third-party menu glyphs).
+        if inst.responds(to: selNewIcon),
+           let rawIcon = inst.perform(selNewIcon)?.takeUnretainedValue() as? NSImage,
+           rawIcon.isTemplate,
+           rawIcon.size.width > 0, rawIcon.size.height > 0 {
+            let copy = (rawIcon.copy() as? NSImage) ?? rawIcon
+            copy.isTemplate = true
+            return copy
+        }
+
+        // 2. For Apple keyboard layouts whose legacy IconRef is the old gray keyboard (e.g. `ABC`),
+        //    invoke Apple's own `TextInputMenuUI` pill-badge renderer using `primaryIconLabel` ("A").
+        if inst.responds(to: selPrimaryLabel),
+           let primary = inst.perform(selPrimaryLabel)?.takeUnretainedValue(),
+           let method = class_getClassMethod(cls, selRenderBadge) {
+            let secondary = inst.responds(to: selSecondaryLabel)
+                ? inst.perform(selSecondaryLabel)?.takeUnretainedValue()
+                : nil
+            let imp = unsafeBitCast(method_getImplementation(method), to: RenderBadgeIMP.self)
+            let logicalSize = CGSize(width: 22, height: 16)
+            if let rendered = imp(
+                cls,
+                selRenderBadge,
+                primary,
+                secondary,
+                logicalSize,
+                CGSize(width: 4.5, height: 4.5),
+                CGSize(width: 4.2, height: 3.0),
+                2.0,
+                NSColor.black,
+                NSCompositingOperation.destinationOut.rawValue
+            )?.takeUnretainedValue() {
+                let copy = (rendered.copy() as? NSImage) ?? rendered
+                copy.size = NSSize(width: logicalSize.width, height: logicalSize.height)
+                copy.isTemplate = true
+                return copy
+            }
+        }
+
+        return nil
+    }
+}
 
 @MainActor
 public final class InputSourceBridge {
@@ -94,41 +171,70 @@ public final class InputSourceBridge {
 
         var resolved: NSImage?
 
-        // 1. In App Color mode, prefer the real third-party IME .app bundle icon (e.g. Chatterfly.app)
-        if preferAppIcon,
-           let bidPtr = TISGetInputSourceProperty(tis, kTISPropertyBundleID) {
-            let bid = Unmanaged<CFString>.fromOpaque(bidPtr).takeUnretainedValue() as String
-            if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid),
-               !appURL.path.hasPrefix("/System/Library/Input Methods/") {
-                let rawApp = NSWorkspace.shared.icon(forFile: appURL.path)
+        // 1. In App Color mode, prefer the real third-party IME .app bundle icon
+        //    (checks both LaunchServices bundle lookup AND enclosing `.app` of `kTISPropertyIconImageURL`
+        //    so IMEs installed in `/Library/Input Methods` or `~/Library/Input Methods` always resolve).
+        if preferAppIcon {
+            var thirdPartyAppPath: String?
+            if let bidPtr = TISGetInputSourceProperty(tis, kTISPropertyBundleID) {
+                let bid = Unmanaged<CFString>.fromOpaque(bidPtr).takeUnretainedValue() as String
+                if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid),
+                   !appURL.path.hasPrefix("/System/Library/Input Methods/") {
+                    thirdPartyAppPath = appURL.path
+                }
+            }
+            if thirdPartyAppPath == nil,
+               let urlPtr = TISGetInputSourceProperty(tis, kTISPropertyIconImageURL) {
+                let iconPath = (Unmanaged<CFURL>.fromOpaque(urlPtr).takeUnretainedValue() as URL).path
+                if !iconPath.hasPrefix("/System/Library/Input Methods/"),
+                   let enclosingPath = ControlCenterPlistCodec.enclosingAppInfo(forAppPath: iconPath)?.appPath {
+                    thirdPartyAppPath = enclosingPath
+                }
+            }
+            if let appPath = thirdPartyAppPath {
+                let rawApp = NSWorkspace.shared.icon(forFile: appPath)
                 resolved = Self.rasterize(rawApp, pointSize: NSSize(width: pointSize, height: pointSize), makeTemplateIfSingleInkMask: false)
             }
         }
 
-        // 2. Native menu bar icon file (`kTISPropertyIconImageURL`, e.g. menubarpinyin.pdf / pinyin.tiff)
+        // 2. Built-in macOS system input sources (e.g. `ABC` -> `[A]`, `简体拼音` -> `[拼]`):
+        //    load Apple's exact native menu bar template badge from `TextInputMenuUI.framework`
+        //    so it matches macOS's menu bar and input menu pixel-for-pixel (no extra white frame!).
+        if resolved == nil,
+           let nativeMenuGlyph = NativeTextInputMenuIconLoader.menuBarGlyph(forSourceID: sourceID) {
+            if preferAppIcon && pointSize > 22 {
+                // Larger 30pt icon-grid tile: scale proportionally to fit cleanly alongside app icons
+                let targetW = min(pointSize, 26)
+                let targetH = round(targetW * (nativeMenuGlyph.size.height / max(1, nativeMenuGlyph.size.width)))
+                let scaled = (nativeMenuGlyph.copy() as? NSImage) ?? nativeMenuGlyph
+                scaled.size = NSSize(width: targetW, height: targetH)
+                scaled.isTemplate = true
+                resolved = scaled
+            } else {
+                resolved = nativeMenuGlyph
+            }
+        }
+
+        // 3. Fallback: native menu bar icon file (`kTISPropertyIconImageURL`, e.g. menubarpinyin.pdf / pinyin.tiff)
         if resolved == nil,
            let urlPtr = TISGetInputSourceProperty(tis, kTISPropertyIconImageURL) {
             let url = Unmanaged<CFURL>.fromOpaque(urlPtr).takeUnretainedValue() as URL
             if let fileImg = NSImage(contentsOf: url) {
-                if preferAppIcon {
-                    resolved = Self.renderAlcoveInputBadge(fromNativeGlyph: fileImg, pointSize: pointSize)
-                } else {
-                    let glyphSide = min(pointSize, 20)
-                    resolved = Self.rasterize(
-                        fileImg,
-                        pointSize: NSSize(width: glyphSide, height: glyphSide),
-                        makeTemplateIfSingleInkMask: true
-                    )
-                }
+                let glyphSide = min(pointSize, 20)
+                resolved = Self.rasterize(
+                    fileImg,
+                    pointSize: NSSize(width: glyphSide, height: glyphSide),
+                    makeTemplateIfSingleInkMask: true
+                )
             }
         }
 
-        // 3. Native HIToolbox `kTISPropertyIconRef` (e.g. Apple's real native ABC keyboard icon)
+        // 4. Fallback: native HIToolbox `kTISPropertyIconRef`
         if resolved == nil,
            let iconRefPtr = TISGetInputSourceProperty(tis, kTISPropertyIconRef) {
             let iconRef = IconRef(iconRefPtr)
             if preferAppIcon {
-                if let rawRef = Self.renderIconRef(iconRef, pointSize: NSSize(width: 22, height: 22), makeTemplateIfSingleInkMask: false) {
+                if let rawRef = Self.renderIconRef(iconRef, pointSize: NSSize(width: 32, height: 32), makeTemplateIfSingleInkMask: false) {
                     resolved = Self.renderAlcoveInputBadge(fromNativeGlyph: rawRef, pointSize: pointSize)
                 }
             } else {
@@ -188,48 +294,68 @@ public final class InputSourceBridge {
         }
         rep.size = size
 
-        let glyphCG = rasterize(glyph, pointSize: NSSize(width: 22, height: 22), makeTemplateIfSingleInkMask: false)
+        let glyphCG = rasterize(glyph, pointSize: NSSize(width: 32, height: 32), makeTemplateIfSingleInkMask: false)
             .cgImage(forProposedRect: nil, context: nil, hints: nil)
         let isSolidSingleInk = glyphCG.map(isSingleInkAlphaMask) ?? false
+        let trimmedCG = glyphCG.flatMap(alphaTrimmedCGImage) ?? glyphCG
 
         NSGraphicsContext.saveGraphicsState()
         if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
             NSGraphicsContext.current = ctx
             ctx.imageInterpolation = .high
 
-            let rect = NSRect(origin: .zero, size: size).insetBy(dx: 1.5, dy: 1.5)
+            // Match macOS 27 full-bleed app icon optical footprint at pill sizes (18pt)
+            // while keeping classic alcove tile margins at 28-30pt.
+            let inset: CGFloat = pointSize <= 22 ? 0.5 : min(1.5, pointSize * 0.05)
+            let rect = NSRect(origin: .zero, size: size).insetBy(dx: inset, dy: inset)
             let squircle = NSBezierPath(roundedRect: rect, xRadius: rect.width * 0.23, yRadius: rect.height * 0.23)
 
             // Crisp soft porcelain squircle matching native macOS Light/Dark app icons
             if let grad = NSGradient(
-                starting: NSColor(srgbRed: 0.985, green: 0.987, blue: 0.994, alpha: 1.0),
-                ending: NSColor(srgbRed: 0.915, green: 0.922, blue: 0.942, alpha: 1.0)
+                starting: NSColor(srgbRed: 0.99, green: 0.992, blue: 0.998, alpha: 1.0),
+                ending: NSColor(srgbRed: 0.92, green: 0.928, blue: 0.946, alpha: 1.0)
             ) {
                 grad.draw(in: squircle, angle: -90)
             }
-            NSColor.black.withAlphaComponent(0.11).setStroke()
+            NSColor.black.withAlphaComponent(0.14).setStroke()
             squircle.lineWidth = 0.75
             squircle.stroke()
 
-            let insetSide = rect.width * 0.74
-            let drawRect = NSRect(
-                x: rect.midX - insetSide / 2,
-                y: rect.midY - insetSide / 2,
-                width: insetSide,
-                height: insetSide
-            )
-            if isSolidSingleInk, let cg = glyphCG {
+            let maxBoxSide = rect.width * (isSolidSingleInk ? 0.80 : 0.84)
+            let drawRect: NSRect
+            if let srcCG = trimmedCG, srcCG.width > 0, srcCG.height > 0 {
+                let aspect = CGFloat(srcCG.width) / CGFloat(srcCG.height)
+                let drawW = aspect >= 1 ? maxBoxSide : maxBoxSide * aspect
+                let drawH = aspect >= 1 ? maxBoxSide / aspect : maxBoxSide
+                drawRect = NSRect(
+                    x: rect.midX - drawW / 2,
+                    y: rect.midY - drawH / 2,
+                    width: drawW,
+                    height: drawH
+                )
+            } else {
+                drawRect = NSRect(
+                    x: rect.midX - maxBoxSide / 2,
+                    y: rect.midY - maxBoxSide / 2,
+                    width: maxBoxSide,
+                    height: maxBoxSide
+                )
+            }
+
+            if isSolidSingleInk, let cg = trimmedCG {
                 // Draw single-ink Apple alpha mask (e.g. `pinyin.tiff`) in refined slate-charcoal ink
                 // instead of harsh solid pure black, keeping the `拼` cutout razor-sharp!
                 let cgCtx = ctx.cgContext
                 cgCtx.saveGState()
                 cgCtx.clip(to: drawRect, mask: cg)
-                cgCtx.setFillColor(NSColor(srgbRed: 0.16, green: 0.18, blue: 0.23, alpha: 0.92).cgColor)
+                cgCtx.setFillColor(NSColor(srgbRed: 0.16, green: 0.18, blue: 0.23, alpha: 0.93).cgColor)
                 cgCtx.fill(drawRect)
                 cgCtx.restoreGState()
+            } else if let cg = trimmedCG {
+                // Two-tone / grayscale native Apple IconRef (e.g. `ABC`): draw tight-cropped bitmap
+                // directly with full native shading intact — NEVER flatten with `isTemplate = true`!
+                ctx.cgContext.draw(cg, in: drawRect)
             } else {
-                // Two-tone / grayscale native Apple IconRef (e.g. `ABC`): draw directly with full
-                // native shading intact — NEVER flatten with `isTemplate = true`!
                 glyph.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
             }
         }
@@ -337,6 +463,52 @@ public final class InputSourceBridge {
         return out
     }
 
+    /// Crops transparent outer margins around a native glyph while preserving its exact aspect ratio,
+    /// so heavily-padded system IconRefs (like Apple's `ABC` keyboard) fill the squircle cleanly.
+    private static func alphaTrimmedCGImage(_ cg: CGImage) -> CGImage? {
+        let w = cg.width
+        let h = cg.height
+        guard w > 2, h > 2 else { return cg }
+        var rgba = [UInt8](repeating: 0, count: w * h * 4)
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: &rgba,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: w * 4,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return cg
+        }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        var minX = w
+        var minY = h
+        var maxX = -1
+        var maxY = -1
+        for y in 0..<h {
+            let rowBase = y * w * 4
+            for x in 0..<w {
+                if rgba[rowBase + x * 4 + 3] > 14 {
+                    if x < minX { minX = x }
+                    if x > maxX { maxX = x }
+                    if y < minY { minY = y }
+                    if y > maxY { maxY = y }
+                }
+            }
+        }
+        guard maxX >= minX, maxY >= minY else { return cg }
+        let cropRect = CGRect(
+            x: max(0, minX - 1),
+            y: max(0, minY - 1),
+            width: min(w, maxX + 2) - max(0, minX - 1),
+            height: min(h, maxY + 2) - max(0, minY - 1)
+        )
+        return cg.cropping(to: cropRect) ?? cg
+    }
+
     /// True ONLY when an image is a single-ink alpha mask (no chromatic color AND no internal
     /// bright-vs-dark contrast). Two-tone grayscale glyphs like Apple's `ABC` (`light=215, dark=76`)
     /// return `false` so AppKit never crushes their letterform into a solid black square!
@@ -389,8 +561,17 @@ public final class InputSourceBridge {
         if lid.contains("keylayout.abc") || lid.contains("keylayout.us") || lname == "abc" {
             return "EN"
         }
-        if lid.contains("chatterfly") || lname.contains("chatterfly") {
+        if lid.contains("chatterfly") || lid.contains("wetype") || lname.contains("chatterfly") || lname.contains("微信") {
             return "微"
+        }
+        if lid.contains("sogou") || lname.contains("搜狗") {
+            return "搜"
+        }
+        if lid.contains("baidu") || lname.contains("百度") {
+            return "百"
+        }
+        if lid.contains("squirrel") || lid.contains("rime") || lname.contains("鼠须管") {
+            return "鼠"
         }
         if lid.contains("pinyin") || lname.contains("pinyin") || lname.contains("拼音") {
             return "拼"

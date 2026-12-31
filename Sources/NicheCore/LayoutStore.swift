@@ -140,7 +140,7 @@ public final class LayoutStore {
         var changed = false
         for key in liveHiddenKeys where !existing.contains(key) {
             if document.groups.isEmpty {
-                document.groups = [NicheGroup(name: "壁龛收纳")]
+                document.groups = [NicheGroup(name: "Niche收纳")]
             }
             document.groups[0].itemKeys.append(key)
             document.pinnedMainBarKeys.removeAll { $0 == key }
@@ -168,7 +168,7 @@ public final class LayoutStore {
             document.pinnedMainBarKeys.removeAll { $0 == alias }
         }
         if document.groups.isEmpty {
-            document.groups = [NicheGroup(name: "壁龛收纳")]
+            document.groups = [NicheGroup(name: "Niche收纳")]
         }
         let targetIdx = groupID.flatMap { id in document.groups.firstIndex(where: { $0.id == id }) } ?? 0
         if let targetPos = findInsertionIndex(in: document.groups[targetIdx].itemKeys, before: targetKey, beforeAliases: beforeAliases) {

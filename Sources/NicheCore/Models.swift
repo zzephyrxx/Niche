@@ -158,7 +158,7 @@ public enum TriggerIconStyle: String, Codable, CaseIterable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .nicheGrid: return L10n.t("壁龛方格", "Niche Grid")
+        case .nicheGrid: return L10n.t("Niche 方格", "Niche Grid")
         case .drawer: return L10n.t("极简抽屉", "Drawer")
         case .minimalDots: return L10n.t("几何微点", "Dots")
         case .subtleChevron: return L10n.t("下探微箭", "Chevron")
@@ -184,32 +184,55 @@ public enum TriggerIconStyle: String, Codable, CaseIterable, Sendable {
     }
 }
 
+public enum AppAppearanceMode: String, Codable, CaseIterable, Sendable {
+    case system
+    case light
+    case dark
+
+    public var displayName: String {
+        switch self {
+        case .system: return L10n.t("跟随系统", "System")
+        case .light: return L10n.t("浅色", "Light")
+        case .dark: return L10n.t("深色", "Dark")
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = AppAppearanceMode(rawValue: raw) ?? .system
+    }
+}
+
 public enum GlassThemeStyle: String, Codable, CaseIterable, Sendable {
     case auto
     case clear
+    case glass
     case tinted
 
     public var displayName: String {
         switch self {
-        case .auto: return L10n.t("跟随系统", "Follow System")
-        case .clear: return L10n.t("清透玻璃", "Clear Glass")
-        case .tinted: return L10n.t("柔雾微透", "Soft Matte")
+        case .auto: return L10n.t("跟随系统", "System")
+        case .clear: return L10n.t("纸感", "Paper")
+        case .glass: return L10n.t("玻璃", "Glass")
+        case .tinted: return L10n.t("纯色", "Solid")
         }
     }
 
     public var shortCaption: String {
         switch self {
-        case .auto: return L10n.t("原生交互液态玻璃", "Native Interactive Liquid Glass")
-        case .clear: return L10n.t("纯净高透玻璃", "Pure Clear Liquid Glass")
-        case .tinted: return L10n.t("高可读柔雾", "High-Legibility Soft Matte")
+        case .auto: return L10n.t("随系统透明度 4 档阶梯自适应", "4-Step System Adaptive Frost")
+        case .clear: return L10n.t("温润宣纸 / 暖胡桃炭棕，克制耐看", "Warm Parchment & Walnut Paper")
+        case .glass: return L10n.t("轻雾高透玻璃，保留清晰度下限", "Airy Translucent Glass")
+        case .tinted: return L10n.t("零透影极简实色，专注清晰", "Minimalist Opaque Solid Card")
         }
     }
 
     public var symbolName: String {
         switch self {
         case .auto: return "sparkles"
-        case .clear: return "drop"
-        case .tinted: return "circle.lefthalf.filled"
+        case .clear: return "doc.plaintext"
+        case .glass: return "drop.halffull"
+        case .tinted: return "square.fill"
         }
     }
 
@@ -328,11 +351,15 @@ public struct NicheSettings: Codable, Equatable, Sendable {
     public var showMainBarDrawerInAlcove: Bool
     public var showDockBadges: Bool
     public var showTriggerBadgeDot: Bool
+    public var hideProtectionOverrideLiveActivity: Bool
+    public var hideProtectionOverrideFallbackIcon: Bool
     public var newAppPolicy: NewAppPolicy
+    public var appearanceMode: AppAppearanceMode
     public var glassTheme: GlassThemeStyle
     public var panelBorderEnabled: Bool
     public var panelShadowEnabled: Bool
     public var compactSettingsUI: Bool
+    public var minimalSettingsIcons: Bool
     public var launchAtLogin: Bool
     public var autoUpdateEnabled: Bool
     public var appLanguage: AppLanguage
@@ -357,7 +384,7 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         gridColumnMode: GridColumnLayoutMode? = nil,
         iconSpacing: IconSpacingStyle = .standard,
         hoverTriggerEnabled: Bool = true,
-        hoverOpenDelayMs: Int = 120,
+        hoverOpenDelayMs: Int = 400,
         scrollGestureEnabled: Bool = true,
         cmdDragAutoOpenEnabled: Bool = true,
         autoCloseAfterClick: Bool = true,
@@ -365,11 +392,15 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         showMainBarDrawerInAlcove: Bool = true,
         showDockBadges: Bool = true,
         showTriggerBadgeDot: Bool = true,
+        hideProtectionOverrideLiveActivity: Bool = false,
+        hideProtectionOverrideFallbackIcon: Bool = false,
         newAppPolicy: NewAppPolicy = .keepInMenuBar,
+        appearanceMode: AppAppearanceMode = .system,
         glassTheme: GlassThemeStyle = .auto,
         panelBorderEnabled: Bool = false,
         panelShadowEnabled: Bool = true,
         compactSettingsUI: Bool = false,
+        minimalSettingsIcons: Bool = false,
         launchAtLogin: Bool = false,
         autoUpdateEnabled: Bool = true,
         appLanguage: AppLanguage = .system,
@@ -385,7 +416,7 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         self.gridColumnMode = gridColumnMode ?? GridColumnLayoutMode.inferred(fromColumns: clampedCols)
         self.iconSpacing = iconSpacing
         self.hoverTriggerEnabled = hoverTriggerEnabled
-        self.hoverOpenDelayMs = min(max(hoverOpenDelayMs, 40), 500)
+        self.hoverOpenDelayMs = min(max(hoverOpenDelayMs, 200), 900)
         self.scrollGestureEnabled = scrollGestureEnabled
         self.cmdDragAutoOpenEnabled = cmdDragAutoOpenEnabled
         self.autoCloseAfterClick = autoCloseAfterClick
@@ -393,7 +424,10 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         self.showMainBarDrawerInAlcove = showMainBarDrawerInAlcove
         self.showDockBadges = showDockBadges
         self.showTriggerBadgeDot = showTriggerBadgeDot
+        self.hideProtectionOverrideLiveActivity = hideProtectionOverrideLiveActivity
+        self.hideProtectionOverrideFallbackIcon = hideProtectionOverrideFallbackIcon
         self.newAppPolicy = newAppPolicy
+        self.appearanceMode = appearanceMode
         self.glassTheme = glassTheme
         // Hairline border and soft drop shadow are mutually exclusive (shadow obscures the 0.5pt border).
         if panelBorderEnabled && panelShadowEnabled {
@@ -404,6 +438,7 @@ public struct NicheSettings: Codable, Equatable, Sendable {
             self.panelShadowEnabled = panelShadowEnabled
         }
         self.compactSettingsUI = compactSettingsUI
+        self.minimalSettingsIcons = minimalSettingsIcons
         self.launchAtLogin = launchAtLogin
         self.autoUpdateEnabled = autoUpdateEnabled
         self.appLanguage = appLanguage
@@ -423,7 +458,7 @@ public struct NicheSettings: Codable, Equatable, Sendable {
             ?? GridColumnLayoutMode.inferred(fromColumns: decodedCols)
         iconSpacing = (try? c.decodeIfPresent(IconSpacingStyle.self, forKey: .iconSpacing)) ?? .standard
         hoverTriggerEnabled = try c.decodeIfPresent(Bool.self, forKey: .hoverTriggerEnabled) ?? true
-        hoverOpenDelayMs = min(max(try c.decodeIfPresent(Int.self, forKey: .hoverOpenDelayMs) ?? 120, 40), 500)
+        hoverOpenDelayMs = min(max(try c.decodeIfPresent(Int.self, forKey: .hoverOpenDelayMs) ?? 400, 200), 900)
         scrollGestureEnabled = try c.decodeIfPresent(Bool.self, forKey: .scrollGestureEnabled) ?? true
         cmdDragAutoOpenEnabled = try c.decodeIfPresent(Bool.self, forKey: .cmdDragAutoOpenEnabled) ?? true
         autoCloseAfterClick = try c.decodeIfPresent(Bool.self, forKey: .autoCloseAfterClick) ?? true
@@ -431,7 +466,10 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         showMainBarDrawerInAlcove = try c.decodeIfPresent(Bool.self, forKey: .showMainBarDrawerInAlcove) ?? true
         showDockBadges = try c.decodeIfPresent(Bool.self, forKey: .showDockBadges) ?? true
         showTriggerBadgeDot = try c.decodeIfPresent(Bool.self, forKey: .showTriggerBadgeDot) ?? true
+        hideProtectionOverrideLiveActivity = try c.decodeIfPresent(Bool.self, forKey: .hideProtectionOverrideLiveActivity) ?? false
+        hideProtectionOverrideFallbackIcon = try c.decodeIfPresent(Bool.self, forKey: .hideProtectionOverrideFallbackIcon) ?? false
         newAppPolicy = (try? c.decodeIfPresent(NewAppPolicy.self, forKey: .newAppPolicy)) ?? .keepInMenuBar
+        appearanceMode = (try? c.decodeIfPresent(AppAppearanceMode.self, forKey: .appearanceMode)) ?? .system
         glassTheme = (try? c.decodeIfPresent(GlassThemeStyle.self, forKey: .glassTheme)) ?? .auto
         let decodedBorder = try c.decodeIfPresent(Bool.self, forKey: .panelBorderEnabled) ?? false
         let decodedShadow = try c.decodeIfPresent(Bool.self, forKey: .panelShadowEnabled) ?? true
@@ -443,6 +481,7 @@ public struct NicheSettings: Codable, Equatable, Sendable {
             panelShadowEnabled = decodedShadow
         }
         compactSettingsUI = try c.decodeIfPresent(Bool.self, forKey: .compactSettingsUI) ?? false
+        minimalSettingsIcons = try c.decodeIfPresent(Bool.self, forKey: .minimalSettingsIcons) ?? false
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
         autoUpdateEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoUpdateEnabled) ?? true
         appLanguage = (try? c.decodeIfPresent(AppLanguage.self, forKey: .appLanguage)) ?? .system
@@ -468,7 +507,7 @@ public struct NicheLayoutDocument: Codable, Equatable, Sendable {
     public init(
         schemaVersion: Int = NicheLayoutDocument.currentSchemaVersion,
         groups: [NicheGroup] = [
-            NicheGroup(name: "壁龛收纳"),
+            NicheGroup(name: "Niche收纳"),
             NicheGroup(name: "常驻后台")
         ],
         pinnedMainBarKeys: [String] = [],
@@ -477,7 +516,7 @@ public struct NicheLayoutDocument: Codable, Equatable, Sendable {
         settings: NicheSettings = NicheSettings()
     ) {
         self.schemaVersion = schemaVersion
-        self.groups = groups.isEmpty ? [NicheGroup(name: "壁龛收纳")] : groups
+        self.groups = groups.isEmpty ? [NicheGroup(name: "Niche收纳")] : groups
         self.pinnedMainBarKeys = pinnedMainBarKeys
         self.knownDiscoveredBundleIDs = knownDiscoveredBundleIDs
         self.ignoredBundleIDs = ignoredBundleIDs
@@ -488,7 +527,7 @@ public struct NicheLayoutDocument: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? Self.currentSchemaVersion
         let decodedGroups = try c.decodeIfPresent([NicheGroup].self, forKey: .groups) ?? []
-        groups = decodedGroups.isEmpty ? [NicheGroup(name: "壁龛收纳")] : decodedGroups
+        groups = decodedGroups.isEmpty ? [NicheGroup(name: "Niche收纳")] : decodedGroups
         pinnedMainBarKeys = try c.decodeIfPresent([String].self, forKey: .pinnedMainBarKeys) ?? []
         knownDiscoveredBundleIDs = try c.decodeIfPresent([String].self, forKey: .knownDiscoveredBundleIDs) ?? []
         ignoredBundleIDs = try c.decodeIfPresent([String].self, forKey: .ignoredBundleIDs) ?? []
