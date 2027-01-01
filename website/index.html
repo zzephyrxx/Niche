@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Niche — Quiet your macOS menu bar</title>
-  <meta name="description" content="A quiet, restrained Niche for your always-on macOS menu bar apps. Pure AppKit, native Swift 6, macOS 15–27." />
-  <meta property="og:title" content="Niche — Quiet your macOS menu bar" />
+  <title>Niche — Hide the clutter. Keep the calm.</title>
+  <meta name="description" content="Hide the clutter. Keep the calm. A quiet, restrained alcove for your always-on macOS menu bar apps. Pure AppKit, native Swift 6, macOS 15–27." />
+  <meta property="og:title" content="Niche — Hide the clutter. Keep the calm." />
   <meta property="og:description" content="One quiet icon in your menu bar. Pure AppKit, native zero-simulation hiding for macOS 15–27." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://niche.zephyrxx.top/" />
@@ -50,157 +50,139 @@
     </defs>
   </svg>
 
-  <!-- Fixed Header — Unbordered Native Niche Icon + Bold Wordmark + Version Pill -->
+  <!-- Sticky Minimal Header (Meso × DiffCode Editorial Standard) -->
   <header class="site-header" id="siteHeader">
-    <div class="header-inner">
+    <nav class="header-inner" aria-label="Primary">
       <a href="#top" class="brand" aria-label="Niche Home">
-        <img src="assets/icon.png" width="44" height="44" alt="" class="brand-icon" />
+        <img src="assets/icon.png" width="24" height="24" alt="" class="brand-icon" />
         <span class="brand-name">Niche</span>
         <span class="brand-version release-version-text">v0.4.0</span>
       </a>
 
-      <div class="header-right">
-        <nav class="nav-links" aria-label="Primary">
-          <a href="#features" class="nav-link">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-            <span data-i18n="nav.features">Features</span>
-          </a>
-          <a href="#changelog" class="nav-link">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
-            <span data-i18n="nav.changelog">Changelog</span>
-          </a>
-          <a href="#faq" class="nav-link">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-            <span data-i18n="nav.faq">FAQs</span>
-          </a>
-        </nav>
+      <div class="nav-links">
+        <a href="#features" class="nav-link" data-i18n="nav.features">Features</a>
+        <a href="#changelog" class="nav-link" data-i18n="nav.changelog">Changelog</a>
+        <a href="#faq" class="nav-link" data-i18n="nav.faq">FAQs</a>
 
-        <div class="header-tools">
-          <div class="works-menu" id="worksMenu">
-            <button
-              type="button"
-              class="header-works-btn"
-              id="worksTrigger"
-              aria-haspopup="true"
-              aria-expanded="false"
-              aria-controls="worksPopover"
-            >
-              <svg class="works-grid-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="3" width="7" height="7" rx="2"/>
-                <rect x="14" y="3" width="7" height="7" rx="2"/>
-                <rect x="3" y="14" width="7" height="7" rx="2"/>
-                <rect x="14" y="14" width="7" height="7" rx="2"/>
-              </svg>
-              <span class="works-btn-label" data-i18n="nav.moreApps">More Apps</span>
-              <svg class="works-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="4 6 8 10 12 6"/>
-              </svg>
-            </button>
+        <div class="works-menu" id="worksMenu">
+          <button
+            type="button"
+            class="nav-link works-nav-trigger"
+            id="worksTrigger"
+            aria-haspopup="true"
+            aria-expanded="false"
+            aria-controls="worksPopover"
+          >
+            <svg class="works-grid-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1.8"/>
+              <rect x="14" y="3" width="7" height="7" rx="1.8"/>
+              <rect x="3" y="14" width="7" height="7" rx="1.8"/>
+              <rect x="14" y="14" width="7" height="7" rx="1.8"/>
+            </svg>
+            <span class="works-btn-label" data-i18n="nav.moreApps">More Apps</span>
+            <svg class="works-chevron" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="4 6 8 10 12 6"/>
+            </svg>
+          </button>
 
-            <div class="works-popover" id="worksPopover" role="menu" aria-label="More Apps" hidden>
-              <span class="works-popover-arrow" aria-hidden="true"></span>
-              <div class="works-list">
-                <a
-                  href="https://semidone.zephyrxx.top/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="works-item"
-                  role="menuitem"
-                  data-umami-event="more-apps-semidone"
-                >
-                  <span class="works-icon-wrap works-icon-square">
-                    <img src="assets/works/semidone.png" width="24" height="24" alt="" />
-                  </span>
-                  <span class="works-item-name">SemiDone</span>
-                  <svg class="works-ext-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M5 11L11 5M6 5h5v5"/>
-                  </svg>
-                </a>
+          <div class="works-popover" id="worksPopover" role="menu" aria-label="More Apps" hidden>
+            <span class="works-popover-arrow" aria-hidden="true"></span>
+            <div class="works-list">
+              <a
+                href="https://semidone.zephyrxx.top/"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="works-item"
+                role="menuitem"
+                data-umami-event="more-apps-semidone"
+              >
+                <span class="works-icon-wrap works-icon-square">
+                  <img src="assets/works/semidone.png" width="22" height="22" alt="" />
+                </span>
+                <span class="works-item-name">SemiDone</span>
+                <svg class="works-ext-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 11L11 5M6 5h5v5"/>
+                </svg>
+              </a>
 
-                <div
-                  class="works-item works-item-disabled"
-                  id="worksDecklyItem"
-                  role="menuitem"
-                  aria-disabled="true"
-                  tabindex="0"
-                >
-                  <span class="works-icon-wrap works-icon-squircle">
-                    <img src="assets/works/deckly.png" width="28" height="28" alt="" />
-                  </span>
-                  <span class="works-item-name">Deckly</span>
-                  <span class="works-coming-tooltip" role="tooltip" data-i18n="works.comingSoon">In development, stay tuned</span>
-                </div>
+              <div
+                class="works-item works-item-disabled"
+                id="worksDecklyItem"
+                role="menuitem"
+                aria-disabled="true"
+                tabindex="0"
+              >
+                <span class="works-icon-wrap works-icon-squircle">
+                  <img src="assets/works/deckly.png" width="24" height="24" alt="" />
+                </span>
+                <span class="works-item-name">Deckly</span>
+                <span class="works-coming-tooltip" role="tooltip" data-i18n="works.comingSoon">In development, stay tuned</span>
               </div>
             </div>
           </div>
-
-          <div class="lang-switch" role="group" aria-label="Language">
-            <button type="button" class="lang-btn" data-lang-choice="en" aria-pressed="true">EN</button>
-            <button type="button" class="lang-btn" data-lang-choice="zh" aria-pressed="false">中文</button>
-          </div>
-
-          <button type="button" class="tool-squircle theme-toggle" id="themeToggle" aria-label="Toggle Light / Dark theme" title="Toggle theme">
-            <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-            <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-          </button>
-
-          <a href="https://github.com/zzephyrxx/Niche" target="_blank" rel="noopener noreferrer" class="header-gh-btn" aria-label="Star Niche on GitHub">
-            <svg class="gh-mark" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/>
-            </svg>
-            <span class="gh-star-sep" aria-hidden="true"></span>
-            <svg class="gh-star-icon" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M12 2.5l2.93 5.94 6.56.95-4.74 4.62 1.12 6.53L12 17.45l-5.87 3.09 1.12-6.53-4.74-4.62 6.56-.95L12 2.5z"/>
-            </svg>
-            <span class="gh-star-count" id="githubStarCount">2</span>
-          </a>
         </div>
       </div>
-    </div>
+
+      <div class="header-tools">
+        <a href="https://github.com/zzephyrxx/Niche" target="_blank" rel="noopener noreferrer" class="u-icon-btn" aria-label="Niche on GitHub" title="GitHub">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/>
+          </svg>
+        </a>
+
+        <button type="button" class="u-icon-btn theme-toggle" id="themeToggle" aria-label="Toggle Light / Dark theme" title="Toggle theme">
+          <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+
+        <button type="button" class="u-icon-btn u-lang-btn" id="langToggle" aria-label="Switch Language" title="English / 中文">
+          <span id="langToggleLabel">中文</span>
+        </button>
+
+        <a href="#install" class="header-dl-pill" data-i18n="nav.get">Download</a>
+      </div>
+    </nav>
   </header>
 
   <main id="main">
-    <!-- BAND 1: ALCOVE-SCALE MONUMENTAL HERO -->
+    <!-- BAND 1: MESO-INSPIRED MINIMAL EDITORIAL HERO -->
     <section class="hero-section" id="top">
       <div class="hero-container">
-        <div class="hero-ribbon animate-rise">
-          <div class="ribbon-dots" aria-hidden="true">
-            <span class="r-dot d1"></span>
-            <span class="r-dot d2"></span>
-            <span class="r-dot d3"></span>
-            <span class="r-dot d4"></span>
-            <span class="r-dot d5"></span>
-          </div>
-          <svg class="ribbon-arrow" width="46" height="12" viewBox="0 0 46 12" fill="none" aria-hidden="true">
-            <line x1="2" y1="6" x2="39" y2="6" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3.5 3.5" stroke-linecap="round"/>
-            <path d="M35 2L40.5 6L35 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span class="ribbon-niche-pill" aria-hidden="true">
-            <span class="glyph-mask" style="--glyph-url: url('assets/icons/Niche-Peek.svg')"></span>
-          </span>
-          <span class="ribbon-slogan" data-i18n="hero.ribbon">Hide the clutter. Keep the calm.</span>
-        </div>
+        <a href="#changelog" class="hero-ver-pill animate-rise">
+          <span class="hero-ver-chip release-version-text">v0.4.0</span>
+          <span data-i18n="hero.whatsNew">See what’s new ›</span>
+        </a>
 
         <h1 class="hero-h1 animate-rise" data-i18n="hero.h1">
-          A quiet Niche.<br />Now for your <mark class="hero-mark"><svg class="mark-apple" aria-hidden="true"><use href="#apple-glyph"/></svg>Mac</mark>
+          Hide the clutter. Keep the calm.<br />For your macOS menu bar.
         </h1>
+
+        <p class="hero-lede animate-rise" data-i18n="hero.lede">
+          Built in pure AppKit and Swift 6. Tuck always-on menu bar apps behind one quiet icon with unread badges, 4 native materials, and in-place menus.
+        </p>
 
         <div class="hero-ctas animate-rise-delay">
           <a href="https://github.com/zzephyrxx/Niche/releases/download/v0.4.0/Niche-0.4.0-macOS-arm64.dmg" class="cta-primary" id="heroDownloadBtn" data-umami-event="download-github" data-umami-event-pos="hero">
-            <span class="cta-icon-slide" aria-hidden="true">
-              <svg width="16" height="20"><use href="#apple-glyph"/></svg>
-            </span>
-            <span class="cta-text-slide" data-i18n="hero.cta">Download for Mac</span>
+            <svg width="14" height="17" aria-hidden="true"><use href="#apple-glyph"/></svg>
+            <span data-i18n="hero.cta">Download for Mac</span>
+            <span class="pill-sep release-size-text">2.7 MB</span>
           </a>
 
           <a href="https://niche.zephyrxx.top/downloads/Niche-0.4.0-macOS-arm64.dmg" class="cta-secondary cta-mirror" id="heroMirrorBtn" download hidden data-umami-event="download-mirror" data-umami-event-pos="hero">
-            <svg class="mirror-bolt-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg class="mirror-bolt-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
             </svg>
             <span data-i18n="hero.mirror">China Mirror</span>
-            <span class="cta-mirror-badge" data-i18n="hero.mirrorBadge">CN</span>
           </a>
         </div>
+
+        <ul class="hero-facts animate-rise-delay">
+          <li>macOS 15 – 27</li>
+          <li>Apple Silicon</li>
+          <li data-i18n="hero.factNative">Pure AppKit</li>
+          <li data-i18n="hero.factLicense">GPL-3.0 Open Source</li>
+          <li data-i18n="hero.factNoAccount">No Account</li>
+        </ul>
       </div>
 
       <!-- BAND 2: ATOMIC-LEVEL 1:1 SIMULATED MACOS DESKTOP + REAL DRAG-AND-DROP NICHE APP -->
@@ -371,7 +353,7 @@
               <div class="np-footer-wrap">
                 <div class="np-footer" id="npFooter">
                   <span class="np-status" id="npFooterStatus" data-i18n="demo.ready">Ready</span>
-                  <span class="np-mem">28 MB</span>
+                  <span class="np-mem release-version-text">v0.4.0</span>
                 </div>
                 <div class="np-bottom-release" id="npBottomRelease" hidden></div>
               </div>
@@ -510,7 +492,7 @@
             </svg>
           </div>
           <h2 data-i18n="feat.4t">Pure native app</h2>
-          <p data-i18n="feat.4d">100% Pure AppKit &amp; Swift 6. Zero Electron, zero telemetry, feather-light footprint.</p>
+          <p data-i18n="feat.4d">100% Pure AppKit &amp; Swift 6. Zero Electron, runs entirely locally on your Mac.</p>
         </article>
       </div>
     </section>
@@ -676,7 +658,7 @@
               <span class="cl-date">2026-12-31</span>
             </summary>
             <ul class="cl-bullets">
-              <li><span class="cl-tag new" data-i18n="cl.tag.new">New</span><span data-i18n="cl.v030.b1"><strong>4 Native Materials</strong>: System, Paper (warm parchment / walnut), airy Glass, and Solid — idle memory down to ~28 MB.</span></li>
+              <li><span class="cl-tag new" data-i18n="cl.tag.new">New</span><span data-i18n="cl.v030.b1"><strong>4 Native Materials</strong>: System, Paper (warm parchment / walnut), airy Glass, and Solid.</span></li>
               <li><span class="cl-tag new" data-i18n="cl.tag.new">New</span><span data-i18n="cl.v030.b2"><strong>Global Appearance &amp; Hide Live Activity Pill (macOS 27.3+)</strong>: System / Light / Dark across panel &amp; Settings, plus single-file opt-in pill &amp; leftover icon hiding.</span></li>
               <li><span class="cl-tag imp" data-i18n="cl.tag.imp">Improved</span><span data-i18n="cl.v030.b3"><strong>Frameless [A]/[拼] Input Icons &amp; Settings Polish</strong>: native system IME badges, Minimal Icons switch, 200–900 ms hover delay, and unified Niche naming.</span></li>
               <li><span class="cl-tag fix" data-i18n="cl.tag.fix">Fixed</span><span data-i18n="cl.v030.b4">Fixed second-click toggle reopen, right-click hover misfire, interior click transparency jump, and segmented control artifacts.</span></li>
@@ -732,7 +714,7 @@
       <div class="trust-container">
         <div class="trust-col reveal">
           <h2 data-i18n="privacy.title">Private by architecture.</h2>
-          <p class="trust-lead" data-i18n="privacy.subtitle">100% local-first. Zero telemetry, zero analytics, zero cloud uploads.</p>
+          <p class="trust-lead" data-i18n="privacy.subtitle">100% local-first. Everything stays on your Mac with zero cloud uploads.</p>
 
           <div class="perm-list">
             <div class="perm-row">
@@ -785,40 +767,78 @@
       </div>
     </section>
 
-    <!-- BAND 6: ALCOVE-SIGNATURE BOTTOM CTA + GIANT CROPPED WATERMARK FOOTER -->
-    <footer class="site-footer">
-      <div class="footer-cta-block reveal">
-        <div class="footer-cta-row">
-          <a href="https://github.com/zzephyrxx/Niche/releases/latest" class="cta-primary" id="footerDownloadBtn" data-umami-event="download-github" data-umami-event-pos="footer">
-            <span class="cta-icon-slide" aria-hidden="true">
-              <svg width="16" height="20"><use href="#apple-glyph"/></svg>
-            </span>
-            <span class="cta-text-slide" data-i18n="hero.cta">Download for Mac</span>
+    <!-- BAND 6: HORIZONTAL CLOSING STRIP + EDITION C STANDARD 3-COLUMN FOOTER -->
+    <section class="closing-band reveal">
+      <div class="closing-strip">
+        <div class="closing-left">
+          <img src="assets/icon.png" width="52" height="52" alt="" class="closing-icon" />
+          <div>
+            <h2 data-i18n="closing.title">Ready to quiet your menu bar?</h2>
+            <p data-i18n="closing.sub">macOS 15 Sequoia – macOS 27 · Apple Silicon · Free &amp; Open Source</p>
+          </div>
+        </div>
+        <div class="closing-actions">
+          <a href="https://github.com/zzephyrxx/Niche/releases/download/v0.4.0/Niche-0.4.0-macOS-arm64.dmg" class="cta-primary" id="footerDownloadBtn" data-umami-event="download-github" data-umami-event-pos="footer">
+            <svg width="14" height="17" aria-hidden="true"><use href="#apple-glyph"/></svg>
+            <span data-i18n="hero.cta">Download for Mac</span>
+            <span class="pill-sep release-version-text">v0.4.0</span>
           </a>
           <a href="https://niche.zephyrxx.top/downloads/Niche-0.4.0-macOS-arm64.dmg" class="cta-secondary cta-mirror" id="footerMirrorBtn" download hidden data-umami-event="download-mirror" data-umami-event-pos="footer">
-            <svg class="mirror-bolt-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg class="mirror-bolt-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
             </svg>
             <span data-i18n="hero.mirror">China Mirror</span>
-            <span class="cta-mirror-badge" data-i18n="hero.mirrorBadge">CN</span>
           </a>
         </div>
-        <p class="footer-req" data-i18n="footer.req">macOS 15 Sequoia or later · GPL-3.0 License</p>
+      </div>
+    </section>
 
-        <div class="footer-social">
-          <a href="https://github.com/zzephyrxx/Niche" target="_blank" rel="noopener noreferrer" class="social-sq" aria-label="GitHub" title="GitHub">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>
-          </a>
-          <a href="https://github.com/zzephyrxx/Niche/releases" target="_blank" rel="noopener noreferrer" class="social-sq" aria-label="Releases" title="Releases">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          </a>
-          <a href="https://github.com/zzephyrxx/Niche/issues/new?template=bug_report.yml" target="_blank" rel="noopener noreferrer" class="social-sq" aria-label="Report Bug" title="Report Bug">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2l1.88 1.88M14.12 3.88L16 2M9 7.13v-1a3 3 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9M6.53 9C4.6 8.8 3 7.1 3 5M6 13H2M3 21c0-2.1 1.7-3.9 3.8-4M20.97 5c0 2.1-1.6 3.8-3.5 4M22 13h-4M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>
-          </a>
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <div class="footer-cols">
+          <div class="footer-brand-col">
+            <a href="#top" class="brand" aria-label="Niche Home">
+              <img src="assets/icon.png" width="22" height="22" alt="" class="brand-icon" />
+              <span class="brand-name">Niche</span>
+            </a>
+            <p class="footer-brand-desc" data-i18n="footer.brandDesc">A quiet, restrained alcove for your always-on macOS menu bar apps. 100% pure AppKit &amp; Swift 6.</p>
+          </div>
+
+          <div class="footer-col">
+            <h4 data-i18n="footer.colProduct">Product</h4>
+            <ul>
+              <li><a href="#features" data-i18n="nav.features">Features</a></li>
+              <li><a href="#changelog" data-i18n="nav.changelog">Changelog</a></li>
+              <li><a href="#faq" data-i18n="nav.faq">FAQs</a></li>
+              <li><a href="#install" data-i18n="footer.linkInstall">Download DMG</a></li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h4 data-i18n="footer.colOpenSource">Open Source</h4>
+            <ul>
+              <li><a href="https://github.com/zzephyrxx/Niche" target="_blank" rel="noopener noreferrer" data-i18n="footer.linkRepo">GitHub Repository</a></li>
+              <li><a href="https://github.com/zzephyrxx/Niche/releases" target="_blank" rel="noopener noreferrer" data-i18n="footer.linkReleases">Releases</a></li>
+              <li><a href="https://github.com/zzephyrxx/Niche/issues/new?template=bug_report.yml" target="_blank" rel="noopener noreferrer" data-i18n="footer.linkIssues">Report Issue</a></li>
+              <li><a href="https://github.com/zzephyrxx/Niche/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-i18n="footer.linkLicense">GPL-3.0 License</a></li>
+              <li><a href="https://github.com/zzephyrxx/Niche/blob/main/TRADEMARK.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.linkTrademark">Brand &amp; Artwork Policy</a></li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h4 data-i18n="footer.colApps">More Apps</h4>
+            <ul>
+              <li><a href="https://semidone.zephyrxx.top/" target="_blank" rel="noopener noreferrer" data-umami-event="more-apps-semidone">SemiDone ↗</a></li>
+              <li><span class="footer-soon" data-i18n="footer.decklySoon">Deckly (In development)</span></li>
+            </ul>
+          </div>
         </div>
 
-        <div class="footer-beian" id="footerBeian" hidden>
-          <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">陕ICP备2026036628号-1</a>
+        <div class="footer-bottom">
+          <span data-i18n="footer.copyright">© 2027 Zephyrxx · Free &amp; Open Source Software (GNU GPL-3.0)</span>
+          <div class="footer-beian" id="footerBeian" hidden>
+            <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">陕ICP备2026036628号-1</a>
+          </div>
         </div>
         <script>
           (function () {
@@ -830,8 +850,6 @@
           })();
         </script>
       </div>
-
-      <div class="footer-watermark" aria-hidden="true">Niche</div>
     </footer>
   </main>
 

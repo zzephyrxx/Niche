@@ -105,7 +105,7 @@
       id: 'stats', en: 'Stats', zh: 'Stats 监控', icon: 'assets/apps/stats.png',
       stateKey: 'statsMode',
       menu: [
-        { id: 'cpu', en: 'CPU: 6% · RAM: 19.6 MB', zh: 'CPU: 6% · 内存: 19.6 MB' },
+        { id: 'cpu', en: 'CPU: 6% · GPU: 2%', zh: 'CPU: 6% · GPU: 2%' },
         { id: 'net', en: 'Network: ↑ 12 KB/s  ↓ 84 KB/s', zh: '网络: ↑ 12 KB/s  ↓ 84 KB/s' }
       ]
     },
@@ -155,21 +155,24 @@
 
   const I18N = {
     en: {
-      pageTitle: 'Niche — A quiet place for your macOS menu bar',
+      pageTitle: 'Niche — Hide the clutter. Keep the calm.',
       pageDesc: 'A quiet, restrained Niche for your always-on macOS menu bar apps. Pure AppKit, native Swift 6, macOS 15–27.',
       skip: 'Skip to content',
       'nav.features': 'Features',
       'nav.faq': 'FAQs',
       'nav.changelog': 'Changelog',
       'nav.moreApps': 'More Apps',
+      'nav.get': 'Download',
       'works.comingSoon': 'In development, stay tuned',
       'nav.download': 'Download for Mac',
-      'hero.ribbon': 'Hide the clutter. Keep the calm.',
-      'hero.h1': 'A quiet Niche.<br />Now for your <mark class="hero-mark"><svg class="mark-apple" aria-hidden="true"><use href="#apple-glyph"/></svg>Mac</mark>',
+      'hero.whatsNew': 'See what’s new ›',
+      'hero.h1': 'Hide the clutter. Keep the calm.<br />For your macOS menu bar.',
+      'hero.lede': 'Built in pure AppKit and Swift 6. Tuck always-on menu bar apps behind one quiet icon with unread badges, 4 native materials, and in-place menus.',
       'hero.cta': 'Download for Mac',
       'hero.mirror': 'China Mirror',
-      'hero.mirrorBadge': 'CN',
-      'hero.openSource': 'Open Source',
+      'hero.factNative': 'Pure AppKit',
+      'hero.factLicense': 'GPL-3.0 Open Source',
+      'hero.factNoAccount': 'No Account',
       'demo.file': 'File',
       'demo.edit': 'Edit',
       'demo.view': 'View',
@@ -196,7 +199,7 @@
       'feat.3t': 'Live drag & quiet clicks',
       'feat.3d': 'Drag between top bar and Niche with live slot preview, ignore unwanted apps, and open menus cleanly.',
       'feat.4t': 'Pure native app',
-      'feat.4d': '100% Pure AppKit & Swift 6. Zero Electron, zero telemetry, feather-light footprint.',
+      'feat.4d': '100% Pure AppKit & Swift 6. Zero Electron, runs entirely locally on your Mac.',
       'dmg.ribbon': 'Hide the clutter. Keep the calm.',
       'dmg.welcome': 'Welcome to Niche',
       'dmg.sub': 'Drag Niche into Applications and let your menu bar breathe again',
@@ -209,7 +212,7 @@
       'gk.copied': 'Copied',
       'gk.fallback': 'Permission denied? Click to copy sudo command',
       'privacy.title': 'Private by architecture.',
-      'privacy.subtitle': '100% local-first. Zero telemetry, zero analytics, zero cloud uploads.',
+      'privacy.subtitle': '100% local-first. Everything stays on your Mac with zero cloud uploads.',
       'privacy.p1Name': 'Accessibility',
       'privacy.p1Desc': 'Discovers menu bar items, mirrors menus, and forwards clicks. Never logs keystrokes.',
       'privacy.p2Name': 'Native Hide (macOS 27+)',
@@ -241,7 +244,7 @@
       'cl.v040.b3': '<strong>Custom Scroll Direction, Icon-Only IME &amp; Tree-Branch Sub-Rows</strong>: configurable down/up scroll, optical IME icon alignment, rounded <code>L</code>-branch Settings guides, and 40% slimmer scrollbar.',
       'cl.v040.b4': 'Fixed intermittent Live Activity white-icon flash, laggy menu tracking when Settings is closed, narrow-panel right whitespace, and squished IME menu icons.',
       'cl.v030.sum': '4 native materials, global Dark Mode, Live Activity pill hider & native input icons',
-      'cl.v030.b1': '<strong>4 Native Materials</strong>: System, Paper (warm parchment / walnut), airy Glass, and Solid — idle memory down to ~28 MB.',
+      'cl.v030.b1': '<strong>4 Native Materials</strong>: System, Paper (warm parchment / walnut), airy Glass, and Solid.',
       'cl.v030.b2': '<strong>Global Appearance &amp; Hide Live Activity Pill (macOS 27.3+)</strong>: System / Light / Dark across panel &amp; Settings, plus single-file opt-in pill &amp; leftover icon hiding.',
       'cl.v030.b3': '<strong>Frameless [A]/[拼] Input Icons &amp; Settings Polish</strong>: native system IME badges, Minimal Icons switch, 200–900 ms hover delay, and unified Niche naming.',
       'cl.v030.b4': 'Fixed second-click toggle reopen, right-click hover misfire, interior click transparency jump, and segmented control artifacts.',
@@ -253,24 +256,40 @@
       'cl.v011.b1': 'Instant bilingual UI switching (System / English / 简体中文) without restarting, plus updated Retina documentation.',
       'cl.v010.sum': 'Initial public preview — Pure AppKit macOS menu bar alcove',
       'cl.v010.b1': 'Single-icon menu bar hiding with native macOS 27 visibility (15–26 auto fallback), ⌘ drag-and-drop &amp; built-in GitHub Release updater.',
-      'footer.req': 'macOS 15 Sequoia or later · GPL-3.0 License'
+      'closing.title': 'Ready to quiet your menu bar?',
+      'closing.sub': 'macOS 15 Sequoia – macOS 27 · Apple Silicon · Free & Open Source',
+      'footer.brandDesc': 'A quiet, restrained alcove for your always-on macOS menu bar apps. 100% pure AppKit & Swift 6.',
+      'footer.colProduct': 'Product',
+      'footer.linkInstall': 'Download DMG',
+      'footer.colOpenSource': 'Open Source',
+      'footer.linkRepo': 'GitHub Repository',
+      'footer.linkReleases': 'Releases',
+      'footer.linkIssues': 'Report Issue',
+      'footer.linkLicense': 'GPL-3.0 License',
+      'footer.linkTrademark': 'Brand & Artwork Policy',
+      'footer.colApps': 'More Apps',
+      'footer.decklySoon': 'Deckly (In development)',
+      'footer.copyright': '© 2027 Zephyrxx · Free & Open Source Software (GNU GPL-3.0)'
     },
     zh: {
-      pageTitle: 'Niche — 给菜单栏应用，一方安静克制的壁龛',
+      pageTitle: 'Niche — 藏起杂乱，保留从容 · macOS 菜单栏收纳',
       pageDesc: '极致轻量、纯原生 AppKit 打造的 macOS 菜单栏收纳与隐藏工具（支持 macOS 15 Sequoia – macOS 27 Golden Gate）。',
       skip: '跳至正文',
       'nav.features': '核心特性',
       'nav.faq': '常见问题',
       'nav.changelog': '更新日志',
       'nav.moreApps': '更多作品',
+      'nav.get': '下载',
       'works.comingSoon': '开发中，敬请期待',
       'nav.download': '下载 Mac 版',
-      'hero.ribbon': '藏起杂乱，保留从容。',
-      'hero.h1': '安静克制的壁龛，<br />献给你的 <mark class="hero-mark"><svg class="mark-apple" aria-hidden="true"><use href="#apple-glyph"/></svg>Mac</mark>',
+      'hero.whatsNew': '看看有哪些新变化 ›',
+      'hero.h1': '藏起杂乱，保留从容。<br />献给你的 macOS 菜单栏。',
+      'hero.lede': '纯原生 AppKit 与 Swift 6 打造。用一个安静克制的图标收敛常驻菜单栏应用，保留未读红点、4 档原生材质与就地菜单交互。',
       'hero.cta': '下载 Mac 版',
       'hero.mirror': '国内加速下载',
-      'hero.mirrorBadge': '镜像',
-      'hero.openSource': '免费开源',
+      'hero.factNative': '纯原生 AppKit',
+      'hero.factLicense': 'GPL-3.0 开源',
+      'hero.factNoAccount': '无需账号',
       'demo.file': '文件',
       'demo.edit': '编辑',
       'demo.view': '显示',
@@ -297,7 +316,7 @@
       'feat.3t': '实时腾位拖拽与忽略',
       'feat.3d': '拖拽排序实时预览空位，支持独立「忽略」页排除无关应用，点击更安静稳妥。',
       'feat.4t': '纯原生应用',
-      'feat.4d': '100% 纯 AppKit + Swift 6 打造，无 Electron 负担、无任何数据埋点，轻盈克制。',
+      'feat.4d': '100% 纯 AppKit + Swift 6 打造，无 Electron 负担，完全本地运行、轻盈克制。',
       'dmg.ribbon': '藏起杂乱，保留从容。',
       'dmg.welcome': '欢迎使用 Niche',
       'dmg.sub': '拖动左侧图标到 Applications，让菜单栏重回呼吸感',
@@ -310,7 +329,7 @@
       'gk.copied': '已复制',
       'gk.fallback': '如提示权限不足，点击复制管理员命令',
       'privacy.title': '从架构起，本地优先。',
-      'privacy.subtitle': '100% 本机运行，无任何统计、埋点或数据上传。',
+      'privacy.subtitle': '100% 本地优先，所有配置与操作均留在本机，零云端上传。',
       'privacy.p1Name': '辅助功能（Accessibility）',
       'privacy.p1Desc': '用于发现菜单栏项、镜像下拉菜单与转发点击，绝不记录键盘输入。',
       'privacy.p2Name': '原生隐藏（macOS 27+）',
@@ -342,7 +361,7 @@
       'cl.v040.b3': '<strong>顶栏轻滑方向、输入法仅显示图标与树形子项引导</strong>：支持自定义下滑/上滑展开、输入法图标光学对齐、设置页圆角 <code>L</code> 形折线子项引导及更轻盈的 4.5pt 细滚动条。',
       'cl.v040.b4': '修复实时活动残留白图标间歇闪现、关闭设置窗口后菜单高亮卡顿、窄列面板右侧留白及输入法右键图标横向挤压变形。',
       'cl.v030.sum': '4 档原生材质、全局深色模式、隐藏实时活动胶囊与原生输入法图标',
-      'cl.v030.b1': '<strong>4 档原生材质</strong>：跟随系统 / 纸感（浅米宣纸 · 深色暖胡桃）/ 玻璃 / 纯色，待机内存回落至约 28 MB。',
+      'cl.v030.b1': '<strong>4 档原生材质</strong>：跟随系统 / 纸感（浅米宣纸 · 深色暖胡桃）/ 玻璃 / 纯色。',
       'cl.v030.b2': '<strong>全局深色模式 &amp; 隐藏实时活动胶囊（macOS 27.3+）</strong>：面板与设置同步切换深浅，支持单文件授权隐藏胶囊及残留图标。',
       'cl.v030.b3': '<strong>原生无框 [A]/[拼] 输入法图标与设置重修</strong>：全 6 页精修、新增「精简图标」开关与 200–900 ms 悬停延迟，统一中英品牌命名。',
       'cl.v030.b4': '修复二次点击未收起、右键误触悬停、内部点击突然变透以及切换深浅/材质时的分段按钮残影问题。',
@@ -354,7 +373,20 @@
       'cl.v011.b1': '新增完整中英双语界面（跟随系统 / 简体中文 / English），即时切换无需重启，并补充 2× Retina 实机截图。',
       'cl.v010.sum': '首个公开预览版 · 纯原生 AppKit 菜单栏收纳',
       'cl.v010.b1': '单图标菜单栏收纳、macOS 27 原生按应用隐藏（15–26 自动兼容回退）、⌘ 双向拖拽与内置 GitHub Release 自动更新。',
-      'footer.req': '支持 macOS 15 Sequoia 及更高版本 · GPL-3.0 开源协议'
+      'closing.title': '准备好安静你的菜单栏了吗？',
+      'closing.sub': 'macOS 15 Sequoia – macOS 27 · Apple Silicon · 免费开源',
+      'footer.brandDesc': '给常驻后台的 macOS 菜单栏应用，一方安静克制的壁龛。100% 纯原生 AppKit 与 Swift 6。',
+      'footer.colProduct': '产品',
+      'footer.linkInstall': '下载安装包',
+      'footer.colOpenSource': '开源与协议',
+      'footer.linkRepo': 'GitHub 仓库',
+      'footer.linkReleases': '版本发布',
+      'footer.linkIssues': '反馈问题',
+      'footer.linkLicense': 'GPL-3.0 协议',
+      'footer.linkTrademark': '商标与素材政策',
+      'footer.colApps': '更多作品',
+      'footer.decklySoon': 'Deckly（开发中）',
+      'footer.copyright': '© 2027 Zephyrxx · 自由开源软件（GNU GPL-3.0）'
     }
   };
 
@@ -426,6 +458,8 @@
       }
     });
 
+    const langLbl = $('#langToggleLabel');
+    if (langLbl) langLbl.textContent = state.lang === 'zh' ? 'EN' : '中文';
     $$('.lang-btn').forEach((btn) => {
       btn.setAttribute('aria-pressed', String(btn.dataset.langChoice === state.lang));
     });
@@ -1525,7 +1559,7 @@
               <img src="assets/icon.png" width="44" height="44" alt="" />
               <span class="pref-row-text">
                 <span class="pref-row-title" style="font-size:15px;font-weight:700;">Niche</span>
-                <span class="pref-row-sub">${zh ? '版本' : 'Version'} <span class="release-version-text">${FALLBACK_RELEASE.version}</span> · Pure AppKit · ~28 MB</span>
+                <span class="pref-row-sub">${zh ? '版本' : 'Version'} <span class="release-version-text">${FALLBACK_RELEASE.version}</span> · Pure AppKit · Swift 6</span>
               </span>
             </span>
             <span class="perm-ok-pill">${zh ? '已是最新' : 'Up to date'}</span>
@@ -1817,6 +1851,7 @@
     window.addEventListener('pointerup', onGlobalPointerUp);
 
     $$('.lang-btn').forEach((b) => b.addEventListener('click', () => applyLanguage(b.dataset.langChoice)));
+    $('#langToggle')?.addEventListener('click', () => applyLanguage(state.lang === 'zh' ? 'en' : 'zh'));
     $('#themeToggle')?.addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark'));
 
     // More Apps popover menu
