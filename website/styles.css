@@ -628,6 +628,12 @@ html[lang="zh-CN"] .hero-h1 {
   letter-spacing: 0.02em;
 }
 
+.cta-mirror[hidden],
+.cta-mirror-full[hidden],
+.footer-beian[hidden] {
+  display: none !important;
+}
+
 .cta-chip {
   padding: 5px 10px;
   border-radius: 10px;
