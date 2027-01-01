@@ -193,7 +193,17 @@ public final class InputSourceBridge {
             }
             if let appPath = thirdPartyAppPath {
                 let rawApp = NSWorkspace.shared.icon(forFile: appPath)
-                resolved = Self.rasterize(rawApp, pointSize: NSSize(width: pointSize, height: pointSize), makeTemplateIfSingleInkMask: false)
+                if pointSize <= 22 {
+                    let canvasSide = max(pointSize, 20)
+                    let targetOpticalHeight: CGFloat = pointSize >= 21 ? 17.0 : 16.6
+                    resolved = Self.rasterizeOpticallyNormalizedPillIcon(
+                        rawApp,
+                        canvasSide: canvasSide,
+                        targetVisibleHeight: targetOpticalHeight
+                    )
+                } else {
+                    resolved = Self.rasterize(rawApp, pointSize: NSSize(width: pointSize, height: pointSize), makeTemplateIfSingleInkMask: false)
+                }
             }
         }
 
@@ -266,6 +276,194 @@ public final class InputSourceBridge {
         if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    /// Formats any input-source icon for `NSMenuItem.image` without distorting aspect ratio.
+    /// Native macOS `TextInputMenuUI` glyphs (`22×16`) pass through 1:1; non-standard fallback
+    /// icons are proportionally fitted and centered inside a uniform `22×16` canvas so every row
+    /// aligns cleanly in the right-click menu.
+    public static func menuIconCanvas(
+        _ source: NSImage,
+        canvasSize: NSSize = NSSize(width: 22, height: 16)
+    ) -> NSImage {
+        let srcSize = source.size
+        guard srcSize.width > 0, srcSize.height > 0 else { return source }
+        if abs(srcSize.width - canvasSize.width) <= 0.5 && abs(srcSize.height - canvasSize.height) <= 0.5 {
+            let copy = (source.copy() as? NSImage) ?? source
+            copy.size = canvasSize
+            copy.isTemplate = source.isTemplate
+            return copy
+        }
+
+        let scale: CGFloat = 2.0
+        let pxW = max(Int(round(canvasSize.width * scale)), 16)
+        let pxH = max(Int(round(canvasSize.height * scale)), 16)
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pxW,
+            pixelsHigh: pxH,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            return source
+        }
+        rep.size = canvasSize
+
+        let fitScale = min(canvasSize.width / srcSize.width, canvasSize.height / srcSize.height)
+        let drawW = srcSize.width * fitScale
+        let drawH = srcSize.height * fitScale
+        let drawRect = NSRect(
+            x: (canvasSize.width - drawW) / 2,
+            y: (canvasSize.height - drawH) / 2,
+            width: drawW,
+            height: drawH
+        )
+
+        NSGraphicsContext.saveGraphicsState()
+        if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.current = ctx
+            ctx.imageInterpolation = .high
+            source.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        let out = NSImage(size: canvasSize)
+        out.addRepresentation(rep)
+        out.isTemplate = source.isTemplate
+        return out
+    }
+
+    public struct SolidContentBounds: Equatable, Sendable {
+        public let widthFraction: CGFloat
+        public let heightFraction: CGFloat
+    }
+
+    /// Measures the opaque bounding box fractions (`alpha >= 178`) inside `cg` safely within a
+    /// scoped buffer lifetime, isolating the true macOS app-icon squircle body from outer shadows.
+    public nonisolated static func solidContentBounds(of cg: CGImage) -> SolidContentBounds {
+        let w = cg.width
+        let h = cg.height
+        guard w > 2, h > 2 else { return SolidContentBounds(widthFraction: 1.0, heightFraction: 1.0) }
+        var rgba = [UInt8](repeating: 0, count: w * h * 4)
+        let cs = CGColorSpaceCreateDeviceRGB()
+        return rgba.withUnsafeMutableBytes { buf in
+            guard let base = buf.baseAddress,
+                  let ctx = CGContext(
+                      data: base,
+                      width: w,
+                      height: h,
+                      bitsPerComponent: 8,
+                      bytesPerRow: w * 4,
+                      space: cs,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                  ) else {
+                return SolidContentBounds(widthFraction: 1.0, heightFraction: 1.0)
+            }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            let bytes = buf.bindMemory(to: UInt8.self)
+            var minX = w
+            var maxX = -1
+            var minY = h
+            var maxY = -1
+            for y in 0..<h {
+                let rowBase = y * w * 4
+                for x in 0..<w {
+                    if bytes[rowBase + x * 4 + 3] >= 178 {
+                        if x < minX { minX = x }
+                        if x > maxX { maxX = x }
+                        if y < minY { minY = y }
+                        if y > maxY { maxY = y }
+                    }
+                }
+            }
+            guard maxX >= minX, maxY >= minY else {
+                return SolidContentBounds(widthFraction: 1.0, heightFraction: 1.0)
+            }
+            return SolidContentBounds(
+                widthFraction: CGFloat(maxX - minX + 1) / CGFloat(w),
+                heightFraction: CGFloat(maxY - minY + 1) / CGFloat(h)
+            )
+        }
+    }
+
+    /// Pure optical scale calculation for rendering third-party `.app` icons inside input-source pills
+    /// so their visible squircle height matches Apple's native `16pt` `[A]` / `[拼]` badges uniformly
+    /// without ever clipping wide artwork horizontally.
+    public nonisolated static func opticalDrawSide(
+        solidHeightFraction: CGFloat,
+        solidWidthFraction: CGFloat = 0.82,
+        canvasSide: CGFloat,
+        targetVisibleHeight: CGFloat
+    ) -> CGFloat {
+        let clampedH = min(max(solidHeightFraction, 0.55), 1.0)
+        let clampedW = min(max(solidWidthFraction, 0.55), 1.0)
+        let ideal = targetVisibleHeight / clampedH
+        // Cap both by gentle headroom (1.18x) AND opaque horizontal width so wide glyphs never clip.
+        let maxWidthSafe = canvasSide / clampedW
+        return min(canvasSide * 1.18, maxWidthSafe, max(targetVisibleHeight, ideal))
+    }
+
+    private static func rasterizeOpticallyNormalizedPillIcon(
+        _ source: NSImage,
+        canvasSide: CGFloat,
+        targetVisibleHeight: CGFloat
+    ) -> NSImage {
+        let probe = rasterize(source, pointSize: NSSize(width: 32, height: 32), makeTemplateIfSingleInkMask: false)
+        let bounds = probe.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            .map(Self.solidContentBounds(of:)) ?? SolidContentBounds(widthFraction: 0.82, heightFraction: 0.82)
+        let drawSide = Self.opticalDrawSide(
+            solidHeightFraction: bounds.heightFraction,
+            solidWidthFraction: bounds.widthFraction,
+            canvasSide: canvasSide,
+            targetVisibleHeight: targetVisibleHeight
+        )
+
+        let pointSize = NSSize(width: canvasSide, height: canvasSide)
+        let scale: CGFloat = 2.0
+        let pxSide = max(Int(round(canvasSide * scale)), 32)
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pxSide,
+            pixelsHigh: pxSide,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            return source
+        }
+        rep.size = pointSize
+
+        let srcSize = source.size
+        let aspect: CGFloat = (srcSize.width > 0 && srcSize.height > 0) ? (srcSize.width / srcSize.height) : 1.0
+        let drawW = aspect >= 1 ? drawSide : drawSide * aspect
+        let drawH = aspect >= 1 ? drawSide / aspect : drawSide
+        let drawRect = NSRect(
+            x: (canvasSide - drawW) / 2,
+            y: (canvasSide - drawH) / 2,
+            width: drawW,
+            height: drawH
+        )
+        NSGraphicsContext.saveGraphicsState()
+        if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.current = ctx
+            ctx.imageInterpolation = .high
+            source.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        let out = NSImage(size: pointSize)
+        out.addRepresentation(rep)
+        out.isTemplate = false
+        return out
     }
 
     // MARK: - Native Icon Rasterizers (2× Retina, Zero Deprecation Warnings)

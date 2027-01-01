@@ -8,6 +8,7 @@ import ServiceManagement
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let runSelfTest: Bool
+    private let previewUpdate: Bool
 
     private var store: LayoutStore!
     private var engine: MenuBarEngine!
@@ -22,15 +23,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var settingsWC: SettingsWindowController?
+    private var updateConfirmWC: UpdateConfirmationWindowController?
     private var openMode: AlcoveOpenMode = .pinned
     private var isTopBarDragActive = false
     private var didAutoOpenForTopBarDrag = false
     private var isRestartingNiche = false
     private var lastAppliedProtectionFlags: (liveActivity: Bool, fallback: Bool)?
     private var lastAppliedBadgeFlags: (dock: Bool, dot: Bool)?
+    private var lastAppliedAutoUpdateEnabled: Bool?
 
-    init(runSelfTest: Bool) {
+    init(runSelfTest: Bool, previewUpdate: Bool = false) {
         self.runSelfTest = runSelfTest
+        self.previewUpdate = previewUpdate
         super.init()
     }
 
@@ -64,7 +68,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else {
                 engine.reconcileOnLaunch()
             }
-            updater.applyAutoUpdateSetting(store.settings.autoUpdateEnabled)
+            if previewUpdate {
+                updater.simulatePreviewUpdate()
+            }
         }
     }
 
@@ -165,6 +171,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.alcoveVC.applyUpdateBanner(self.updater.activePanelBanner)
         }
+        updater.onUserInitiatedUpdateAvailable = { [weak self] _, _ in
+            self?.presentUpdateConfirmationWindow()
+        }
         alcoveVC.applyUpdateBanner(updater.activePanelBanner)
 
         triggerController = TriggerController(
@@ -257,6 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         triggerController.hoverEnabled = s.hoverTriggerEnabled
         triggerController.hoverOpenDelay = Double(s.hoverOpenDelayMs) / 1000.0
         triggerController.scrollGestureEnabled = s.scrollGestureEnabled
+        triggerController.scrollGestureDirection = s.scrollGestureDirection
         dragCoordinator.isEnabled = s.cmdDragAutoOpenEnabled
         engine.hider.logoConfig = s.logoConfig
 
@@ -280,8 +290,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if panel.isVisible {
             alcoveVC.reloadData()
         }
-        if !runSelfTest {
-            updater.applyAutoUpdateSetting(s.autoUpdateEnabled)
+        updateConfirmWC?.refreshLocalization()
+        if !runSelfTest && !previewUpdate {
+            if lastAppliedAutoUpdateEnabled != s.autoUpdateEnabled {
+                lastAppliedAutoUpdateEnabled = s.autoUpdateEnabled
+                updater.applyAutoUpdateSetting(s.autoUpdateEnabled)
+            }
         }
     }
 
@@ -452,29 +466,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     private func handleAlcoveUpdateBannerClicked(_ banner: GitHubReleaseUpdater.PanelUpdateBanner) {
         closeAlcove()
-        if banner.isReadyToInstall {
-            let alert = NSAlert()
-            alert.alertStyle = .informational
-            alert.messageText = L10n.t("重启并更新至 \(banner.tagName)？", "Restart and Update to \(banner.tagName)?")
-            alert.informativeText = L10n.t(
-                "新版本已下载并校验完成。点击「立即重启更新」将自动替换并重新打开 Niche。",
-                "The new release is downloaded and verified. Click Restart & Update to install and relaunch Niche."
-            )
-            alert.addButton(withTitle: L10n.t("立即重启更新", "Restart & Update"))
-            alert.addButton(withTitle: L10n.t("查看详情", "View Details"))
-            alert.addButton(withTitle: L10n.t("稍后", "Later"))
-            NSApp.activate(ignoringOtherApps: true)
-            let resp = alert.runModal()
-            if resp == .alertFirstButtonReturn {
-                updater.installReadyUpdate()
-            } else if resp == .alertSecondButtonReturn {
-                openSettingsWindow()
-                settingsWC?.selectAboutPane()
+        presentUpdateConfirmationWindow()
+    }
+
+    private func presentUpdateConfirmationWindow() {
+        if updateConfirmWC == nil {
+            let wc = UpdateConfirmationWindowController(updater: updater)
+            wc.onWindowClosed = { [weak self] in
+                self?.updateConfirmWC = nil
             }
-        } else {
-            openSettingsWindow()
-            settingsWC?.selectAboutPane()
+            updateConfirmWC = wc
         }
+        updateConfirmWC?.present()
     }
     @objc private func menuQuit() { NSApp.terminate(nil) }
 
@@ -491,6 +494,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             wc.onLaunchAtLoginToggled = { [weak self] enabled in
                 self?.applyLaunchAtLogin(enabled)
+            }
+            wc.onPresentUpdateConfirmation = { [weak self] in
+                self?.presentUpdateConfirmationWindow()
             }
             wc.onWindowClosed = { [weak self] in
                 // Release Settings window on close so idle RAM stays minimal
@@ -523,7 +529,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             borderEnabled: store.settings.panelBorderEnabled,
             shadowEnabled: store.settings.panelShadowEnabled
         )
-        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.3.0"
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.0"
         print("========== Niche v\(ver) Native macOS 27 Self-Test ==========")
         print("OS: \(ProcessInfo.processInfo.operatingSystemVersionString)")
         print("Backend: \(engine.backend.backendName)")

@@ -324,6 +324,19 @@ public enum IconSpacingStyle: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// Physical scroll direction preference for the top menu bar scroll gesture.
+public enum ScrollGestureDirection: String, Codable, CaseIterable, Sendable {
+    case downToOpen
+    case upToOpen
+
+    public var displayName: String {
+        switch self {
+        case .downToOpen: return L10n.t("下滑展开", "Scroll Down")
+        case .upToOpen: return L10n.t("上滑展开", "Scroll Up")
+        }
+    }
+}
+
 /// Policy for handling brand-new third-party menu bar apps discovered for the first time.
 public enum NewAppPolicy: String, Codable, CaseIterable, Sendable {
     case keepInMenuBar
@@ -345,9 +358,11 @@ public struct NicheSettings: Codable, Equatable, Sendable {
     public var hoverTriggerEnabled: Bool
     public var hoverOpenDelayMs: Int
     public var scrollGestureEnabled: Bool
+    public var scrollGestureDirection: ScrollGestureDirection
     public var cmdDragAutoOpenEnabled: Bool
     public var autoCloseAfterClick: Bool
     public var showInputSourceModule: Bool
+    public var inputSourceIconOnly: Bool
     public var showMainBarDrawerInAlcove: Bool
     public var showDockBadges: Bool
     public var showTriggerBadgeDot: Bool
@@ -386,9 +401,11 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         hoverTriggerEnabled: Bool = true,
         hoverOpenDelayMs: Int = 400,
         scrollGestureEnabled: Bool = true,
+        scrollGestureDirection: ScrollGestureDirection = .downToOpen,
         cmdDragAutoOpenEnabled: Bool = true,
         autoCloseAfterClick: Bool = true,
         showInputSourceModule: Bool = true,
+        inputSourceIconOnly: Bool = false,
         showMainBarDrawerInAlcove: Bool = true,
         showDockBadges: Bool = true,
         showTriggerBadgeDot: Bool = true,
@@ -418,9 +435,11 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         self.hoverTriggerEnabled = hoverTriggerEnabled
         self.hoverOpenDelayMs = min(max(hoverOpenDelayMs, 200), 900)
         self.scrollGestureEnabled = scrollGestureEnabled
+        self.scrollGestureDirection = scrollGestureDirection
         self.cmdDragAutoOpenEnabled = cmdDragAutoOpenEnabled
         self.autoCloseAfterClick = autoCloseAfterClick
         self.showInputSourceModule = showInputSourceModule
+        self.inputSourceIconOnly = inputSourceIconOnly
         self.showMainBarDrawerInAlcove = showMainBarDrawerInAlcove
         self.showDockBadges = showDockBadges
         self.showTriggerBadgeDot = showTriggerBadgeDot
@@ -460,9 +479,11 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         hoverTriggerEnabled = try c.decodeIfPresent(Bool.self, forKey: .hoverTriggerEnabled) ?? true
         hoverOpenDelayMs = min(max(try c.decodeIfPresent(Int.self, forKey: .hoverOpenDelayMs) ?? 400, 200), 900)
         scrollGestureEnabled = try c.decodeIfPresent(Bool.self, forKey: .scrollGestureEnabled) ?? true
+        scrollGestureDirection = (try? c.decodeIfPresent(ScrollGestureDirection.self, forKey: .scrollGestureDirection)) ?? .downToOpen
         cmdDragAutoOpenEnabled = try c.decodeIfPresent(Bool.self, forKey: .cmdDragAutoOpenEnabled) ?? true
         autoCloseAfterClick = try c.decodeIfPresent(Bool.self, forKey: .autoCloseAfterClick) ?? true
         showInputSourceModule = try c.decodeIfPresent(Bool.self, forKey: .showInputSourceModule) ?? true
+        inputSourceIconOnly = try c.decodeIfPresent(Bool.self, forKey: .inputSourceIconOnly) ?? false
         showMainBarDrawerInAlcove = try c.decodeIfPresent(Bool.self, forKey: .showMainBarDrawerInAlcove) ?? true
         showDockBadges = try c.decodeIfPresent(Bool.self, forKey: .showDockBadges) ?? true
         showTriggerBadgeDot = try c.decodeIfPresent(Bool.self, forKey: .showTriggerBadgeDot) ?? true

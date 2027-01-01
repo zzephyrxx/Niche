@@ -1466,5 +1466,325 @@ struct LayoutStoreTests {
         let glassJSON = Data(#"{"glassTheme":"glass"}"#.utf8)
         let glassDecoded = try JSONDecoder().decode(NicheSettings.self, from: glassJSON)
         #expect(glassDecoded.glassTheme == .glass)
+
+        // 8. Fallback icon hide planner never pulses `true -> false` when already hidden (prevents 20s white-icon flashes)
+        #expect(ProtectionOverrideLogic.plannedFallbackHideAction(
+            isBundleAllowedInPlist: false,
+            isVisiblyPresentOnMenuBar: false
+        ) == .none)
+        #expect(ProtectionOverrideLogic.plannedFallbackHideAction(
+            isBundleAllowedInPlist: false,
+            isVisiblyPresentOnMenuBar: true
+        ) == .pulseTrueThenFalse)
+        #expect(ProtectionOverrideLogic.plannedFallbackHideAction(
+            isBundleAllowedInPlist: false,
+            isVisiblyPresentOnMenuBar: false,
+            forceInitialPulseWhenUntrusted: true
+        ) == .pulseTrueThenFalse)
+        #expect(ProtectionOverrideLogic.plannedFallbackHideAction(
+            isBundleAllowedInPlist: true,
+            isVisiblyPresentOnMenuBar: true
+        ) == .setDisallowedOnce)
+        #expect(ProtectionOverrideLogic.plannedFallbackHideAction(
+            isBundleAllowedInPlist: nil,
+            isVisiblyPresentOnMenuBar: false
+        ) == .setDisallowedOnce)
+
+        // 9. Scroll gesture direction normalizes macOS Natural Scrolling & Traditional Scrolling cleanly
+        //    (both precise trackpads and discrete ±1 line mouse wheels) and persists backward-compatibly
+        #expect(decoded.scrollGestureDirection == .downToOpen)
+        let upDirJSON = Data(#"{"scrollGestureDirection":"upToOpen"}"#.utf8)
+        let upDirDecoded = try JSONDecoder().decode(NicheSettings.self, from: upDirJSON)
+        #expect(upDirDecoded.scrollGestureDirection == .upToOpen)
+        let invalidDirJSON = Data(#"{"scrollGestureDirection":"sideways"}"#.utf8)
+        let invalidDirDecoded = try JSONDecoder().decode(NicheSettings.self, from: invalidDirJSON)
+        #expect(invalidDirDecoded.scrollGestureDirection == .downToOpen)
+
+        var dirSettings = store.settings
+        dirSettings.scrollGestureDirection = .upToOpen
+        store.settings = dirSettings
+        #expect(LayoutStore(storageURL: url).settings.scrollGestureDirection == .upToOpen)
+
+        // Precise trackpad: Natural Scrolling ON (isDirectionInvertedFromDevice == true)
+        #expect(TriggerController.resolveScrollAction(deltaY: 6, isDirectionInvertedFromDevice: true, direction: .downToOpen, isPanelOpen: false) == .open)
+        #expect(TriggerController.resolveScrollAction(deltaY: -6, isDirectionInvertedFromDevice: true, direction: .downToOpen, isPanelOpen: true) == .close)
+        #expect(TriggerController.resolveScrollAction(deltaY: -6, isDirectionInvertedFromDevice: true, direction: .upToOpen, isPanelOpen: false) == .open)
+        #expect(TriggerController.resolveScrollAction(deltaY: 6, isDirectionInvertedFromDevice: true, direction: .upToOpen, isPanelOpen: true) == .close)
+        // Deadzone, already-in-target-state, and horizontal-dominant swipe rejection
+        #expect(TriggerController.resolveScrollAction(deltaY: 2.0, isDirectionInvertedFromDevice: true, direction: .downToOpen, isPanelOpen: false) == nil)
+        #expect(TriggerController.resolveScrollAction(deltaY: 6, isDirectionInvertedFromDevice: true, direction: .downToOpen, isPanelOpen: true) == nil)
+        #expect(TriggerController.resolveScrollAction(deltaY: 4, deltaX: 10, isDirectionInvertedFromDevice: true, direction: .downToOpen, isPanelOpen: false) == nil)
+
+        // Precise trackpad: Natural Scrolling OFF (isDirectionInvertedFromDevice == false)
+        #expect(TriggerController.resolveScrollAction(deltaY: -6, isDirectionInvertedFromDevice: false, direction: .downToOpen, isPanelOpen: false) == .open)
+        #expect(TriggerController.resolveScrollAction(deltaY: 6, isDirectionInvertedFromDevice: false, direction: .downToOpen, isPanelOpen: true) == .close)
+        #expect(TriggerController.resolveScrollAction(deltaY: 6, isDirectionInvertedFromDevice: false, direction: .upToOpen, isPanelOpen: false) == .open)
+        #expect(TriggerController.resolveScrollAction(deltaY: -6, isDirectionInvertedFromDevice: false, direction: .upToOpen, isPanelOpen: true) == .close)
+
+        // Discrete mouse wheel (`hasPreciseScrollingDeltas == false`, ±1.0 line per notch)
+        #expect(TriggerController.resolveScrollAction(deltaY: -1.0, isDirectionInvertedFromDevice: false, hasPreciseScrollingDeltas: false, direction: .downToOpen, isPanelOpen: false) == .open)
+        #expect(TriggerController.resolveScrollAction(deltaY: 1.0, isDirectionInvertedFromDevice: false, hasPreciseScrollingDeltas: false, direction: .downToOpen, isPanelOpen: true) == .close)
+        #expect(TriggerController.resolveScrollAction(deltaY: 1.0, isDirectionInvertedFromDevice: true, hasPreciseScrollingDeltas: false, direction: .downToOpen, isPanelOpen: false) == .open)
+
+        // 10. Input source menu icon preserves 22x16 aspect ratio (no 16x16 horizontal squish) &
+        //     third-party pill icon optical normalization aligns visible squircle height without clipping wide artwork
+        let wideMenuGlyph = NSImage(size: NSSize(width: 22, height: 16))
+        wideMenuGlyph.isTemplate = true
+        let menuResult = InputSourceBridge.menuIconCanvas(wideMenuGlyph)
+        #expect(menuResult.size == NSSize(width: 22, height: 16))
+        #expect(menuResult.isTemplate == true)
+
+        let squareFallback = NSImage(size: NSSize(width: 16, height: 16))
+        squareFallback.isTemplate = true
+        let fittedFallback = InputSourceBridge.menuIconCanvas(squareFallback)
+        #expect(fittedFallback.size == NSSize(width: 22, height: 16))
+        #expect(fittedFallback.isTemplate == true)
+        #expect(squareFallback.size == NSSize(width: 16, height: 16))
+
+        let macOSAppDrawSide = InputSourceBridge.opticalDrawSide(solidHeightFraction: 0.812, solidWidthFraction: 0.812, canvasSide: 20, targetVisibleHeight: 16.6)
+        let fullBleedDrawSide = InputSourceBridge.opticalDrawSide(solidHeightFraction: 0.98, solidWidthFraction: 0.98, canvasSide: 20, targetVisibleHeight: 16.6)
+        let wideIconDrawSide = InputSourceBridge.opticalDrawSide(solidHeightFraction: 0.65, solidWidthFraction: 0.95, canvasSide: 20, targetVisibleHeight: 16.6)
+        let tinyIconDrawSide = InputSourceBridge.opticalDrawSide(solidHeightFraction: 0.30, solidWidthFraction: 0.30, canvasSide: 20, targetVisibleHeight: 16.6)
+        #expect(abs(macOSAppDrawSide * 0.812 - 16.6) < 0.1)
+        #expect(abs(fullBleedDrawSide * 0.98 - 16.6) < 0.1)
+        #expect(macOSAppDrawSide > fullBleedDrawSide)
+        // Wide artwork must not exceed canvas horizontal width (`drawSide * 0.95 <= 20`)
+        #expect(wideIconDrawSide * 0.95 <= 20.01)
+        // Tiny/padded icons are safely clamped at 1.18x canvasSide
+        #expect(abs(tinyIconDrawSide - 23.6) < 0.01)
+
+        // Solid opaque bounds isolate solid squircle (alpha >= 178) from soft outer drop shadow (alpha < 178)
+        let testRep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: testRep)
+        NSColor.black.withAlphaComponent(0.25).setFill()
+        NSRect(x: 1, y: 1, width: 30, height: 30).fill() // soft shadow
+        NSColor.black.withAlphaComponent(1.0).setFill()
+        NSRect(x: 4, y: 4, width: 24, height: 24).fill() // 75% solid body
+        NSGraphicsContext.restoreGraphicsState()
+        if let testCG = testRep.cgImage {
+            let bounds = InputSourceBridge.solidContentBounds(of: testCG)
+            #expect(abs(bounds.widthFraction - 0.75) < 0.05)
+            #expect(abs(bounds.heightFraction - 0.75) < 0.05)
+        }
+
+        // 11. Input source icon-only setting defaults false, round-trips cleanly, and packs 5 pills on one row at 4-col width
+        #expect(decoded.inputSourceIconOnly == false)
+        let iconOnlyJSON = Data(#"{"inputSourceIconOnly":true}"#.utf8)
+        let iconOnlyDecoded = try JSONDecoder().decode(NicheSettings.self, from: iconOnlyJSON)
+        #expect(iconOnlyDecoded.inputSourceIconOnly == true)
+
+        var iconOnlySettings = store.settings
+        iconOnlySettings.inputSourceIconOnly = true
+        store.settings = iconOnlySettings
+        #expect(LayoutStore(storageURL: url).settings.inputSourceIconOnly == true)
+
+        let fiveIconOnly = InputSourcePillLayout.layoutFrames(
+            count: 5, startY: 0, padX: 16, availableWidth: 210, fullWidth: false, iconOnly: true
+        )
+        #expect(fiveIconOnly.frames.count == 5)
+        #expect(Set(fiveIconOnly.frames.map(\.minY)).count == 1)
+        let fiveIconOnlyInListMode = InputSourcePillLayout.layoutFrames(
+            count: 5, startY: 0, padX: 16, availableWidth: 240, fullWidth: true, iconOnly: true
+        )
+        #expect(Set(fiveIconOnlyInListMode.frames.map(\.minY)).count == 1)
+
+        // Icon-only pills at minimum 156pt panel width (`availableWidth == 124`) stay >= 30pt wide for 1...6 IMEs
+        for count in 1...6 {
+            let narrow = InputSourcePillLayout.layoutFrames(
+                count: count, startY: 0, padX: 16, availableWidth: 124, fullWidth: false, iconOnly: true
+            )
+            #expect(narrow.frames.count == count)
+            #expect(narrow.frames.allSatisfy { $0.width >= InputSourcePillLayout.minIconOnlyPillWidth })
+        }
+
+        // Centered narrow grid (`offsetX == 30`, 2-col Tight `fixedTileW == 35`) aligns slots & hit-testing symmetrically
+        let centeredSpec = DragReorderLayout(
+            cols: 2, contentWidth: 124, startY: 19, offsetX: 30, tileH: 32, gap: 2, rowGap: 2,
+            fixedTileW: 35, isListMode: false
+        )
+        let s0 = centeredSpec.slotFrame(at: 0)
+        let s1 = centeredSpec.slotFrame(at: 1)
+        #expect(s0.minX == 30 && s0.width == 35)
+        #expect(s1.minX == 67 && s1.width == 35)
+        #expect(centeredSpec.targetSlotIndex(at: CGPoint(x: s0.midX, y: s0.midY), itemCountExcludingDragged: 3) == 0)
+        #expect(centeredSpec.targetSlotIndex(at: CGPoint(x: s1.midX, y: s1.midY), itemCountExcludingDragged: 3) == 1)
+
+        // 12. Update buffer state resolution: never auto-downloads; pauses in `.available` unless already staged
+        let v031 = SemanticVersion(major: 0, minor: 3, patch: 1)
+        let v032 = SemanticVersion(major: 0, minor: 3, patch: 2)
+        let dummyURL = URL(string: "https://github.com/zzephyrxx/Niche/releases/tag/v0.3.2")!
+        let dummyAsset = GitHubReleaseAsset(name: "Niche-0.3.2-macOS-arm64.dmg", browserDownloadURL: dummyURL, size: 2_800_000)
+        let dummyPkg = SelectedReleasePackage(packageAsset: dummyAsset, checksumAsset: nil)
+        let newerRelease = GitHubReleaseInfo(
+            tagName: "v0.3.2",
+            version: v032,
+            title: "Niche v0.3.2",
+            body: """
+            ## 简体中文
+            - **更新确认缓冲**：检查到新版本后等待确认再下载
+            - 优化窄面板 `156pt` 升级图标排版
+
+            ## English
+            - **Update buffer**: always confirm before downloading
+            - Refined `156pt` narrow panel update badge
+            """,
+            htmlURL: dummyURL,
+            publishedAt: nil,
+            isPrerelease: false,
+            isDraft: false,
+            assets: [dummyAsset]
+        )
+        let resolvedNew = GitHubReleaseUpdater.resolvedStateForDiscoveredRelease(
+            newerRelease,
+            currentVersion: v031,
+            package: dummyPkg,
+            alreadyStaged: nil
+        )
+        #expect(resolvedNew == .available(release: newerRelease, package: dummyPkg))
+
+        let stagedApp = URL(fileURLWithPath: "/tmp/Niche.app")
+        let stagedPkg = URL(fileURLWithPath: "/tmp/Niche.dmg")
+        let resolvedStaged = GitHubReleaseUpdater.resolvedStateForDiscoveredRelease(
+            newerRelease,
+            currentVersion: v031,
+            package: dummyPkg,
+            alreadyStaged: (stagedApp, stagedPkg)
+        )
+        #expect(resolvedStaged == .readyToInstall(release: newerRelease, stagedAppURL: stagedApp, packageURL: stagedPkg))
+
+        let sameOrOlder = GitHubReleaseUpdater.resolvedStateForDiscoveredRelease(
+            newerRelease,
+            currentVersion: v032,
+            package: dummyPkg,
+            alreadyStaged: nil
+        )
+        if case .upToDate = sameOrOlder {
+            // expected
+        } else {
+            Issue.record("Expected .upToDate when remote version <= currentVersion")
+        }
+
+        let zhHighlights = newerRelease.releaseHighlights(preferChinese: true)
+        let enHighlights = newerRelease.releaseHighlights(preferChinese: false)
+        #expect(zhHighlights.count == 2)
+        #expect(zhHighlights[0].contains("更新确认缓冲"))
+        #expect(!zhHighlights[0].contains("**"))
+        #expect(enHighlights.count == 2)
+        #expect(enHighlights[0].contains("Update buffer"))
+        #expect(!enHighlights[1].contains("`"))
+
+        // Fenced code blocks inside release notes must never leak into extracted highlights
+        let codeBlockRelease = GitHubReleaseInfo(
+            tagName: "v0.3.3",
+            version: SemanticVersion(major: 0, minor: 3, patch: 3),
+            title: "Niche v0.3.3",
+            body: """
+            ```bash
+            - should-not-appear
+            ```
+            - Actual visible highlight
+            """,
+            htmlURL: dummyURL,
+            publishedAt: nil,
+            isPrerelease: false,
+            isDraft: false,
+            assets: []
+        )
+        #expect(codeBlockRelease.releaseHighlights(preferChinese: false) == ["Actual visible highlight"])
+        #expect(codeBlockRelease.releaseHighlights(preferChinese: false, maxItems: 0).isEmpty)
+
+        // Preview mode stays strictly in-memory without mutating persistent UserDefaults
+        let previewSuite = "dev.niche.test.preview.\(UUID().uuidString)"
+        let previewDefaults = UserDefaults(suiteName: previewSuite)!
+        defer { previewDefaults.removePersistentDomain(forName: previewSuite) }
+        let previewUpdater = GitHubReleaseUpdater(store: store, defaults: previewDefaults)
+        previewUpdater.simulatePreviewUpdate(tagName: "v0.3.2")
+        #expect(previewUpdater.activePanelBanner?.tagName == "v0.3.2")
+        previewUpdater.skipVersion("v0.3.2")
+        #expect(previewUpdater.activePanelBanner == nil)
+        #expect(previewUpdater.isVersionSkipped(v032))
+        #expect(!previewUpdater.isVersionSkipped(SemanticVersion(major: 0, minor: 3, patch: 4)))
+        #expect(previewDefaults.string(forKey: "dev.niche.updater.dismissedBannerTag") == nil)
+        // Un-skip in preview mode restores State 1 cleanly in-place
+        previewUpdater.unskipAndRefreshLatest()
+        #expect(previewUpdater.activePanelBanner?.tagName == "v0.3.2")
+        #expect(!previewUpdater.isVersionSkipped(v032))
+
+        // Monotonic multi-version skip waterline: skipping v0.3.2 -> v0.3.3 mutes <= 0.3.3, never rolls back,
+        // and strictly newer v0.3.4 automatically breaks the mute.
+        let waterlineSuite = "dev.niche.test.waterline.\(UUID().uuidString)"
+        let waterlineDefaults = UserDefaults(suiteName: waterlineSuite)!
+        defer { waterlineDefaults.removePersistentDomain(forName: waterlineSuite) }
+        let waterlineUpdater = GitHubReleaseUpdater(store: store, defaults: waterlineDefaults)
+        waterlineUpdater.skipVersion("v0.3.2")
+        waterlineUpdater.skipVersion("v0.3.3")
+        waterlineUpdater.skipVersion("v0.3.1") // must never roll waterline backward
+        waterlineUpdater.skipVersion("")       // empty string ignored
+        waterlineUpdater.skipVersion("not-a-semver") // non-semver must not overwrite valid waterline
+        #expect(waterlineUpdater.skippedUpToVersion == SemanticVersion(major: 0, minor: 3, patch: 3))
+
+        // Security: reject path-traversal SemVer tags & non-HTTPS release URLs
+        #expect(SemanticVersion(parsing: "v1.0.0-../../evil") == nil)
+        #expect(SemanticVersion(parsing: "v1.0.0-foo/bar") == nil)
+        #expect(SemanticVersion(parsing: "v1.0.0-beta.1") != nil)
+        let badSchemeJSON = Data("""
+        {
+          "tag_name": "v0.4.1",
+          "html_url": "file:///Applications/Calculator.app",
+          "assets": []
+        }
+        """.utf8)
+        #expect(try GitHubReleaseParser.parseRelease(from: badSchemeJSON) == nil)
+        let mixedAssetJSON = Data("""
+        {
+          "tag_name": "v0.4.1",
+          "html_url": "https://github.com/zzephyrxx/Niche/releases/tag/v0.4.1",
+          "assets": [
+            {"name": "bad.dmg", "browser_download_url": "http://example.com/bad.dmg", "size": 100},
+            {"name": "good.dmg", "browser_download_url": "https://github.com/zzephyrxx/Niche/releases/download/v0.4.1/good.dmg", "size": 200}
+          ]
+        }
+        """.utf8)
+        let parsedMixed = try #require(try GitHubReleaseParser.parseRelease(from: mixedAssetJSON))
+        #expect(parsedMixed.assets.map(\.name) == ["good.dmg"])
+        #expect(waterlineUpdater.isVersionSkipped(v031))
+        #expect(waterlineUpdater.isVersionSkipped(v032))
+        #expect(waterlineUpdater.isVersionSkipped(SemanticVersion(major: 0, minor: 3, patch: 3)))
+        #expect(!waterlineUpdater.isVersionSkipped(SemanticVersion(major: 0, minor: 3, patch: 4)))
+        #expect(GitHubReleaseUpdater.resolvePanelBanner(for: .available(release: newerRelease, package: dummyPkg), dismissedTag: "v0.3.3") == nil)
+        let rel034 = GitHubReleaseInfo(
+            tagName: "v0.3.4",
+            version: SemanticVersion(major: 0, minor: 3, patch: 4),
+            title: "Niche v0.3.4",
+            body: "- Latest",
+            htmlURL: dummyURL,
+            publishedAt: nil,
+            isPrerelease: false,
+            isDraft: false,
+            assets: []
+        )
+        #expect(GitHubReleaseUpdater.resolvePanelBanner(for: .available(release: rel034, package: nil), dismissedTag: "v0.3.3")?.tagName == "v0.3.4")
+
+        // Old update cache pruning deletes < minVersion folders while preserving >= minVersion and non-version items
+        let cacheRoot = FileManager.default.temporaryDirectory.appendingPathComponent("niche-cache-prune-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: cacheRoot) }
+        for folder in ["0.3.1", "0.3.2", "0.3.3", "0.3.4", "notes"] {
+            try FileManager.default.createDirectory(at: cacheRoot.appendingPathComponent(folder, isDirectory: true), withIntermediateDirectories: true)
+        }
+        GitHubReleaseUpdater.pruneOldUpdateCaches(keepingAtLeast: SemanticVersion(major: 0, minor: 3, patch: 4), in: cacheRoot)
+        let remaining = Set((try FileManager.default.contentsOfDirectory(atPath: cacheRoot.path)))
+        #expect(remaining == Set(["0.3.4", "notes"]))
+
+        // 13. Responsive P3-A header indicator: narrow panels use `.framelessIcon`, wide panels use `.fullPill`
+        #expect(HeaderUpdatePillView.displayMode(for: "v0.3.2", availableWidth: 22) == .framelessIcon) // 156pt 3-col Tight
+        #expect(HeaderUpdatePillView.displayMode(for: "v0.3.2", availableWidth: 34) == .framelessIcon) // 168pt / 190pt narrow
+        #expect(HeaderUpdatePillView.displayMode(for: "v0.3.2", availableWidth: 85) == .fullPill)      // 242pt 4-col Standard
+        #expect(HeaderUpdatePillView.displayMode(for: "v0.3.2", availableWidth: 115) == .fullPill)     // 272pt List
     }
 }

@@ -27,7 +27,19 @@ public struct SemanticVersion: Comparable, Equatable, Hashable, Sendable, Custom
         let corePart: String
         if let dashIdx = trimmed.firstIndex(of: "-") {
             corePart = String(trimmed[..<dashIdx])
-            prereleasePart = String(trimmed[trimmed.index(after: dashIdx)...])
+            let rawPre = String(trimmed[trimmed.index(after: dashIdx)...])
+            // Restrict prerelease identifiers strictly to valid SemVer characters to prevent path traversal
+            guard !rawPre.isEmpty,
+                  !rawPre.contains(".."),
+                  rawPre.unicodeScalars.allSatisfy({
+                      ($0.value >= 48 && $0.value <= 57) // 0-9
+                          || ($0.value >= 65 && $0.value <= 90) // A-Z
+                          || ($0.value >= 97 && $0.value <= 122) // a-z
+                          || $0 == "-" || $0 == "."
+                  }) else {
+                return nil
+            }
+            prereleasePart = rawPre
         } else {
             corePart = trimmed
             prereleasePart = nil
@@ -129,14 +141,86 @@ public struct GitHubReleaseInfo: Equatable, Sendable {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .map { line -> String in
                 var s = line
-                while s.hasPrefix("#") || s.hasPrefix("-") || s.hasPrefix("*") || s.hasPrefix("•") {
+                while s.hasPrefix("#") || s.hasPrefix("-") || s.hasPrefix("*") || s.hasPrefix("•") || s.hasPrefix(">") {
                     s.removeFirst()
                     s = s.trimmingCharacters(in: .whitespaces)
                 }
                 return s
             }
-            .filter { !$0.isEmpty }
+            .filter { !$0.isEmpty && $0 != "---" }
         return lines.first ?? title
+    }
+
+    /// Extracts clean, readable bullet highlights matching the user's preferred language section
+    /// (`## 简体中文` / `## English`) when bilingual, stripping raw markdown bold/code/heading syntax.
+    public func releaseHighlights(preferChinese: Bool = L10n.isChinese, maxItems: Int = 8) -> [String] {
+        guard maxItems > 0 else { return [] }
+        let rawLines = body.components(separatedBy: .newlines)
+        var sectionLines: [String] = []
+        var hasChineseSection = false
+        var hasEnglishSection = false
+        for line in rawLines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("## ") {
+                if trimmed.contains("中文") { hasChineseSection = true }
+                if trimmed.localizedCaseInsensitiveContains("English") { hasEnglishSection = true }
+            }
+        }
+
+        if hasChineseSection && hasEnglishSection {
+            var inTarget = false
+            for line in rawLines {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if trimmed.hasPrefix("## ") {
+                    if preferChinese {
+                        inTarget = trimmed.contains("中文")
+                    } else {
+                        inTarget = trimmed.localizedCaseInsensitiveContains("English")
+                    }
+                    continue
+                }
+                if inTarget {
+                    sectionLines.append(line)
+                }
+            }
+        } else {
+            sectionLines = rawLines
+        }
+
+        var result: [String] = []
+        var inCodeBlock = false
+        for raw in sectionLines {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.hasPrefix("```") {
+                inCodeBlock.toggle()
+                continue
+            }
+            guard !inCodeBlock,
+                  !trimmed.isEmpty,
+                  trimmed != "---",
+                  !trimmed.hasPrefix("#"),
+                  !trimmed.localizedCaseInsensitiveContains("SHA-256"),
+                  !trimmed.hasPrefix("xattr ") else {
+                continue
+            }
+            var s = trimmed
+            if s.hasPrefix(">") {
+                s = String(s.dropFirst()).trimmingCharacters(in: .whitespaces)
+            }
+            let isBullet = s.hasPrefix("- ") || s.hasPrefix("* ") || s.hasPrefix("• ")
+            if isBullet {
+                s = String(s.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+            }
+            // Strip inline markdown bold `**` and backticks cleanly for native AppKit text display
+            s = s.replacingOccurrences(of: "**", with: "")
+                .replacingOccurrences(of: "`", with: "")
+            guard !s.isEmpty else { continue }
+            if isBullet || result.isEmpty {
+                result.append(s)
+            }
+            if result.count >= maxItems { break }
+        }
+        return result.isEmpty ? [shortReleaseSummary] : result
     }
 }
 
@@ -267,13 +351,15 @@ public enum GitHubReleaseParser {
     public static func parseRelease(from data: Data) throws -> GitHubReleaseInfo? {
         let raw = try JSONDecoder().decode(RawRelease.self, from: data)
         guard let version = SemanticVersion(parsing: raw.tag_name),
-              let htmlURL = URL(string: raw.html_url) else {
+              let htmlURL = URL(string: raw.html_url),
+              htmlURL.scheme?.lowercased() == "https" else {
             return nil
         }
         let iso = ISO8601DateFormatter()
         let published = raw.published_at.flatMap { iso.date(from: $0) }
         let assets: [GitHubReleaseAsset] = (raw.assets ?? []).compactMap { a in
-            guard let url = URL(string: a.browser_download_url) else { return nil }
+            guard let url = URL(string: a.browser_download_url),
+                  url.scheme?.lowercased() == "https" else { return nil }
             return GitHubReleaseAsset(
                 name: a.name,
                 browserDownloadURL: url,

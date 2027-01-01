@@ -7,6 +7,53 @@ private class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
+/// Sleek overlay scroller (~40% slimmer than macOS default) tailored for Niche's compact floating panel.
+@MainActor
+private final class SlimOverlayScroller: NSScroller {
+    override class var isCompatibleWithOverlayScrollers: Bool { true }
+
+    override class func scrollerWidth(for controlSize: NSControl.ControlSize, scrollerStyle: NSScroller.Style) -> CGFloat {
+        scrollerStyle == .overlay ? 9.0 : 10.0
+    }
+
+    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {
+        // Keep track transparent in overlay mode so the panel surface remains pure.
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func drawKnob() {
+        let rect = self.rect(for: .knob)
+        guard rect.width > 1, rect.height > 1 else { return }
+        let isVertical = bounds.height >= bounds.width
+        let targetThickness: CGFloat = 4.5
+        let knobRect: NSRect
+        if isVertical {
+            let w = min(targetThickness, max(3.5, rect.width - 2))
+            let x = bounds.maxX - w - 2.5
+            let knobH = min(max(12, rect.height - 2), max(2, bounds.height - 2))
+            let y = min(max(1, rect.minY + 1), max(1, bounds.maxY - knobH - 1))
+            knobRect = NSRect(x: x, y: y, width: w, height: knobH)
+        } else {
+            let h = min(targetThickness, max(3.5, rect.height - 2))
+            let y = bounds.maxY - h - 2.5
+            let knobW = min(max(12, rect.width - 2), max(2, bounds.width - 2))
+            let x = min(max(1, rect.minX + 1), max(1, bounds.maxX - knobW - 1))
+            knobRect = NSRect(x: x, y: y, width: knobW, height: h)
+        }
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let tint = isDark
+            ? NSColor.white.withAlphaComponent(0.36)
+            : NSColor.black.withAlphaComponent(0.30)
+        tint.setFill()
+        let radius = min(knobRect.width, knobRect.height) / 2
+        NSBezierPath(roundedRect: knobRect, xRadius: radius, yRadius: radius).fill()
+    }
+}
+
 /// Borderless translucent header icon button that only reveals a soft pill on hover.
 @MainActor
 private final class MinimalHoverIconButton: NSButton {
@@ -69,15 +116,33 @@ private final class MinimalHoverIconButton: NSButton {
     }
 }
 
-/// Option A ("Stardust Micro-Pill"): ultra-compact 18pt aurora translucent header capsule
-/// replacing the idle `● N items` indicator ONLY when a newer GitHub Release is available or staged.
+/// Responsive P3-A header update indicator inside Niche's alcove header.
+/// - Wide panels: restrained macOS System Blue translucent pill (`↑ vX.Y.Z`, emerald `↻ vX.Y.Z` when ready).
+/// - Narrow panels (`156/168/190pt`): frameless 15pt System Blue icon with zero outer border at rest,
+///   subtle hover plate on pointer hover, and full version tooltip.
 @MainActor
-private final class HeaderUpdatePillView: NSView {
-    private let gradientLayer = CAGradientLayer()
+final class HeaderUpdatePillView: NSView {
+    enum DisplayMode: Equatable {
+        case fullPill
+        case framelessIcon
+    }
+
+    static let labelFont = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
+
+    static func fullPillWidth(for tagName: String) -> CGFloat {
+        let textW = ceil((tagName as NSString).size(withAttributes: [.font: labelFont]).width)
+        return 19 + textW + 8
+    }
+
+    static func displayMode(for tagName: String, availableWidth: CGFloat) -> DisplayMode {
+        fullPillWidth(for: tagName) <= availableWidth ? .fullPill : .framelessIcon
+    }
+
     private let iconView = NSImageView()
     private let label = NSTextField(labelWithString: "")
     private var trackingRef: NSTrackingArea?
     private var hovered = false
+    private(set) var currentDisplayMode: DisplayMode = .fullPill
 
     var banner: GitHubReleaseUpdater.PanelUpdateBanner? {
         didSet {
@@ -101,16 +166,13 @@ private final class HeaderUpdatePillView: NSView {
         layer?.cornerRadius = 9
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
-        layer?.borderWidth = 0.75
-
-        gradientLayer.startPoint = CGPoint(x: 0, y: 0.5)
-        gradientLayer.endPoint = CGPoint(x: 1, y: 0.5)
-        layer?.insertSublayer(gradientLayer, at: 0)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
 
         iconView.imageScaling = .scaleProportionallyDown
         addSubview(iconView)
 
-        label.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
+        label.font = Self.labelFont
         label.lineBreakMode = .byTruncatingTail
         label.isEditable = false
         label.isBezeled = false
@@ -122,14 +184,6 @@ private final class HeaderUpdatePillView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         bounds.contains(convert(point, from: superview)) ? self : nil
-    }
-
-    override func layout() {
-        super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        gradientLayer.frame = bounds
-        CATransaction.commit()
     }
 
     override func updateTrackingAreas() {
@@ -153,7 +207,10 @@ private final class HeaderUpdatePillView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let banner, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        hovered = false
+        applyVisualStyle()
+        guard let banner, inside else { return }
         onClick?(banner)
     }
 
@@ -162,57 +219,81 @@ private final class HeaderUpdatePillView: NSView {
         onRightClickMenu?(banner, event, self)
     }
 
+    override func accessibilityPerformPress() -> Bool {
+        guard let banner else { return false }
+        onClick?(banner)
+        return true
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         applyVisualStyle()
     }
 
-    /// Sizes & lays out the pill responsively within `maxWidth` (gracefully compacting on ultra-narrow 3-col grids).
+    /// Sizes & lays out the update indicator responsively within `maxWidth`:
+    /// wide panels display the full translucent pill (`↑ vX.Y.Z`); narrow panels switch cleanly to
+    /// a frameless 15pt icon immediately beside the Niche title with zero pill border clutter.
     func layoutWithin(origin: NSPoint, maxWidth: CGFloat) {
         guard let banner else { return }
-        let height: CGFloat = 18
-        let fullText = banner.tagName
-        let shortText = L10n.t("新版", "New")
+        let mode = Self.displayMode(for: banner.tagName, availableWidth: maxWidth)
+        let modeChanged = (mode != currentDisplayMode)
+        currentDisplayMode = mode
 
-        func widthFor(_ text: String) -> CGFloat {
-            let size = (text as NSString).size(withAttributes: [.font: label.font ?? NSFont.systemFont(ofSize: 10.5, weight: .semibold)])
-            return ceil(size.width)
-        }
-
-        let fullW = 19 + widthFor(fullText) + 7
-        let shortW = 19 + widthFor(shortText) + 7
-
-        if fullW <= maxWidth {
-            label.stringValue = fullText
+        switch mode {
+        case .fullPill:
+            let pillH: CGFloat = 18
+            let textW = ceil((banner.tagName as NSString).size(withAttributes: [.font: Self.labelFont]).width)
+            let fullW = Self.fullPillWidth(for: banner.tagName)
+            label.stringValue = banner.tagName
             label.isHidden = false
-            frame = NSRect(x: origin.x, y: origin.y, width: fullW, height: height)
+            layer?.cornerRadius = 9
+            frame = NSRect(x: origin.x, y: origin.y, width: fullW, height: pillH)
             iconView.frame = NSRect(x: 4, y: 3, width: 12, height: 12)
-            label.frame = NSRect(x: 18, y: 2, width: fullW - 23, height: 14)
-        } else if shortW <= maxWidth {
-            label.stringValue = shortText
-            label.isHidden = false
-            frame = NSRect(x: origin.x, y: origin.y, width: shortW, height: height)
-            iconView.frame = NSRect(x: 4, y: 3, width: 12, height: 12)
-            label.frame = NSRect(x: 18, y: 2, width: shortW - 23, height: 14)
-        } else {
+            // Account for NSTextFieldCell's 2pt horizontal inset on each side so visual text starts at x=18 without clipping
+            label.frame = NSRect(x: 16, y: 2, width: textW + 6, height: 14)
+        case .framelessIcon:
+            let hitW = max(16, min(20, maxWidth))
+            let hitH: CGFloat = 20
             label.isHidden = true
-            let compactW = min(22, maxWidth)
-            frame = NSRect(x: origin.x, y: origin.y, width: compactW, height: height)
-            iconView.frame = NSRect(x: (compactW - 12) / 2, y: 3, width: 12, height: 12)
+            layer?.cornerRadius = 6
+            frame = NSRect(x: origin.x, y: origin.y - 1, width: hitW, height: hitH)
+            let iconSide: CGFloat = 16
+            iconView.frame = NSRect(
+                x: (hitW - iconSide) / 2,
+                y: (hitH - iconSide) / 2,
+                width: iconSide,
+                height: iconSide
+            )
+        }
+        if modeChanged {
+            refreshSymbolForCurrentMode()
         }
         applyVisualStyle()
     }
 
+    func refreshLocalization() {
+        refreshContent()
+    }
+
     private func refreshContent() {
         guard let banner else { return }
+        refreshSymbolForCurrentMode()
+        let desc = banner.isReadyToInstall
+            ? L10n.t("新版本 \(banner.tagName) 已就绪 · 点击重启更新（右键暂不提示）", "\(banner.tagName) ready · Click to restart & update (Right-click to snooze)")
+            : L10n.t("发现新版本 \(banner.tagName) · 点击查看并确认更新（右键暂不提示）", "Update \(banner.tagName) available · Click to review & update (Right-click to snooze)")
+        toolTip = desc
+        setAccessibilityLabel(desc)
+        applyVisualStyle()
+    }
+
+    private func refreshSymbolForCurrentMode() {
+        guard let banner else { return }
         let symbolName = banner.isReadyToInstall ? "arrow.clockwise.circle.fill" : "arrow.up.circle.fill"
-        let cfg = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+        let ptSize: CGFloat = (currentDisplayMode == .framelessIcon) ? 15.0 : 10.5
+        let weight: NSFont.Weight = (currentDisplayMode == .framelessIcon) ? .medium : .semibold
+        let cfg = NSImage.SymbolConfiguration(pointSize: ptSize, weight: weight)
         iconView.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: banner.tagName)?
             .withSymbolConfiguration(cfg)
-        toolTip = banner.isReadyToInstall
-            ? L10n.t("新版本 \(banner.tagName) 已就绪 · 点击重启更新（右键暂不提示）", "\(banner.tagName) ready · Click to restart & update (Right-click to snooze)")
-            : L10n.t("发现新版本 \(banner.tagName) · 点击前往更新（右键暂不提示）", "Update \(banner.tagName) available · Click to update (Right-click to snooze)")
-        applyVisualStyle()
     }
 
     private func applyVisualStyle() {
@@ -228,35 +309,41 @@ private final class HeaderUpdatePillView: NSView {
             return bright
         }()
         let isReady = banner?.isReadyToInstall == true
-        let fillAlpha: CGFloat = isDarkInkBackdrop ? (hovered ? 0.36 : 0.24) : (hovered ? 0.25 : 0.15)
-        let borderAlpha: CGFloat = isDarkInkBackdrop ? (hovered ? 0.62 : 0.44) : (hovered ? 0.52 : 0.34)
-
-        let c1: NSColor = isReady
-            ? NSColor(srgbRed: 0.12, green: 0.68, blue: 0.52, alpha: fillAlpha)
-            : NSColor(srgbRed: 0.22, green: 0.52, blue: 0.98, alpha: fillAlpha)
-        let c2: NSColor = isReady
-            ? NSColor(srgbRed: 0.20, green: 0.52, blue: 0.96, alpha: fillAlpha)
-            : NSColor(srgbRed: 0.52, green: 0.36, blue: 0.96, alpha: fillAlpha)
-        let borderColor: NSColor = isReady
-            ? NSColor(srgbRed: 0.16, green: 0.66, blue: 0.58, alpha: borderAlpha)
-            : NSColor(srgbRed: 0.28, green: 0.48, blue: 0.96, alpha: borderAlpha)
 
         let accentInk: NSColor = {
             if isDarkInkBackdrop {
                 return isReady
-                    ? NSColor(srgbRed: 0.58, green: 0.96, blue: 0.84, alpha: 0.98)
-                    : NSColor(srgbRed: 0.72, green: 0.84, blue: 1.0, alpha: 0.98)
+                    ? NSColor(srgbRed: 0.44, green: 0.92, blue: 0.72, alpha: 0.98)
+                    : NSColor(srgbRed: 0.45, green: 0.74, blue: 1.0, alpha: 0.98)
             }
             return isReady
-                ? NSColor(srgbRed: 0.07, green: 0.47, blue: 0.36, alpha: 1.0)
-                : NSColor(srgbRed: 0.16, green: 0.36, blue: 0.86, alpha: 1.0)
+                ? NSColor(srgbRed: 0.06, green: 0.54, blue: 0.36, alpha: 1.0)
+                : NSColor(srgbRed: 0.0, green: 0.478, blue: 1.0, alpha: 1.0)
         }()
 
         effectiveAppearance.performAsCurrentDrawingAppearance {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            self.gradientLayer.colors = [c1.cgColor, c2.cgColor]
-            self.layer?.borderColor = borderColor.cgColor
+            switch self.currentDisplayMode {
+            case .fullPill:
+                let fillAlpha: CGFloat = isDarkInkBackdrop ? (self.hovered ? 0.32 : 0.22) : (self.hovered ? 0.20 : 0.13)
+                let borderAlpha: CGFloat = isDarkInkBackdrop ? (self.hovered ? 0.55 : 0.38) : (self.hovered ? 0.42 : 0.28)
+                let fillColor: NSColor = isReady
+                    ? NSColor(srgbRed: 0.12, green: 0.70, blue: 0.48, alpha: fillAlpha)
+                    : NSColor(srgbRed: 0.0, green: 0.478, blue: 1.0, alpha: fillAlpha)
+                let borderColor: NSColor = isReady
+                    ? NSColor(srgbRed: 0.12, green: 0.70, blue: 0.48, alpha: borderAlpha)
+                    : NSColor(srgbRed: 0.0, green: 0.478, blue: 1.0, alpha: borderAlpha)
+                self.layer?.backgroundColor = fillColor.cgColor
+                self.layer?.borderWidth = 0.75
+                self.layer?.borderColor = borderColor.cgColor
+            case .framelessIcon:
+                self.layer?.backgroundColor = self.hovered
+                    ? self.palette.hoverPillColor.cgColor
+                    : NSColor.clear.cgColor
+                self.layer?.borderWidth = 0
+                self.layer?.borderColor = NSColor.clear.cgColor
+            }
             CATransaction.commit()
         }
         iconView.contentTintColor = accentInk
@@ -272,6 +359,7 @@ enum InputSourcePillLayout {
     static let horizontalGap: CGFloat = 6
     static let verticalGap: CGFloat = 5
     static let minGridPillWidth: CGFloat = 52
+    static let minIconOnlyPillWidth: CGFloat = 30
 
     /// Computes pill frames relative to `(originX: padX, originY: startY)` and returns `(frames, endY)`.
     static func layoutFrames(
@@ -279,10 +367,11 @@ enum InputSourcePillLayout {
         startY: CGFloat,
         padX: CGFloat,
         availableWidth: CGFloat,
-        fullWidth: Bool
+        fullWidth: Bool,
+        iconOnly: Bool = false
     ) -> (frames: [NSRect], endY: CGFloat) {
         guard count > 0 else { return ([], startY) }
-        if fullWidth {
+        if fullWidth && !iconOnly {
             var frames: [NSRect] = []
             frames.reserveCapacity(count)
             var y = startY
@@ -293,7 +382,9 @@ enum InputSourcePillLayout {
             return (frames, y)
         }
 
-        let maxPerRow = max(1, Int(floor((availableWidth + horizontalGap) / (minGridPillWidth + horizontalGap))))
+        let gap: CGFloat = iconOnly ? 5 : horizontalGap
+        let minPillW: CGFloat = iconOnly ? minIconOnlyPillWidth : minGridPillWidth
+        let maxPerRow = max(1, Int(floor((availableWidth + gap) / (minPillW + gap))))
         let rowCount = Int(ceil(Double(count) / Double(maxPerRow)))
         // Distribute evenly across rows (e.g. 4 pills across 2 rows -> 2 + 2 instead of 3 + 1!)
         let basePerRow = count / rowCount
@@ -304,9 +395,9 @@ enum InputSourcePillLayout {
         var y = startY
         for r in 0..<rowCount {
             let itemsInRow = basePerRow + (r < extraRows ? 1 : 0)
-            let pillW = floor((availableWidth - CGFloat(itemsInRow - 1) * horizontalGap) / CGFloat(itemsInRow))
+            let pillW = floor((availableWidth - CGFloat(itemsInRow - 1) * gap) / CGFloat(itemsInRow))
             for c in 0..<itemsInRow {
-                let x = padX + CGFloat(c) * (pillW + horizontalGap)
+                let x = padX + CGFloat(c) * (pillW + gap)
                 frames.append(NSRect(x: x, y: y, width: pillW, height: pillHeight))
             }
             y += pillHeight + verticalGap
@@ -384,6 +475,7 @@ private final class InputSourcePillView: NSView {
         source: InputSourceInfo,
         icon: NSImage?,
         fullWidth: Bool,
+        iconOnly: Bool = false,
         palette: AlcoveLegibilityPalette,
         frame: NSRect
     ) {
@@ -444,12 +536,36 @@ private final class InputSourcePillView: NSView {
             return (icon.size.width / icon.size.height) > 1.15
         }()
 
-        if fullWidth {
+        if iconOnly {
+            if hasIcon {
+                let iconSide: CGFloat = frame.width >= 34 ? 20 : 18
+                let iconW: CGFloat = isWideNativeBadge ? (frame.width >= 34 ? 21 : 19) : iconSide
+                let iconH: CGFloat = isWideNativeBadge ? (frame.width >= 34 ? 15.5 : 14) : iconSide
+                iconView.frame = NSRect(
+                    x: round((frame.width - iconW) / 2),
+                    y: round((frame.height - iconH) / 2),
+                    width: iconW,
+                    height: iconH
+                )
+            } else {
+                // Fallback when an unrecognized input source provides no icon in Icons Only mode
+                titleLabel.stringValue = source.shortBadge
+                titleLabel.alignment = .center
+                let labelH = max(15, ceil(titleLabel.fittingSize.height))
+                titleLabel.frame = NSRect(
+                    x: 2,
+                    y: (frame.height - labelH) / 2 + opticalTextOffsetY,
+                    width: max(10, frame.width - 4),
+                    height: labelH
+                )
+                addSubview(titleLabel)
+            }
+        } else if fullWidth {
             let padLeft: CGFloat = 8
-            let iconSide: CGFloat = 19
+            let iconSide: CGFloat = 21
             let iconW: CGFloat = isWideNativeBadge ? 22 : iconSide
             let iconH: CGFloat = isWideNativeBadge ? 16 : iconSide
-            let gap: CGFloat = 7
+            let gap: CGFloat = isWideNativeBadge ? 7 : 5.5
             let rightReserve: CGFloat = source.isSelected ? 24 : 10
             let textX = hasIcon ? (padLeft + iconW + gap) : padLeft
             let textAvailW = max(0, frame.width - textX - rightReserve)
@@ -478,10 +594,12 @@ private final class InputSourcePillView: NSView {
             }
         } else {
             let padX: CGFloat = frame.width >= 90 ? 8 : (frame.width >= 64 ? 5 : 4)
-            let iconSide: CGFloat = frame.width >= 66 ? 18 : 17
+            let iconSide: CGFloat = frame.width >= 66 ? 20 : 18
             let iconW: CGFloat = isWideNativeBadge ? (frame.width >= 66 ? 21 : 19) : iconSide
             let iconH: CGFloat = isWideNativeBadge ? (frame.width >= 66 ? 15.5 : 14) : iconSide
-            let gap: CGFloat = frame.width >= 76 ? 5 : 4
+            let gap: CGFloat = isWideNativeBadge
+                ? (frame.width >= 76 ? 5 : 4)
+                : (frame.width >= 76 ? 3.5 : 3)
             let availTextW = frame.width - padX * 2 - (hasIcon ? (iconW + gap) : 0)
             let fitted = InputSourcePillLayout.fittedLabel(for: source.localizedName, font: font, maxWidth: availTextW)
                 ?? (hasIcon ? nil : source.shortBadge)
@@ -1392,6 +1510,7 @@ public final class AlcoveViewController: NSViewController {
     public var onDismissUpdateBanner: ((String) -> Void)?
     public var onInternalDragStateChanged: ((Bool) -> Void)?
     public private(set) var isLocalMenuActive: Bool = false
+    private var suppressNextMenuAppRestore: Bool = false
 
     // Minimalist FanBar-inspired header (SVG emblem + title + live status dot & count / Option A update micro-pill + tools)
     private let rootContainer = FlippedView()
@@ -1725,10 +1844,12 @@ public final class AlcoveViewController: NSViewController {
         pausedBanner.addSubview(pausedResumeButton)
         rootContainer.addSubview(pausedBanner)
 
-        // ScrollView with native overlay vertical scrollbar (invisible when idle, visible on overflow scroll)
+        // ScrollView with sleek custom overlay vertical/horizontal scrollbar (~40% slimmer than default)
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
+        scrollView.verticalScroller = SlimOverlayScroller()
+        scrollView.horizontalScroller = SlimOverlayScroller()
         scrollView.scrollerStyle = .overlay
         scrollView.autohidesScrollers = true
         scrollView.borderType = .noBorder
@@ -1810,6 +1931,7 @@ public final class AlcoveViewController: NSViewController {
         )?.withSymbolConfiguration(cfg)
         modeButton.toolTip = L10n.t("切换图标网格 / 应用名列表", "Toggle Grid / List View")
         settingsButton.toolTip = L10n.t("Niche 偏好设置", "Niche Settings")
+        headerUpdatePill.refreshLocalization()
     }
 
     private func updateBottomReleaseStyle(active: Bool) {
@@ -1891,22 +2013,37 @@ public final class AlcoveViewController: NSViewController {
         case .custom: cols = min(max(settings.gridColumns, 2), min(12, maxColsOnScreen))
         }
 
-        let idealGridW = padX * 2 + CGFloat(cols) * tileW + CGFloat(max(cols - 1, 0)) * gridGap + 8
-        let minGridPanelW: CGFloat = 204
+        let needsAX = !AXDiscoveryService.isAccessibilityTrusted
+        let needsPerm = needsAX || engine.needsNativeHidingPermission
+        let isPaused = engine.isHidingPaused
+        let showTopDrop = (topBarDropTargetItem != nil)
+        let showPermCallout = needsPerm && !showTopDrop
+        let showPausedBanner = isPaused && !showTopDrop && !showPermCallout
+
+        let gridBlockW = CGFloat(cols) * tileW + CGFloat(max(cols - 1, 0)) * gridGap
+        let idealGridW = padX * 2 + gridBlockW + 8
+        // Allow sleek 156pt compact panels in normal use; widen cleanly to 204pt only while an
+        // actionable permission or paused-hiding banner is shown so its copy never truncates.
+        let minGridPanelW: CGFloat = (showPermCallout || showPausedBanner) ? 204 : 156
         let panelW: CGFloat = showNames ? 272 : min(max(minGridPanelW, idealGridW), maxPanelW)
         let docW: CGFloat = showNames ? panelW : max(panelW, idealGridW)
         let innerW = docW - padX * 2
         let viewportInnerW = panelW - padX * 2
+        // Center narrow grids (e.g. 2-col or 3-col Tight inside 156pt minimum width) symmetrically
+        // so the panel never shows awkward empty whitespace on the right side.
+        let gridOffsetX: CGFloat = showNames ? 4 : (4 + max(0, floor((innerW - gridBlockW) / 2)))
 
-        // FanBar-style restrained header: glyph aligns to content edge while hover pill overhangs outward
-        headerLogoView.frame = NSRect(x: padX, y: 9.5, width: 16, height: 16)
+        // FanBar-style restrained header: glyph aligns to content edge while hover pill overhangs outward.
+        // On ultra-narrow panels (<= 172pt) with an active update banner, tighten header edge/button spacing
+        // slightly so the frameless 15pt P3-A update icon sits cleanly beside "Niche" with zero collision.
+        let compactUpdateHeader = (panelW <= 172 && activeUpdateBanner != nil)
+        let headerPadX: CGFloat = compactUpdateHeader ? 12 : padX
+        let titleGapX: CGFloat = compactUpdateHeader ? 20 : 22
+        headerLogoView.frame = NSRect(x: headerPadX, y: 9.5, width: 16, height: 16)
         titleLabel.sizeToFit()
         let titleW = min(titleLabel.frame.width + 2, 64)
-        titleLabel.frame = NSRect(x: padX + 22, y: 8.5, width: titleW, height: 18)
+        titleLabel.frame = NSRect(x: headerPadX + titleGapX, y: 8.5, width: titleW, height: 18)
 
-        let needsAX = !AXDiscoveryService.isAccessibilityTrusted
-        let needsPerm = needsAX || engine.needsNativeHidingPermission
-        let isPaused = engine.isHidingPaused
         let dotColor: NSColor
         if needsPerm {
             dotColor = NSColor(srgbRed: 0.90, green: 0.56, blue: 0.12, alpha: 1.0)
@@ -1917,21 +2054,21 @@ public final class AlcoveViewController: NSViewController {
         }
         statusDotView.layer?.backgroundColor = dotColor.cgColor
 
-        let btnW: CGFloat = 26
+        let btnW: CGFloat = compactUpdateHeader ? 22 : 26
         let btnH: CGFloat = 24
-        let btnGap: CGFloat = 2
-        let overhang: CGFloat = 5
-        var bx = panelW - padX - btnW + overhang
+        let btnGap: CGFloat = compactUpdateHeader ? 1 : 2
+        let overhang: CGFloat = compactUpdateHeader ? 4 : 5
+        var bx = panelW - headerPadX - btnW + overhang
         for btn in [settingsButton, modeButton] {
             btn.frame = NSRect(x: bx, y: 5.5, width: btnW, height: btnH)
             bx -= (btnW + btnGap)
         }
 
-        let statusX = titleLabel.frame.maxX + 8
-        let statusRightLimit = modeButton.frame.minX - 6
+        let statusX = titleLabel.frame.maxX + (compactUpdateHeader ? 5 : 8)
+        let statusRightLimit = modeButton.frame.minX - (compactUpdateHeader ? 4 : 6)
         let statusAvail = statusRightLimit - statusX
-        if let updateBanner = activeUpdateBanner, statusAvail >= 22 {
-            // Option A ("Stardust Micro-Pill"): gracefully illuminates the header status slot with zero height growth
+        if let updateBanner = activeUpdateBanner, statusAvail >= 16 {
+            // Responsive P3-A indicator: full System Blue pill on wide panels, frameless 15pt icon on narrow panels
             statusDotView.isHidden = true
             statusCountLabel.isHidden = true
             headerUpdatePill.banner = updateBanner
@@ -1958,15 +2095,13 @@ public final class AlcoveViewController: NSViewController {
         }
 
         var topOffset = BodyLayout.headerHeight
-        let showTopDrop = (topBarDropTargetItem != nil)
         topDropBanner.isHidden = !showTopDrop
         if showTopDrop {
             topDropBanner.frame = NSRect(x: padX, y: topOffset, width: viewportInnerW, height: 28)
-            topDropLabel.frame = NSRect(x: 8, y: 6, width: viewportInnerW - 16, height: 16)
+            topDropLabel.frame = NSRect(x: 8, y: 6, width: max(0, viewportInnerW - 16), height: 16)
             topOffset += 34
         }
 
-        let showPermCallout = (needsAX || engine.needsNativeHidingPermission) && !showTopDrop
         permCalloutLabel.stringValue = needsAX
             ? L10n.t("点击图标需辅助功能权限", "Accessibility required for clicks")
             : L10n.t("隐藏图标需选择配置文件授权", "Select preferences file for Native Hide")
@@ -1988,13 +2123,12 @@ public final class AlcoveViewController: NSViewController {
             permCalloutLabel.frame = NSRect(
                 x: 9,
                 y: round((bannerH - lblH) / 2),
-                width: viewportInnerW - btnW - 20,
+                width: max(0, viewportInnerW - btnW - 20),
                 height: lblH
             )
             topOffset += bannerH + 6
         }
 
-        let showPausedBanner = isPaused && !showTopDrop && !showPermCallout
         pausedBannerLabel.stringValue = L10n.t("已暂停隐藏 · 顶栏全部显示", "Hiding paused · All icons shown")
         pausedResumeButton.title = L10n.t("恢复", "Resume")
         pausedBanner.isHidden = !showPausedBanner
@@ -2014,7 +2148,7 @@ public final class AlcoveViewController: NSViewController {
             pausedBannerLabel.frame = NSRect(
                 x: 9,
                 y: round((bannerH - lblH) / 2),
-                width: viewportInnerW - resumeW - 20,
+                width: max(0, viewportInnerW - resumeW - 20),
                 height: lblH
             )
             topOffset += bannerH + 6
@@ -2040,7 +2174,7 @@ public final class AlcoveViewController: NSViewController {
                 cols: cols,
                 contentWidth: innerW,
                 startY: slotStartY,
-                offsetX: 4,
+                offsetX: gridOffsetX,
                 tileH: tileH,
                 gap: gridGap,
                 rowGap: rowGap,
@@ -2114,7 +2248,13 @@ public final class AlcoveViewController: NSViewController {
             documentContentView.addSubview(header)
             y += 18
 
-            y = populateInputSources(startY: y, padX: padX, innerW: min(innerW, viewportInnerW), showNames: showNames) + 4
+            y = populateInputSources(
+                startY: y,
+                padX: padX,
+                innerW: min(innerW, viewportInnerW),
+                showNames: showNames,
+                iconOnly: settings.inputSourceIconOnly
+            ) + 4
         }
 
         // Collapsible "Shown in Menu Bar" section (live-reorderable into real macOS menu bar + drop-to-release zone!)
@@ -2169,7 +2309,7 @@ public final class AlcoveViewController: NSViewController {
                         cols: cols,
                         contentWidth: innerW,
                         startY: my,
-                        offsetX: 4,
+                        offsetX: gridOffsetX,
                         tileH: tileH,
                         gap: gridGap,
                         rowGap: rowGap,
@@ -2230,8 +2370,9 @@ public final class AlcoveViewController: NSViewController {
         footerDivider.frame = NSRect(x: padX, y: footerY, width: viewportInnerW, height: 0.5)
         footerDivider.layer?.backgroundColor = legibilityPalette.dividerColor.cgColor
         footerDivider.isHidden = isInternalReleaseActive
-        footerStatusLabel.frame = NSRect(x: padX, y: footerY + 6, width: viewportInnerW - 60, height: 14)
-        footerMemoryLabel.frame = NSRect(x: panelW - padX - 58, y: footerY + 6, width: 58, height: 14)
+        let memW: CGFloat = 54
+        footerStatusLabel.frame = NSRect(x: padX, y: footerY + 6, width: max(36, viewportInnerW - memW - 4), height: 14)
+        footerMemoryLabel.frame = NSRect(x: panelW - padX - memW, y: footerY + 6, width: memW, height: 14)
         footerMemoryLabel.stringValue = String(format: "%.1f MB", MemoryTelemetry.physicalFootprintMB())
 
         bottomReleaseBanner.frame = NSRect(x: padX, y: footerY + 1, width: viewportInnerW, height: footerH - 3)
@@ -2332,7 +2473,7 @@ public final class AlcoveViewController: NSViewController {
         return tile
     }
 
-    private func populateInputSources(startY: CGFloat, padX: CGFloat, innerW: CGFloat, showNames: Bool) -> CGFloat {
+    private func populateInputSources(startY: CGFloat, padX: CGFloat, innerW: CGFloat, showNames: Bool, iconOnly: Bool) -> CGFloat {
         let sources = engine.inputSources.sources
         guard !sources.isEmpty else { return startY }
         let layout = InputSourcePillLayout.layoutFrames(
@@ -2340,14 +2481,16 @@ public final class AlcoveViewController: NSViewController {
             startY: startY,
             padX: padX,
             availableWidth: innerW,
-            fullWidth: showNames
+            fullWidth: showNames,
+            iconOnly: iconOnly
         )
         for (i, src) in sources.enumerated() where i < layout.frames.count {
-            let icon = engine.inputSources.nativeIcon(forSourceID: src.id, preferAppIcon: true, pointSize: showNames ? 19 : 18)
+            let icon = engine.inputSources.nativeIcon(forSourceID: src.id, preferAppIcon: true, pointSize: (showNames && !iconOnly) ? 21 : 20)
             let pill = InputSourcePillView(
                 source: src,
                 icon: icon,
                 fullWidth: showNames,
+                iconOnly: iconOnly,
                 palette: legibilityPalette,
                 frame: layout.frames[i]
             )
@@ -2385,15 +2528,17 @@ public final class AlcoveViewController: NSViewController {
     }
 
     private func makeEmptyWell(text: String, width: CGFloat) -> NSView {
-        let box = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: 38))
-        box.wantsLayer = true
-        box.layer?.cornerRadius = 10
-        box.layer?.backgroundColor = legibilityPalette.subtleWellColor.cgColor
-
+        let lblW = max(40, width - 18)
         let lbl = NSTextField(wrappingLabelWithString: text)
         lbl.font = NSFont.systemFont(ofSize: 10.5)
         applyTextStyle(to: lbl, color: legibilityPalette.secondaryInk)
-        lbl.frame = NSRect(x: 9, y: 6, width: width - 18, height: 26)
+        let fittedH = max(26, ceil(lbl.sizeThatFits(NSSize(width: lblW, height: 120)).height))
+        lbl.frame = NSRect(x: 9, y: 6, width: lblW, height: fittedH)
+
+        let box = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: fittedH + 12))
+        box.wantsLayer = true
+        box.layer?.cornerRadius = 10
+        box.layer?.backgroundColor = legibilityPalette.subtleWellColor.cgColor
         box.addSubview(lbl)
         return box
     }
@@ -2455,9 +2600,7 @@ public final class AlcoveViewController: NSViewController {
             mi.representedObject = src.id
             mi.state = src.isSelected ? .on : .off
             if let nativeImg = engine.inputSources.nativeIcon(forSourceID: src.id, preferAppIcon: false, pointSize: 16) {
-                let copy = nativeImg.copy() as? NSImage ?? nativeImg
-                copy.size = NSSize(width: 16, height: 16)
-                mi.image = copy
+                mi.image = InputSourceBridge.menuIconCanvas(nativeImg)
             }
             menu.addItem(mi)
         }
@@ -2467,9 +2610,15 @@ public final class AlcoveViewController: NSViewController {
         menu.addItem(prefs)
 
         guard let anchor = popupAnchor(for: tileView)?.menuPoint else { return }
+        suppressNextMenuAppRestore = false
         isLocalMenuActive = true
-        menu.popUp(positioning: nil, at: anchor, in: nil)
+        let res = MenuPopupPresenter.popUp(menu, atScreenPoint: anchor, in: tileView) { [weak self] in
+            !(self?.suppressNextMenuAppRestore ?? false)
+        }
         isLocalMenuActive = false
+        if !res.didSelect {
+            (view.window as? AlcovePanel)?.menuDidCancel()
+        }
         if needsDeferredRebuild {
             needsDeferredRebuild = false
             reloadData()
@@ -2491,6 +2640,7 @@ public final class AlcoveViewController: NSViewController {
     }
 
     @objc private func ctxOpenKeyboardSettings() {
+        suppressNextMenuAppRestore = true
         InputSourceBridge.openKeyboardInputSettings()
         if store.settings.autoCloseAfterClick {
             onRequestDismiss?()
@@ -2968,9 +3118,16 @@ public final class AlcoveViewController: NSViewController {
             menu.addItem(ignoreMI)
         }
 
+        let screenPt = event.window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
+        suppressNextMenuAppRestore = false
         isLocalMenuActive = true
-        NSMenu.popUpContextMenu(menu, with: event, for: view)
+        let res = MenuPopupPresenter.popUp(menu, atScreenPoint: screenPt, in: view) { [weak self] in
+            !(self?.suppressNextMenuAppRestore ?? false)
+        }
         isLocalMenuActive = false
+        if !res.didSelect {
+            (self.view.window as? AlcovePanel)?.menuDidCancel()
+        }
         if needsDeferredRebuild {
             needsDeferredRebuild = false
             reloadData()
@@ -2985,16 +3142,19 @@ public final class AlcoveViewController: NSViewController {
 
     @objc private func ctxInvokeLeft(_ sender: NSMenuItem) {
         guard let pair = sender.representedObject as? (MenuBarItem, NSView) else { return }
+        suppressNextMenuAppRestore = true
         handleTileInvoke(pair.0, from: pair.1, rightClick: false)
     }
 
     @objc private func ctxActivateApp(_ sender: NSMenuItem) {
         guard let item = sender.representedObject as? MenuBarItem else { return }
+        suppressNextMenuAppRestore = true
         engine.activateApplication(for: item)
     }
 
     @objc private func ctxInvokeRight(_ sender: NSMenuItem) {
         guard let pair = sender.representedObject as? (MenuBarItem, NSView) else { return }
+        suppressNextMenuAppRestore = true
         handleTileInvoke(pair.0, from: pair.1, rightClick: true)
     }
 
@@ -3047,9 +3207,16 @@ public final class AlcoveViewController: NSViewController {
         snoozeMI.representedObject = banner.tagName
         menu.addItem(snoozeMI)
 
+        let screenPt = event.window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
+        suppressNextMenuAppRestore = false
         isLocalMenuActive = true
-        NSMenu.popUpContextMenu(menu, with: event, for: view)
+        let res = MenuPopupPresenter.popUp(menu, atScreenPoint: screenPt, in: view) { [weak self] in
+            !(self?.suppressNextMenuAppRestore ?? false)
+        }
         isLocalMenuActive = false
+        if !res.didSelect {
+            (self.view.window as? AlcovePanel)?.menuDidCancel()
+        }
         if needsDeferredRebuild {
             needsDeferredRebuild = false
             reloadData()
@@ -3058,6 +3225,7 @@ public final class AlcoveViewController: NSViewController {
 
     @objc private func ctxOpenUpdateFromPill(_ sender: NSMenuItem) {
         guard let banner = sender.representedObject as? GitHubReleaseUpdater.PanelUpdateBanner else { return }
+        suppressNextMenuAppRestore = true
         onUpdateBannerClicked?(banner)
     }
 

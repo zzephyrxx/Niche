@@ -1260,7 +1260,8 @@ public final class MenuBarEngine {
                         mode = .hidden
                     }
                 }
-                switch MenuMirrorService.presentMirroredMenu(nodes: nodes, source: source, at: anchor.menuPoint) {
+                let mirrored = MenuMirrorService.presentMirroredMenu(nodes: nodes, source: source, at: anchor.menuPoint)
+                switch mirrored.choice {
                 case .command(let selection):
                     let direct = await Task.detached(priority: .userInitiated) {
                         MenuMirrorService.pressHiddenSelection(selection, menu: source)
@@ -1275,6 +1276,9 @@ public final class MenuBarEngine {
                     } else {
                         ok = false
                     }
+                    // If the executed command was a silent background toggle (did not activate another app),
+                    // return keyboard focus seamlessly to the user's previous foreground app.
+                    mirrored.restoreFocus()
                     // Keep only the live per-button handle. Re-read every command and
                     // checkmark on the next click, discard invalid references on failure.
                     if !ok { menuReferences[click.key] = nil }
@@ -1294,9 +1298,11 @@ public final class MenuBarEngine {
                         popup = (id, ownerPID, layer)
                         outcome = ("NativePopup", true, L10n.t("已展开原应用菜单", "Opened native menu"))
                     } else {
+                        mirrored.restoreFocus()
                         outcome = ("Unconfirmed", false, L10n.t("无法展开原应用菜单", "Unable to open native menu"))
                     }
                 case nil:
+                    mirrored.restoreFocus()
                     outcome = ("Cancelled", true, L10n.t("已收起菜单", "Menu dismissed"))
                 }
             case .native(let opened, let ownerPID, let layer, let positioned, let usedMouseClick):

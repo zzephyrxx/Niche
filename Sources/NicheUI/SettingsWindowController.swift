@@ -225,44 +225,69 @@ private final class InsetSettingsCard: NSView {
     }
 }
 
-/// FanBar-style dependent child row (`2.5%` wash + `2pt` vertical left guide bar).
+/// Scheme A ("Tree Branch"): dependent child row with subtle wash and a crisp 1.25pt rounded
+/// L-branch connector dropping from the top (below the parent row's icon axis) to the indented child title.
 @MainActor
 private final class ChildRowBackgroundView: NSView {
     override var isFlipped: Bool { true }
-    private let guideBar = NSView()
+    private let parentHasIcon: Bool
+    private let isCustomBlock: Bool
 
-    override init(frame frameRect: NSRect) {
+    init(frame frameRect: NSRect, parentHasIcon: Bool, isCustomBlock: Bool = false) {
+        self.parentHasIcon = parentHasIcon
+        self.isCustomBlock = isCustomBlock
         super.init(frame: frameRect)
         wantsLayer = true
-        guideBar.wantsLayer = true
-        guideBar.layer?.cornerRadius = 1
-        addSubview(guideBar)
-        applyColors()
+        applyBackgroundColor()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    override func layout() {
-        super.layout()
-        guideBar.frame = NSRect(
-            x: NicheSettingsChrome.rowHorizontalPadding,
-            y: 6,
-            width: 2,
-            height: max(0, bounds.height - 12)
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let padX = NicheSettingsChrome.rowHorizontalPadding
+        let stemX: CGFloat = parentHasIcon
+            ? (padX + NicheSettingsChrome.leadingIconSlotWidth / 2)
+            : (padX + 5)
+        let elbowEndX: CGFloat = parentHasIcon
+            ? (padX + NicheSettingsChrome.leadingIconSlotWidth + NicheSettingsChrome.leadingIconGap + 6)
+            : (padX + 16)
+        let midY: CGFloat = isCustomBlock ? min(bounds.height / 2, 24) : (bounds.height / 2)
+        let radius: CGFloat = 5
+
+        let path = NSBezierPath()
+        // In flipped NSView coordinates, y = 0 is the TOP edge (directly beneath the parent icon).
+        path.move(to: NSPoint(x: stemX, y: 0))
+        path.line(to: NSPoint(x: stemX, y: max(0, midY - radius)))
+        path.curve(
+            to: NSPoint(x: stemX + radius, y: midY),
+            controlPoint1: NSPoint(x: stemX, y: midY),
+            controlPoint2: NSPoint(x: stemX, y: midY)
         )
+        path.line(to: NSPoint(x: elbowEndX, y: midY))
+        path.lineWidth = 1.25
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        NicheSettingsChrome.childGuideBar.setStroke()
+        path.stroke()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsDisplay = true
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        applyColors()
+        applyBackgroundColor()
+        needsDisplay = true
     }
 
-    private func applyColors() {
+    private func applyBackgroundColor() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         effectiveAppearance.performAsCurrentDrawingAppearance {
             self.layer?.backgroundColor = NicheSettingsChrome.childRowTint.cgColor
-            self.guideBar.layer?.backgroundColor = NicheSettingsChrome.childGuideBar.cgColor
         }
         CATransaction.commit()
     }
@@ -1188,6 +1213,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     public var onSettingsChanged: (() -> Void)?
     public var onWindowClosed: (() -> Void)?
     public var onLaunchAtLoginToggled: ((Bool) -> Void)?
+    public var onPresentUpdateConfirmation: (() -> Void)?
 
     private var activePane: SettingsPaneID = .general
     private var isLogoPickerExpanded: Bool = false
@@ -1524,8 +1550,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             // Dependent Child Row: Expanded full 9-logo grid
             if isLogoPickerExpanded {
-                cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
-                let gridW = cardW - NicheSettingsChrome.rowHorizontalPadding * 2 - NicheSettingsChrome.childIndent
+                cy = appendChildDivider(into: card, cardW: cardW, y: cy)
+                let gridW = childContentWidth(cardW: cardW)
                 let gridView = buildExpandedLogoGrid(allLogos: allLogos, settings: s, width: gridW)
                 cy = appendCustomChildRow(content: gridView, into: card, cardW: cardW, y: cy)
             }
@@ -1557,8 +1583,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
             // Dependent Child Row: Curated Swatches + Color Wells when solid / gradient is chosen
             if s.logoColorMode != .monochrome {
-                cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
-                let paletteW = cardW - NicheSettingsChrome.rowHorizontalPadding * 2 - NicheSettingsChrome.childIndent
+                cy = appendChildDivider(into: card, cardW: cardW, y: cy)
+                let paletteW = childContentWidth(cardW: cardW)
                 let paletteHost = FlippedView(frame: NSRect(x: 0, y: 0, width: paletteW, height: 32))
                 populateLogoColorControls(into: paletteHost, settings: s)
                 cy = appendCustomChildRow(content: paletteHost, into: card, cardW: cardW, y: cy)
@@ -1588,7 +1614,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 )
 
                 if s.hideProtectionOverrideLiveActivity {
-                    cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+                    cy = appendChildDivider(into: card, cardW: cardW, y: cy)
                     let hideFallbackSwitch = makeSwitch(
                         isOn: s.hideProtectionOverrideFallbackIcon,
                         action: #selector(toggleHideLiveActivityFallback(_:))
@@ -1629,7 +1655,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             )
 
             if s.hoverTriggerEnabled {
-                cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+                cy = appendChildDivider(into: card, cardW: cardW, y: cy)
                 let sliderWrap = FlippedView(frame: NSRect(x: 0, y: 0, width: 224, height: 22))
                 let slider = NSSlider(
                     value: Double(s.hoverOpenDelayMs),
@@ -1674,6 +1700,24 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 cardW: cardW,
                 y: cy
             )
+            if s.scrollGestureEnabled {
+                cy = appendChildDivider(into: card, cardW: cardW, y: cy)
+                let dirs = ScrollGestureDirection.allCases
+                let dirSeg = makeSegmented(
+                    labels: dirs.map(\.displayName),
+                    selected: dirs.firstIndex(of: s.scrollGestureDirection) ?? 0,
+                    width: 196,
+                    action: #selector(scrollDirectionChanged(_:))
+                )
+                cy = appendChildKeyValueRow(
+                    title: L10n.t("滑动方向", "Scroll Direction"),
+                    detail: nil,
+                    control: dirSeg,
+                    into: card,
+                    cardW: cardW,
+                    y: cy
+                )
+            }
 
             cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
 
@@ -1715,7 +1759,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             )
 
             if s.showDockBadges {
-                cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+                cy = appendChildDivider(into: card, cardW: cardW, y: cy)
                 let dotSwitch = makeSwitch(isOn: s.showTriggerBadgeDot, action: #selector(toggleShowTriggerBadgeDot(_:)))
                 cy = appendChildKeyValueRow(
                     title: L10n.t("顶栏图标红点", "Menu Bar Dot"),
@@ -1932,7 +1976,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             )
 
             if s.gridColumnMode == .custom {
-                cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+                cy = appendChildDivider(into: card, cardW: cardW, y: cy)
                 let stepWrap = FlippedView(frame: NSRect(x: 0, y: 0, width: 88, height: 24))
                 let valLbl = NSTextField(labelWithString: L10n.t("\(s.gridColumns) 列", "\(s.gridColumns) cols"))
                 valLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold)
@@ -2020,6 +2064,18 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 cardW: cardW,
                 y: cy
             )
+            if s.showInputSourceModule {
+                cy = appendChildDivider(into: card, cardW: cardW, y: cy)
+                let iconOnlySwitch = makeSwitch(isOn: s.inputSourceIconOnly, action: #selector(toggleInputSourceIconOnly(_:)))
+                cy = appendChildKeyValueRow(
+                    title: L10n.t("仅显示图标", "Icons Only"),
+                    detail: L10n.t("隐藏输入法名称，悬停仍显示全称", "Hide names; full name still shown on hover"),
+                    control: iconOnlySwitch,
+                    into: card,
+                    cardW: cardW,
+                    y: cy
+                )
+            }
 
             return cy
         } + NicheSettingsChrome.bottomPadding
@@ -2670,8 +2726,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             let autoSwitch = makeSwitch(isOn: s.autoUpdateEnabled, action: #selector(toggleAutoUpdate(_:)))
             cy = appendStandardRow(
                 symbol: "arrow.triangle.2.circlepath",
-                title: L10n.t("自动更新", "Automatic Updates"),
-                detail: L10n.t("定期检查并预下载 GitHub 新版本", "Checks & stages GitHub Releases"),
+                title: L10n.t("自动检查更新", "Automatic Update Checks"),
+                detail: L10n.t("定期检查 GitHub 新版本并提示，下载前等待确认", "Checks GitHub Releases and notifies before downloading"),
                 control: autoSwitch,
                 into: card,
                 cardW: cardW,
@@ -2685,8 +2741,24 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 if case .idle = updater.state { return false }
                 return true
             }()
+            let (statusSymbol, statusTint): (String, NSColor?) = {
+                switch updater.state {
+                case .available(let release, _):
+                    if updater.isVersionSkipped(release.version) {
+                        return ("checkmark.seal", nil)
+                    }
+                    return ("arrow.up.circle.fill", .systemBlue)
+                case .readyToInstall:
+                    return ("arrow.clockwise.circle.fill", .systemGreen)
+                case .downloading, .verifying, .installing:
+                    return ("arrow.down.circle", .systemBlue)
+                default:
+                    return ("checkmark.seal", nil)
+                }
+            }()
             let (nextY, detailLbl) = appendStandardRowReturningDetail(
-                symbol: "checkmark.seal",
+                symbol: statusSymbol,
+                symbolTint: statusTint,
                 title: rowTitle,
                 detail: rowDetail,
                 control: rightControl,
@@ -2698,11 +2770,11 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             updateRowDetailLabel = detailLbl
             cy = nextY
 
-            // Dependent child row for active download progress OR release summary link
+            // Dependent child row for active download progress OR update confirmation actions
             switch updater.state {
             case .downloading(_, let progress, let received, let total):
-                cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
-                let innerW = cardW - NicheSettingsChrome.rowHorizontalPadding * 2 - NicheSettingsChrome.childIndent
+                cy = appendChildDivider(into: card, cardW: cardW, y: cy)
+                let innerW = childContentWidth(cardW: cardW)
                 let progWrap = FlippedView(frame: NSRect(x: 0, y: 0, width: innerW, height: 26))
 
                 let bar = NSProgressIndicator(frame: NSRect(x: 0, y: 4, width: innerW - 122, height: 16))
@@ -2724,16 +2796,50 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
                 cy = appendCustomChildRow(content: progWrap, into: card, cardW: cardW, y: cy)
 
-            case .available(let release, _), .readyToInstall(let release, _, _):
-                cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
-                let noteText = release.shortReleaseSummary
-                let viewBtn = makeButton(L10n.t("查看日志", "Release Notes"), action: #selector(openLatestReleasePage))
-                viewBtn.sizeToFit()
-                viewBtn.frame.size = NSSize(width: max(viewBtn.frame.width + 6, 72), height: 24)
+            case .available(let release, let pkg):
+                // Scheme B (State 1): clean "Ignore This Version" child row; auto-hidden once skipped (Scheme C State 2).
+                if !updater.isVersionSkipped(release.version) {
+                    cy = appendChildDivider(into: card, cardW: cardW, y: cy)
+                    let sizeDetail: String = {
+                        guard let pkg, pkg.packageAsset.size > 0 else {
+                            return L10n.t("跳过后隐藏本版本提示，新版本发布时自动恢复", "Hides alerts for this release until a newer version ships")
+                        }
+                        let mb = Double(pkg.packageAsset.size) / (1024.0 * 1024.0)
+                        let hasChecksum = pkg.checksumAsset != nil || pkg.packageAsset.sha256DigestHex != nil
+                        if hasChecksum {
+                            return L10n.t(
+                                String(format: "约 %.1f MB · SHA-256 校验 · 跳过后隐藏提示", mb),
+                                String(format: "~%.1f MB · SHA-256 verified · Hides alert", mb)
+                            )
+                        }
+                        return L10n.t(
+                            String(format: "约 %.1f MB · 跳过后隐藏提示", mb),
+                            String(format: "~%.1f MB · Hides alert until next release", mb)
+                        )
+                    }()
+                    let skipBtn = makeButton(L10n.t("跳过此版", "Skip"), action: #selector(skipAvailableUpdateClicked))
+                    skipBtn.sizeToFit()
+                    skipBtn.frame.size = NSSize(width: max(skipBtn.frame.width + 6, 68), height: 24)
+                    cy = appendChildKeyValueRow(
+                        title: L10n.t("忽略此版本", "Ignore This Version"),
+                        detail: sizeDetail,
+                        control: skipBtn,
+                        into: card,
+                        cardW: cardW,
+                        y: cy
+                    )
+                }
+
+            case .readyToInstall(let release, _, _):
+                cy = appendChildDivider(into: card, cardW: cardW, y: cy)
+                let noteText = release.releaseHighlights(preferChinese: L10n.isChinese, maxItems: 1).first ?? release.shortReleaseSummary
+                let detailBtn = makeButton(L10n.t("查看详情", "Details"), action: #selector(showUpdateConfirmationClicked))
+                detailBtn.sizeToFit()
+                detailBtn.frame.size = NSSize(width: max(detailBtn.frame.width + 6, 72), height: 24)
                 cy = appendChildKeyValueRow(
                     title: noteText.isEmpty ? "GitHub Release \(release.tagName)" : noteText,
                     detail: nil,
-                    control: viewBtn,
+                    control: detailBtn,
                     into: card,
                     cardW: cardW,
                     y: cy
@@ -2869,22 +2975,45 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             return (L10n.t("检查更新", "Update Check"), detail, ctrl)
 
         case .available(let release, let pkg):
-            let actionTitle = pkg != nil
-                ? L10n.t("下载更新", "Download")
-                : L10n.t("前往下载", "View Release")
-            let btn = makeIconButton(actionTitle, symbol: pkg != nil ? "arrow.down.circle" : "safari", height: 28, minWidth: 92, action: #selector(downloadUpdateClicked))
-            btn.bezelColor = .controlAccentColor
-            let detail = pkg != nil
-                ? L10n.t("检测到 \(release.tagName)（当前 v\(currentVersion)）", "\(release.tagName) available (current v\(currentVersion))")
-                : L10n.t("检测到 \(release.tagName)，请前往 GitHub 下载", "\(release.tagName) available on GitHub")
-            return (L10n.t("发现新版本", "Update Available"), detail, btn)
+            let isSkipped = updater.isVersionSkipped(release.version)
+            let detailsBtn = makeIconButton(L10n.t("查看详情", "Details"), symbol: "doc.text", height: 28, minWidth: 80, action: #selector(showUpdateConfirmationClicked))
+            let rightBtn: NSButton
+            if isSkipped {
+                // Scheme C (State 2): undoable muted "⊘ Skipped" button — clicking checks latest & restores in place (Option 1)
+                let skippedBtn = makeIconButton(L10n.t("已跳过", "Skipped"), symbol: "nosign", tint: .secondaryLabelColor, height: 28, minWidth: 82, action: #selector(unskipUpdateClicked))
+                skippedBtn.toolTip = L10n.t("点击检查最新版本并取消跳过", "Click to check latest release and un-skip")
+                rightBtn = skippedBtn
+            } else {
+                let actionTitle = pkg != nil
+                    ? L10n.t("下载更新", "Download")
+                    : L10n.t("前往下载", "View Release")
+                let dlBtn = makeIconButton(actionTitle, symbol: pkg != nil ? "arrow.down.circle" : "safari", height: 28, minWidth: 88, action: #selector(downloadUpdateClicked))
+                dlBtn.bezelColor = .controlAccentColor
+                rightBtn = dlBtn
+            }
+            let btnGap: CGFloat = 6
+            let groupW = detailsBtn.frame.width + btnGap + rightBtn.frame.width
+            let ctrlWrap = FlippedView(frame: NSRect(x: 0, y: 0, width: groupW, height: 28))
+            detailsBtn.frame.origin = NSPoint(x: 0, y: 0)
+            rightBtn.frame.origin = NSPoint(x: detailsBtn.frame.width + btnGap, y: 0)
+            ctrlWrap.addSubview(detailsBtn)
+            ctrlWrap.addSubview(rightBtn)
+            let detail: String
+            if isSkipped {
+                detail = L10n.t("当前 v\(currentVersion) · 再次点击「已跳过」可检查最新并恢复", "Current v\(currentVersion) · Click Skipped to check latest & restore")
+            } else if pkg != nil {
+                detail = L10n.t("当前 v\(currentVersion) · 等待确认后开始下载", "Current v\(currentVersion) · Confirm before download")
+            } else {
+                detail = L10n.t("检测到 \(release.tagName)，请前往 GitHub 下载", "\(release.tagName) available on GitHub")
+            }
+            return (L10n.t("发现新版本 \(release.tagName)", "Update \(release.tagName) Available"), detail, ctrlWrap)
 
         case .downloading(let release, let progress, _, _):
             let pct = Int((progress * 100.0).rounded())
             let btn = makeIconButton(L10n.t("取消", "Cancel"), symbol: "xmark", height: 28, minWidth: 68, action: #selector(cancelUpdateDownloadClicked))
             return (
                 L10n.t("正在下载 \(release.tagName)", "Downloading \(release.tagName)"),
-                L10n.t("自动下载安装包中… \(pct)%", "Downloading update package… \(pct)%"),
+                L10n.t("正在下载安装包… \(pct)%", "Downloading update package… \(pct)%"),
                 btn
             )
 
@@ -2900,7 +3029,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             btn.bezelColor = .controlAccentColor
             return (
                 L10n.t("新版本 \(release.tagName) 已就绪", "\(release.tagName) Ready to Install"),
-                L10n.t("已完成自动下载与校验，点击即可替换重启", "Downloaded & verified — click to install and relaunch"),
+                L10n.t("已完成下载与校验，点击即可替换重启", "Downloaded & verified — click to install and relaunch"),
                 btn
             )
 
@@ -2944,7 +3073,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
            let bar = updateDownloadProgressBar {
             let pct = Int((progress * 100.0).rounded())
             bar.doubleValue = progress
-            updateRowDetailLabel?.stringValue = L10n.t("自动下载安装包中… \(pct)%", "Downloading update package… \(pct)%")
+            updateRowDetailLabel?.stringValue = L10n.t("正在下载安装包… \(pct)%", "Downloading update package… \(pct)%")
             updateDownloadByteLabel?.stringValue = formatDownloadBytes(received: received, total: total)
             return
         }
@@ -3214,6 +3343,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
     private func appendStandardRowReturningDetail(
         symbol: String? = nil,
+        symbolTint: NSColor? = nil,
         title: String,
         detail: String?,
         control: NSView,
@@ -3263,7 +3393,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             let cfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .regular)
             iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
                 .withSymbolConfiguration(cfg)
-            iconView.contentTintColor = .secondaryLabelColor
+            iconView.contentTintColor = symbolTint ?? .secondaryLabelColor
             card.addSubview(iconView)
         }
 
@@ -3305,23 +3435,49 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         return appendStandardRow(symbol: symbol, title: title, detail: nil, control: valLbl, into: card, cardW: cardW, y: y)
     }
 
+    private func childContentLeftX(parentHasIcon: Bool? = nil) -> CGFloat {
+        let hasIcon = parentHasIcon ?? !store.settings.minimalSettingsIcons
+        let padX = NicheSettingsChrome.rowHorizontalPadding
+        return hasIcon
+            ? (padX + NicheSettingsChrome.leadingIconSlotWidth + NicheSettingsChrome.leadingIconGap + 14)
+            : (padX + 24)
+    }
+
+    private func childContentWidth(cardW: CGFloat, parentHasIcon: Bool? = nil) -> CGFloat {
+        max(120, cardW - childContentLeftX(parentHasIcon: parentHasIcon) - NicheSettingsChrome.rowHorizontalPadding)
+    }
+
+    private func appendChildDivider(into card: NSView, cardW: CGFloat, y: CGFloat, parentHasIcon: Bool? = nil) -> CGFloat {
+        let hasIcon = parentHasIcon ?? !store.settings.minimalSettingsIcons
+        let padX = NicheSettingsChrome.rowHorizontalPadding
+        let leftInset: CGFloat = hasIcon
+            ? (padX + NicheSettingsChrome.leadingIconSlotWidth + NicheSettingsChrome.leadingIconGap)
+            : (padX + 14)
+        let div = InsetDividerView(frame: NSRect(x: leftInset, y: y, width: cardW - leftInset - padX, height: 0.5))
+        card.addSubview(div)
+        return y + 0.5
+    }
+
     private func appendChildKeyValueRow(
         title: String,
         detail: String?,
         control: NSView,
         into card: NSView,
         cardW: CGFloat,
-        y: CGFloat
+        y: CGFloat,
+        parentHasIcon: Bool? = nil
     ) -> CGFloat {
+        let hasIcon = parentHasIcon ?? !store.settings.minimalSettingsIcons
         let padX = NicheSettingsChrome.rowHorizontalPadding
-        let leftX = padX + NicheSettingsChrome.childIndent
+        let leftX = childContentLeftX(parentHasIcon: hasIcon)
         let ctrlW = control.frame.width
         let ctrlH = control.frame.height
         let textW = max(100, cardW - leftX - padX - ctrlW - 12)
 
         let titleLbl = NSTextField(labelWithString: title)
         titleLbl.font = NSFont.systemFont(ofSize: 12.5, weight: .regular)
-        titleLbl.textColor = .labelColor
+        titleLbl.textColor = NSColor.labelColor.withAlphaComponent(0.86)
+        titleLbl.lineBreakMode = .byTruncatingTail
 
         let effectiveDetail: String? = store.settings.compactSettingsUI ? nil : detail
         var detailLbl: NSTextField?
@@ -3330,12 +3486,17 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             let d = NSTextField(labelWithString: effectiveDetail)
             d.font = NSFont.systemFont(ofSize: 11, weight: .regular)
             d.textColor = .secondaryLabelColor
+            d.lineBreakMode = .byTruncatingTail
             detailLbl = d
             textBlockH = 33
         }
 
         let rowH = max(40, max(textBlockH, ctrlH) + 16)
-        let bg = ChildRowBackgroundView(frame: NSRect(x: 0, y: y, width: cardW, height: rowH))
+        let bg = ChildRowBackgroundView(
+            frame: NSRect(x: 0, y: y, width: cardW, height: rowH),
+            parentHasIcon: hasIcon,
+            isCustomBlock: false
+        )
         card.addSubview(bg)
 
         let textStartY = (rowH - textBlockH) / 2
@@ -3350,11 +3511,21 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         return y + rowH
     }
 
-    private func appendCustomChildRow(content: NSView, into card: NSView, cardW: CGFloat, y: CGFloat) -> CGFloat {
-        let padX = NicheSettingsChrome.rowHorizontalPadding
-        let leftX = padX + NicheSettingsChrome.childIndent
+    private func appendCustomChildRow(
+        content: NSView,
+        into card: NSView,
+        cardW: CGFloat,
+        y: CGFloat,
+        parentHasIcon: Bool? = nil
+    ) -> CGFloat {
+        let hasIcon = parentHasIcon ?? !store.settings.minimalSettingsIcons
+        let leftX = childContentLeftX(parentHasIcon: hasIcon)
         let rowH = content.frame.height + 16
-        let bg = ChildRowBackgroundView(frame: NSRect(x: 0, y: y, width: cardW, height: rowH))
+        let bg = ChildRowBackgroundView(
+            frame: NSRect(x: 0, y: y, width: cardW, height: rowH),
+            parentHasIcon: hasIcon,
+            isCustomBlock: true
+        )
         content.frame.origin = NSPoint(x: leftX, y: 8)
         bg.addSubview(content)
         card.addSubview(bg)
@@ -3676,6 +3847,16 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         var s = store.settings
         s.scrollGestureEnabled = sender.state == .on
         store.settings = s
+        selectPane(.general, animated: true)
+        onSettingsChanged?()
+    }
+
+    @objc private func scrollDirectionChanged(_ sender: NSSegmentedControl) {
+        let dirs = ScrollGestureDirection.allCases
+        guard sender.selectedSegment >= 0, sender.selectedSegment < dirs.count else { return }
+        var s = store.settings
+        s.scrollGestureDirection = dirs[sender.selectedSegment]
+        store.settings = s
         onSettingsChanged?()
     }
 
@@ -3799,6 +3980,14 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     @objc private func toggleInputModule(_ sender: NSSwitch) {
         var s = store.settings
         s.showInputSourceModule = sender.state == .on
+        store.settings = s
+        selectPane(.appearance, animated: true)
+        onSettingsChanged?()
+    }
+
+    @objc private func toggleInputSourceIconOnly(_ sender: NSSwitch) {
+        var s = store.settings
+        s.inputSourceIconOnly = sender.state == .on
         store.settings = s
         onSettingsChanged?()
     }
@@ -3995,6 +4184,23 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
     @objc private func checkForUpdatesClicked() {
         updater.checkForUpdates(userInitiated: true)
+    }
+
+    @objc private func showUpdateConfirmationClicked() {
+        onPresentUpdateConfirmation?()
+    }
+
+    @objc private func skipAvailableUpdateClicked() {
+        switch updater.state {
+        case .available(let release, _), .readyToInstall(let release, _, _):
+            updater.skipVersion(release.tagName)
+        default:
+            break
+        }
+    }
+
+    @objc private func unskipUpdateClicked() {
+        updater.unskipAndRefreshLatest()
     }
 
     @objc private func downloadUpdateClicked() {

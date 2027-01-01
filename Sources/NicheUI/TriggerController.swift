@@ -8,6 +8,7 @@ import NicheMenuBarEngine
 public final class TriggerController {
     public var hoverEnabled: Bool = true
     public var scrollGestureEnabled: Bool = true
+    public var scrollGestureDirection: ScrollGestureDirection = .downToOpen
     public var hoverOpenDelay: TimeInterval = 0.40
     public var hoverCloseDelay: TimeInterval = 0.24
     public var isRightClickMenuActive: Bool = false
@@ -22,6 +23,7 @@ public final class TriggerController {
 
     private var mouseMoveMonitor: Any?
     private var scrollMonitor: Any?
+    private var localScrollMonitor: Any?
     private var globalRightClickMonitor: Any?
     private var localRightClickMonitor: Any?
     private var isHoverSuppressedUntilExit: Bool = false
@@ -59,10 +61,32 @@ public final class TriggerController {
             }
         }
         scrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel]) { [weak self] event in
+            guard event.momentumPhase == [] else { return }
+            let deltaX = event.scrollingDeltaX
             let deltaY = event.scrollingDeltaY
+            let isInverted = event.isDirectionInvertedFromDevice
+            let isPrecise = event.hasPreciseScrollingDeltas
             Task { @MainActor in
-                self?.handleScroll(deltaY: deltaY, location: NSEvent.mouseLocation)
+                self?.handleScroll(
+                    deltaX: deltaX,
+                    deltaY: deltaY,
+                    isDirectionInvertedFromDevice: isInverted,
+                    hasPreciseScrollingDeltas: isPrecise,
+                    location: NSEvent.mouseLocation
+                )
             }
+        }
+        localScrollMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel]) { [weak self] event in
+            if event.momentumPhase == [] {
+                self?.handleScroll(
+                    deltaX: event.scrollingDeltaX,
+                    deltaY: event.scrollingDeltaY,
+                    isDirectionInvertedFromDevice: event.isDirectionInvertedFromDevice,
+                    hasPreciseScrollingDeltas: event.hasPreciseScrollingDeltas,
+                    location: NSEvent.mouseLocation
+                )
+            }
+            return event
         }
         globalRightClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.rightMouseDown]) { [weak self] _ in
             Task { @MainActor in
@@ -83,6 +107,10 @@ public final class TriggerController {
         if let scrollMonitor {
             NSEvent.removeMonitor(scrollMonitor)
             self.scrollMonitor = nil
+        }
+        if let localScrollMonitor {
+            NSEvent.removeMonitor(localScrollMonitor)
+            self.localScrollMonitor = nil
         }
         if let globalRightClickMonitor {
             NSEvent.removeMonitor(globalRightClickMonitor)
@@ -256,18 +284,71 @@ public final class TriggerController {
         }
     }
 
-    private func handleScroll(deltaY: CGFloat, location: CGPoint) {
-        guard scrollGestureEnabled, !isDragSuspendedProvider(), abs(deltaY) > 2.5 else { return }
+    public enum ScrollGestureAction: Equatable, Sendable {
+        case open
+        case close
+    }
+
+    /// Normalizes macOS `scrollingDeltaY` against `isDirectionInvertedFromDevice` (Natural Scrolling)
+    /// into physical finger/wheel direction so `.downToOpen` always opens on physical downward scroll
+    /// and closes on physical upward scroll, regardless of the user's macOS Natural Scrolling setting.
+    /// Supports both pixel-unit trackpads (`hasPreciseScrollingDeltas == true`, threshold `2.5pt`)
+    /// and discrete notched mouse wheels (`hasPreciseScrollingDeltas == false`, threshold `0.1` line).
+    public static func resolveScrollAction(
+        deltaY: CGFloat,
+        deltaX: CGFloat = 0,
+        isDirectionInvertedFromDevice: Bool,
+        hasPreciseScrollingDeltas: Bool = true,
+        direction: ScrollGestureDirection,
+        isPanelOpen: Bool
+    ) -> ScrollGestureAction? {
+        let threshold: CGFloat = hasPreciseScrollingDeltas ? 2.5 : 0.1
+        guard abs(deltaY) > threshold, abs(deltaY) >= abs(deltaX) else { return nil }
+        let physicalDownDelta = isDirectionInvertedFromDevice ? deltaY : -deltaY
+        let wantsOpen: Bool
+        switch direction {
+        case .downToOpen:
+            wantsOpen = physicalDownDelta > threshold
+        case .upToOpen:
+            wantsOpen = physicalDownDelta < -threshold
+        }
+        if wantsOpen && !isPanelOpen {
+            return .open
+        }
+        if !wantsOpen && isPanelOpen {
+            return .close
+        }
+        return nil
+    }
+
+    private func handleScroll(
+        deltaX: CGFloat,
+        deltaY: CGFloat,
+        isDirectionInvertedFromDevice: Bool,
+        hasPreciseScrollingDeltas: Bool,
+        location: CGPoint
+    ) {
+        guard scrollGestureEnabled, !isDragSuspendedProvider() else { return }
         guard MenuBarGeometry.isInLiveAppKitMenuBarBand(location, extraBottomMargin: 0) else { return }
 
         let now = CFAbsoluteTimeGetCurrent()
         guard now - lastScrollTriggerTime > 0.35 else { return }
 
-        if deltaY < -2.5 && !isPanelOpenProvider() {
-            lastScrollTriggerTime = now
+        guard let action = Self.resolveScrollAction(
+            deltaY: deltaY,
+            deltaX: deltaX,
+            isDirectionInvertedFromDevice: isDirectionInvertedFromDevice,
+            hasPreciseScrollingDeltas: hasPreciseScrollingDeltas,
+            direction: scrollGestureDirection,
+            isPanelOpen: isPanelOpenProvider()
+        ) else {
+            return
+        }
+        lastScrollTriggerTime = now
+        switch action {
+        case .open:
             onOpenRequested(L10n.t("菜单栏手势", "Scroll gesture"), false)
-        } else if deltaY > 2.5 && isPanelOpenProvider() {
-            lastScrollTriggerTime = now
+        case .close:
             onCloseRequested(L10n.t("菜单栏手势", "Scroll gesture"))
         }
     }

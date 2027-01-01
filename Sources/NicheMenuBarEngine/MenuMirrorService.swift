@@ -33,6 +33,73 @@ enum MenuMirrorProbeResult: Sendable {
     case failed(String)
 }
 
+/// Presents AppKit `NSMenu`s with full-rate foreground WindowServer mouse tracking even when Niche
+/// is an inactive `.accessory` app showing only its `.nonactivatingPanel`. Uses macOS cooperative
+/// activation (`NSApp.yieldActivation(to:)`) to restore focus cleanly when requested without ever
+/// yanking a background Settings window forward.
+@MainActor
+public enum MenuPopupPresenter {
+    public struct Result {
+        public let didSelect: Bool
+        public let restoreFocus: @MainActor () -> Void
+    }
+
+    @discardableResult
+    public static func popUp(
+        _ menu: NSMenu,
+        atScreenPoint screenPoint: CGPoint,
+        in anchorView: NSView? = nil,
+        restoreAutomatically: Bool = true,
+        shouldRestorePreviousApp: () -> Bool = { true }
+    ) -> Result {
+        let wasActive = NSApp.isActive
+        // Exclude Niche's own NSStatusBarWindow (visible NSWindow with level .statusBar and no .titled mask)
+        // so background accessory menu popups actually gain foreground WindowServer tracking.
+        let hasVisibleRegularWindow = NSApp.windows.contains {
+            $0.isVisible && !($0 is NSPanel) && $0.level == .normal && $0.styleMask.contains(.titled)
+        }
+        let shouldActivate = !wasActive && !hasVisibleRegularWindow
+        let previousFrontApp = shouldActivate ? NSWorkspace.shared.frontmostApplication : nil
+        let activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInteractive, .latencyCritical],
+            reason: "Niche Menu Tracking"
+        )
+        defer {
+            ProcessInfo.processInfo.endActivity(activity)
+        }
+
+        if shouldActivate {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+
+        let didSelect: Bool
+        if let view = anchorView, let win = view.window {
+            let winPt = win.convertPoint(fromScreen: screenPoint)
+            let localPt = view.convert(winPt, from: nil)
+            didSelect = menu.popUp(positioning: nil, at: localPt, in: view)
+        } else {
+            didSelect = menu.popUp(positioning: nil, at: screenPoint, in: nil)
+        }
+
+        let restore: @MainActor () -> Void = {
+            guard shouldActivate,
+                  let prev = previousFrontApp,
+                  prev.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                  !prev.isTerminated,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier else {
+                return
+            }
+            NSApp.yieldActivation(to: prev)
+            prev.activate()
+        }
+
+        if restoreAutomatically && shouldRestorePreviousApp() {
+            restore()
+        }
+        return Result(didSelect: didSelect, restoreFocus: restore)
+    }
+}
+
 typealias MenuPath = (indices: [Int], titles: [String])
 
 enum MenuChoice {
@@ -588,13 +655,14 @@ enum MenuMirrorService {
     }
 
     /// Presents a native AppKit `NSMenu` directly at `screenPoint` (AppKit screen coordinates)
-    /// and returns the user's choice or `nil` if cancelled.
+    /// and returns the user's choice plus a deferred focus-restore closure (so silent background
+    /// menu commands return focus cleanly once executed).
     @MainActor
     static func presentMirroredMenu(
         nodes: [MirroredMenuNode],
         source: SendableAXElement,
         at screenPoint: CGPoint
-    ) -> MenuChoice? {
+    ) -> (choice: MenuChoice?, restoreFocus: @MainActor () -> Void) {
         let target = MenuSelectionTarget()
         target.loadChildren = { path in
             guard let item = resolveMenuItem(in: source.element, indexPath: path.indices, titlePath: path.titles),
@@ -609,8 +677,13 @@ enum MenuMirrorService {
             target: target
         )
         menu.autoenablesItems = false
-        menu.popUp(positioning: nil, at: screenPoint, in: nil)
-        return target.choice
+        let res = MenuPopupPresenter.popUp(
+            menu,
+            atScreenPoint: screenPoint,
+            in: nil,
+            restoreAutomatically: false
+        )
+        return (target.choice, res.restoreFocus)
     }
 
     /// When available, a live AX menu item can be pressed without reopening the dropdown.

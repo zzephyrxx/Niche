@@ -63,6 +63,9 @@ public final class GitHubReleaseUpdater {
     }
 
     public var onStateChanged: ((UpdateState) -> Void)?
+    /// Fired strictly when a user-initiated update check discovers a newer version (`.available`),
+    /// allowing the UI to present the U3 confirmation sheet while background checks stay silent.
+    public var onUserInitiatedUpdateAvailable: ((GitHubReleaseInfo, SelectedReleasePackage?) -> Void)?
     private var stateObservers: [UUID: (UpdateState) -> Void] = [:]
 
     @discardableResult
@@ -84,17 +87,111 @@ public final class GitHubReleaseUpdater {
     }
 
     public var dismissedBannerTag: String? {
-        defaults.string(forKey: Self.dismissedBannerTagDefaultsKey)
+        if isPreviewRelease { return previewDismissedTag }
+        return defaults.string(forKey: Self.dismissedBannerTagDefaultsKey)
     }
 
-    /// Snoozes the alcove header update pill for `tagName` (until a newer version ships or user manually checks).
+    /// Monotonic semantic version waterline representing the highest skipped release.
+    /// Any release with `version <= skippedUpToVersion` stays silent; strictly newer releases
+    /// (`version > skippedUpToVersion`) automatically break the skip and present the latest version.
+    public var skippedUpToVersion: SemanticVersion? {
+        guard let tag = dismissedBannerTag else { return nil }
+        return SemanticVersion(parsing: tag)
+    }
+
+    public func isVersionSkipped(_ version: SemanticVersion) -> Bool {
+        guard let skipped = skippedUpToVersion else { return false }
+        return version <= skipped
+    }
+
+    public static func isReleaseSkipped(_ release: GitHubReleaseInfo, dismissedTag: String?) -> Bool {
+        guard let dismissedTag, !dismissedTag.isEmpty else { return false }
+        if let skippedVer = SemanticVersion(parsing: dismissedTag) {
+            return release.version <= skippedVer
+        }
+        return dismissedTag == release.tagName
+    }
+
+    /// Snoozes/skips a release version monotonically so background checks stay silent and the top-bar
+    /// badge hides until a strictly newer release ships or the user un-skips / manually checks again.
     public func dismissUpdateBanner(for tagName: String) {
-        defaults.set(tagName, forKey: Self.dismissedBannerTagDefaultsKey)
+        let trimmed = tagName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let effectiveTag: String = {
+            if let existing = skippedUpToVersion, let existingTag = dismissedBannerTag {
+                guard let incoming = SemanticVersion(parsing: trimmed) else { return existingTag }
+                if incoming < existing { return existingTag }
+            }
+            return trimmed
+        }()
+        if isPreviewRelease {
+            previewDismissedTag = effectiveTag
+        } else {
+            defaults.set(effectiveTag, forKey: Self.dismissedBannerTagDefaultsKey)
+        }
         notifyStateObservers()
     }
 
-    public func clearDismissedUpdateBanner() {
+    /// Semantic alias for skipping a specific release version from the U1 card or U3 confirmation sheet.
+    public func skipVersion(_ tagName: String) {
+        dismissUpdateBanner(for: tagName)
+    }
+
+    /// Clears the skip waterline and performs an in-place ETag re-check (Option 1 — no modal popup)
+    /// so if a newer release shipped while skipped, the user immediately sees & downloads the latest version.
+    public func unskipAndRefreshLatest() {
+        if isPreviewRelease {
+            clearDismissedUpdateBanner()
+            return
+        }
         defaults.removeObject(forKey: Self.dismissedBannerTagDefaultsKey)
+        checkForUpdates(userInitiated: true, presentModalOnAvailable: false)
+    }
+
+    /// Populates a realistic local preview release (used only via `--preview-update` / `NICHE_PREVIEW_UPDATE=1`)
+    /// completely in-memory without touching persistent UserDefaults or performing real network downloads.
+    public func simulatePreviewUpdate(tagName: String = "v0.3.2") {
+        cancelDownloadInternal()
+        isPreviewRelease = true
+        previewDismissedTag = nil
+        let ver = SemanticVersion(parsing: tagName) ?? SemanticVersion(major: 0, minor: 3, patch: 2)
+        let dmgURL = URL(string: "https://github.com/\(owner)/\(repo)/releases/tag/\(tagName)")!
+        let fakeAsset = GitHubReleaseAsset(
+            name: "Niche-\(ver.description)-macOS-arm64.dmg",
+            browserDownloadURL: dmgURL,
+            size: 2_831_155,
+            digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+        )
+        let fakeRelease = GitHubReleaseInfo(
+            tagName: tagName,
+            version: ver,
+            title: "Niche \(tagName)",
+            body: """
+            ## 简体中文
+            - 新增更新检测缓冲确认机制：自动检测与手动检查均先等待确认再下载
+            - 新增面板顶栏全宽度自适应升级提示：宽面板显示系统蓝微胶囊，窄面板显示无框 15pt 图标
+            - 优化窄列面板布局、树形子项引导与细滚动条细节
+
+            ## English
+            - Added update check buffer confirmation before downloading any release
+            - Added responsive panel header update indicator (System Blue pill on wide panels, frameless 15pt icon on narrow panels)
+            - Refined narrow grid alignment, Tree-Branch Settings sub-rows, and slimmer scrollbar
+            """,
+            htmlURL: dmgURL,
+            publishedAt: Date(),
+            isPrerelease: false,
+            isDraft: false,
+            assets: [fakeAsset]
+        )
+        state = .available(release: fakeRelease, package: SelectedReleasePackage(packageAsset: fakeAsset, checksumAsset: nil))
+    }
+
+    public func clearDismissedUpdateBanner() {
+        if isPreviewRelease {
+            previewDismissedTag = nil
+        } else {
+            defaults.removeObject(forKey: Self.dismissedBannerTagDefaultsKey)
+        }
         notifyStateObservers()
     }
 
@@ -105,24 +202,33 @@ public final class GitHubReleaseUpdater {
     public static func resolvePanelBanner(for state: UpdateState, dismissedTag: String?) -> PanelUpdateBanner? {
         switch state {
         case .readyToInstall(let release, _, _):
-            guard dismissedTag != release.tagName else { return nil }
+            guard !isReleaseSkipped(release, dismissedTag: dismissedTag) else { return nil }
             return PanelUpdateBanner(tagName: release.tagName, version: release.version, isReadyToInstall: true)
         case .available(let release, _):
-            guard dismissedTag != release.tagName else { return nil }
+            guard !isReleaseSkipped(release, dismissedTag: dismissedTag) else { return nil }
             return PanelUpdateBanner(tagName: release.tagName, version: release.version, isReadyToInstall: false)
         default:
             return nil
         }
     }
 
+    private static let downloadFreshnessWindow: TimeInterval = 10 * 60
+
     private var periodicTimer: Timer?
     private var initialCheckTask: Task<Void, Never>?
     private var activeCheckTask: Task<Void, Never>?
+    private var freshnessCheckTask: Task<Void, Never>?
+    private var activeVerifyTask: Task<Void, Never>?
+    private var lastDiscoveredAt: Date?
+    private var activeDownloadID: UUID?
     private var activeDownloadProxy: DownloadSessionProxy?
     private var activeDownloadSession: URLSession?
     private var activeDownloadTask: URLSessionDownloadTask?
     private var activeDownloadRelease: GitHubReleaseInfo?
     private var activeDownloadPackage: SelectedReleasePackage?
+    private var isPreviewRelease = false
+    private var previewDismissedTag: String?
+    private var previewDownloadTask: Task<Void, Never>?
 
     public init(
         store: LayoutStore,
@@ -137,11 +243,11 @@ public final class GitHubReleaseUpdater {
     }
 
     public var currentVersionString: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.3.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.0"
     }
 
     public var currentVersion: SemanticVersion {
-        SemanticVersion(parsing: currentVersionString) ?? SemanticVersion(major: 0, minor: 2, patch: 1)
+        SemanticVersion(parsing: currentVersionString) ?? SemanticVersion(major: 0, minor: 4, patch: 0)
     }
 
     public var latestReleaseAPIURL: URL {
@@ -187,30 +293,58 @@ public final class GitHubReleaseUpdater {
         initialCheckTask = nil
         activeCheckTask?.cancel()
         activeCheckTask = nil
+        freshnessCheckTask?.cancel()
+        freshnessCheckTask = nil
+        activeVerifyTask?.cancel()
+        activeVerifyTask = nil
         cancelDownload()
     }
 
     /// Queries GitHub Releases API for the latest stable release.
-    /// If `autoUpdateEnabled` is on and a newer version with a downloadable package is found,
-    /// automatically downloads, verifies, and stages it ready to install.
-    public func checkForUpdates(userInitiated: Bool) {
+    /// Buffer-first design: NEVER auto-downloads without explicit user confirmation. Discovered releases
+    /// always pause in `.available` (unless that exact version was already staged locally).
+    public func checkForUpdates(userInitiated: Bool, presentModalOnAvailable: Bool = true) {
         if case .downloading = state { return }
         if case .verifying = state { return }
         if case .installing = state { return }
+        // Never allow a background timer to hijack an in-flight user check or download freshness check
+        if !userInitiated, case .checking = state { return }
 
-        // If an update is already staged and ready, keep it ready unless user explicitly re-checks
-        if !userInitiated, case .readyToInstall = state { return }
+        let priorState = state
+        let silentBackgroundReadyCheck: Bool = {
+            if !userInitiated, case .readyToInstall = priorState { return true }
+            return false
+        }()
+        isPreviewRelease = false
+        previewDismissedTag = nil
         if userInitiated {
             defaults.removeObject(forKey: Self.dismissedBannerTagDefaultsKey)
         }
 
+        freshnessCheckTask?.cancel()
+        freshnessCheckTask = nil
         activeCheckTask?.cancel()
-        state = .checking
+        if !silentBackgroundReadyCheck {
+            state = .checking
+        }
 
         let apiURL = latestReleaseAPIURL
         let curVersion = currentVersion
         let userAgent = "Niche/\(currentVersionString) (macOS)"
         let savedETag = defaults.string(forKey: Self.lastETagDefaultsKey)
+
+        func handleBackgroundOrUserFailure(_ message: String) {
+            if !userInitiated {
+                switch priorState {
+                case .available, .readyToInstall:
+                    self.state = priorState
+                default:
+                    self.state = .idle
+                }
+            } else {
+                self.state = .failed(message: message)
+            }
+        }
 
         activeCheckTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -227,16 +361,22 @@ public final class GitHubReleaseUpdater {
                 let (data, response) = try await URLSession.shared.data(for: req)
                 guard !Task.isCancelled else { return }
                 guard let http = response as? HTTPURLResponse else {
-                    self.state = .failed(message: L10n.t("无法解析 GitHub 服务器响应", "Invalid response from GitHub"))
+                    handleBackgroundOrUserFailure(L10n.t("无法解析 GitHub 服务器响应", "Invalid response from GitHub"))
                     return
                 }
 
                 self.defaults.set(Date().timeIntervalSince1970, forKey: Self.lastCheckDefaultsKey)
 
                 if http.statusCode == 304 {
+                    if silentBackgroundReadyCheck { return }
                     if let cachedData = self.defaults.data(forKey: Self.lastCachedReleaseDefaultsKey),
                        let cachedRelease = try? GitHubReleaseParser.parseRelease(from: cachedData) {
-                        self.handleResolvedReleaseResult(.release(cachedRelease), curVersion: curVersion)
+                        self.handleResolvedReleaseResult(
+                            .release(cachedRelease),
+                            curVersion: curVersion,
+                            userInitiated: userInitiated,
+                            presentModalOnAvailable: presentModalOnAvailable
+                        )
                     } else {
                         self.state = .upToDate(checkedAt: Date(), note: nil)
                     }
@@ -245,42 +385,62 @@ public final class GitHubReleaseUpdater {
                 if http.statusCode == 404 {
                     self.defaults.removeObject(forKey: Self.lastETagDefaultsKey)
                     self.defaults.removeObject(forKey: Self.lastCachedReleaseDefaultsKey)
+                    if silentBackgroundReadyCheck { return }
                     self.state = .upToDate(checkedAt: Date(), note: L10n.t("仓库暂未发布 Release", "No releases published yet"))
                     return
                 }
                 if http.statusCode == 403 || http.statusCode == 429 {
                     // Shared VPN/proxy IPs frequently hit GitHub's 60 req/hr unauthenticated REST limit.
                     // Seamlessly fall back to `github.com/{owner}/{repo}/releases/latest` (zero REST rate limit).
-                    if let fallbackOutcome = await self.fetchLatestViaWebFallback(userAgent: userAgent) {
-                        self.handleResolvedReleaseResult(fallbackOutcome, curVersion: curVersion)
+                    let fallbackOutcome = await self.fetchLatestViaWebFallback(userAgent: userAgent)
+                    guard !Task.isCancelled else { return }
+                    if let fallbackOutcome {
+                        // Invalidate stale REST ETag/JSON so a later 304 cannot roll back past this fallback result
+                        self.defaults.removeObject(forKey: Self.lastETagDefaultsKey)
+                        self.defaults.removeObject(forKey: Self.lastCachedReleaseDefaultsKey)
+                        if silentBackgroundReadyCheck, case .readyToInstall(let stagedRel, _, _) = priorState {
+                            if case .release(let latest) = fallbackOutcome, latest.version > stagedRel.version {
+                                self.handleResolvedReleaseResult(fallbackOutcome, curVersion: curVersion, userInitiated: false, presentModalOnAvailable: false)
+                            }
+                            return
+                        }
+                        self.handleResolvedReleaseResult(
+                            fallbackOutcome,
+                            curVersion: curVersion,
+                            userInitiated: userInitiated,
+                            presentModalOnAvailable: presentModalOnAvailable
+                        )
                         return
                     }
-                    self.state = .failed(message: L10n.t("GitHub API 限流，请稍后再试", "GitHub API rate-limited — try again later"))
+                    handleBackgroundOrUserFailure(L10n.t("GitHub API 限流，请稍后再试", "GitHub API rate-limited — try again later"))
                     return
                 }
                 guard (200...299).contains(http.statusCode) else {
-                    self.state = .failed(message: L10n.t("检查更新失败（HTTP \(http.statusCode)）", "Update check failed (HTTP \(http.statusCode))"))
+                    handleBackgroundOrUserFailure(L10n.t("检查更新失败（HTTP \(http.statusCode)）", "Update check failed (HTTP \(http.statusCode))"))
                     return
                 }
 
                 guard let release = try GitHubReleaseParser.parseRelease(from: data) else {
-                    self.state = .failed(message: L10n.t("无法解析 Release 版本号", "Could not parse release version"))
+                    handleBackgroundOrUserFailure(L10n.t("无法解析 Release 版本号", "Could not parse release version"))
                     return
                 }
                 if let etag = http.value(forHTTPHeaderField: "ETag"), !etag.isEmpty {
                     self.defaults.set(etag, forKey: Self.lastETagDefaultsKey)
                     self.defaults.set(data, forKey: Self.lastCachedReleaseDefaultsKey)
                 }
-                self.handleResolvedReleaseResult(.release(release), curVersion: curVersion)
+                if silentBackgroundReadyCheck, case .readyToInstall(let stagedRel, _, _) = priorState {
+                    guard release.version > stagedRel.version else { return }
+                }
+                self.handleResolvedReleaseResult(
+                    .release(release),
+                    curVersion: curVersion,
+                    userInitiated: userInitiated,
+                    presentModalOnAvailable: presentModalOnAvailable
+                )
             } catch is CancellationError {
                 return
             } catch {
-                if !userInitiated {
-                    // Stay quiet on background offline failure so idle UX never flashes red errors
-                    self.state = .idle
-                } else {
-                    self.state = .failed(message: L10n.t("网络连接失败：\(error.localizedDescription)", "Network error: \(error.localizedDescription)"))
-                }
+                handleBackgroundOrUserFailure(L10n.t("网络连接失败：\(error.localizedDescription)", "Network error: \(error.localizedDescription)"))
             }
         }
     }
@@ -290,25 +450,72 @@ public final class GitHubReleaseUpdater {
         case release(GitHubReleaseInfo)
     }
 
-    private func handleResolvedReleaseResult(_ result: ResolvedReleaseFetch, curVersion: SemanticVersion) {
+    /// Pure decision helper: determines the post-check state for a newly discovered release.
+    /// Buffer-first invariant: NEVER skips straight to downloading — always pauses in `.available`
+    /// unless that exact version was already downloaded and verified locally.
+    public static func resolvedStateForDiscoveredRelease(
+        _ release: GitHubReleaseInfo,
+        currentVersion: SemanticVersion,
+        package: SelectedReleasePackage?,
+        alreadyStaged: (stagedAppURL: URL, packageURL: URL)?
+    ) -> UpdateState {
+        if release.isDraft || release.isPrerelease || release.version <= currentVersion {
+            return .upToDate(checkedAt: Date(), note: nil)
+        }
+        if let alreadyStaged {
+            return .readyToInstall(
+                release: release,
+                stagedAppURL: alreadyStaged.stagedAppURL,
+                packageURL: alreadyStaged.packageURL
+            )
+        }
+        return .available(release: release, package: package)
+    }
+
+    private func handleResolvedReleaseResult(
+        _ result: ResolvedReleaseFetch,
+        curVersion: SemanticVersion,
+        userInitiated: Bool,
+        presentModalOnAvailable: Bool = true
+    ) {
         switch result {
         case .noReleasesPublished:
             state = .upToDate(checkedAt: Date(), note: L10n.t("仓库暂未发布 Release", "No releases published yet"))
         case .release(let release):
-            if release.isDraft || release.isPrerelease || release.version <= curVersion {
-                state = .upToDate(checkedAt: Date(), note: nil)
-                return
+            lastDiscoveredAt = Date()
+            if !release.isDraft && !release.isPrerelease && release.version > curVersion {
+                // Strictly newer release shipped past the skip waterline -> break skip & prune stale caches off-main
+                if let skipped = skippedUpToVersion, release.version > skipped {
+                    defaults.removeObject(forKey: Self.dismissedBannerTagDefaultsKey)
+                }
+                let keepVer = release.version
+                Task.detached(priority: .utility) {
+                    Self.pruneOldUpdateCaches(keepingAtLeast: keepVer)
+                }
+            } else {
+                // Up to date: prune already-installed and older cached packages off-main
+                let installedVer = curVersion
+                Task.detached(priority: .utility) {
+                    Self.pruneOldUpdateCaches(removingUpToIncluding: installedVer)
+                }
             }
             let pkg = ReleaseAssetSelector.selectBestPackage(from: release.assets)
-            if let cached = existingStagedApp(for: release.version),
-               let pkgURL = existingPackageFile(for: release.version, asset: pkg?.packageAsset) {
-                state = .readyToInstall(release: release, stagedAppURL: cached, packageURL: pkgURL)
-                return
-            }
-            if store.settings.autoUpdateEnabled, let pkg {
-                downloadUpdate(release: release, package: pkg)
-            } else {
-                state = .available(release: release, package: pkg)
+            let staged: (URL, URL)? = {
+                guard let cached = existingStagedApp(for: release.version),
+                      let pkgURL = existingPackageFile(for: release.version, asset: pkg?.packageAsset) else {
+                    return nil
+                }
+                return (cached, pkgURL)
+            }()
+            let nextState = Self.resolvedStateForDiscoveredRelease(
+                release,
+                currentVersion: curVersion,
+                package: pkg,
+                alreadyStaged: staged
+            )
+            state = nextState
+            if userInitiated && presentModalOnAvailable, case .available(let rel, let selectedPkg) = nextState {
+                onUserInitiatedUpdateAvailable?(rel, selectedPkg)
             }
         }
     }
@@ -322,6 +529,7 @@ public final class GitHubReleaseUpdater {
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
 
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              !Task.isCancelled,
               let http = resp as? HTTPURLResponse,
               (200...299).contains(http.statusCode) else {
             return nil
@@ -345,10 +553,12 @@ public final class GitHubReleaseUpdater {
             aReq.setValue("text/html", forHTTPHeaderField: "Accept")
             aReq.setValue(userAgent, forHTTPHeaderField: "User-Agent")
             if let (aData, aResp) = try? await URLSession.shared.data(for: aReq),
+               !Task.isCancelled,
                let aHttp = aResp as? HTTPURLResponse, (200...299).contains(aHttp.statusCode),
                let html = String(data: aData, encoding: .utf8) {
                 assets = GitHubReleaseParser.parseExpandedAssetsHTML(html, owner: owner, repo: repo, tag: tag)
             }
+            guard !Task.isCancelled else { return nil }
         }
 
         let info = GitHubReleaseInfo(
@@ -366,12 +576,159 @@ public final class GitHubReleaseUpdater {
     }
 
     /// Manually starts downloading an already-discovered release package.
+    /// Includes a lightweight ETag freshness guard when the discovered snapshot is older than 10 minutes
+    /// (or was previously skipped), ensuring Niche never downloads a superseded version when a newer release exists.
     public func downloadAvailableUpdate() {
         guard case .available(let release, let pkg) = state else { return }
-        if let pkg {
-            downloadUpdate(release: release, package: pkg)
+        if isPreviewRelease {
+            runSimulatedPreviewDownload(release: release, package: pkg)
+            return
+        }
+        let isStale = lastDiscoveredAt.map { Date().timeIntervalSince($0) >= Self.downloadFreshnessWindow } ?? true
+        let wasSkipped = isVersionSkipped(release.version)
+        if isStale || wasSkipped {
+            verifyLatestBeforeDownload(currentRelease: release, currentPackage: pkg)
+            return
+        }
+        proceedToDownload(release: release, package: pkg)
+    }
+
+    private func proceedToDownload(release: GitHubReleaseInfo, package: SelectedReleasePackage?) {
+        let hadSkip = isVersionSkipped(release.version)
+        if hadSkip {
+            defaults.removeObject(forKey: Self.dismissedBannerTagDefaultsKey)
+        }
+        if let package {
+            downloadUpdate(release: release, package: package)
         } else {
+            if state != .available(release: release, package: nil) {
+                state = .available(release: release, package: nil)
+            } else if hadSkip {
+                notifyStateObservers()
+            }
             NSWorkspace.shared.open(release.htmlURL)
+        }
+    }
+
+    private func verifyLatestBeforeDownload(
+        currentRelease: GitHubReleaseInfo,
+        currentPackage: SelectedReleasePackage?
+    ) {
+        freshnessCheckTask?.cancel()
+        state = .checking
+        let apiURL = latestReleaseAPIURL
+        let curVersion = currentVersion
+        let userAgent = "Niche/\(currentVersionString) (macOS)"
+        let savedETag = defaults.string(forKey: Self.lastETagDefaultsKey)
+
+        freshnessCheckTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if !Task.isCancelled {
+                    self.freshnessCheckTask = nil
+                }
+            }
+            var req = URLRequest(url: apiURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+            req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            req.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            if let savedETag, !savedETag.isEmpty {
+                req.setValue(savedETag, forHTTPHeaderField: "If-None-Match")
+            }
+
+            var confirmedFresh = false
+            var discoveredNewer: GitHubReleaseInfo?
+
+            if let (data, response) = try? await URLSession.shared.data(for: req),
+               !Task.isCancelled,
+               let http = response as? HTTPURLResponse {
+                self.defaults.set(Date().timeIntervalSince1970, forKey: Self.lastCheckDefaultsKey)
+                if http.statusCode == 304 {
+                    confirmedFresh = true
+                } else if (200...299).contains(http.statusCode),
+                          let fresh = try? GitHubReleaseParser.parseRelease(from: data) {
+                    confirmedFresh = true
+                    if !fresh.isDraft, !fresh.isPrerelease, fresh.version > currentRelease.version {
+                        if let etag = http.value(forHTTPHeaderField: "ETag"), !etag.isEmpty {
+                            self.defaults.set(etag, forKey: Self.lastETagDefaultsKey)
+                            self.defaults.set(data, forKey: Self.lastCachedReleaseDefaultsKey)
+                        }
+                        discoveredNewer = fresh
+                    }
+                } else if http.statusCode == 403 || http.statusCode == 429 {
+                    let fallback = await self.fetchLatestViaWebFallback(userAgent: userAgent)
+                    guard !Task.isCancelled else { return }
+                    if case .release(let fresh) = fallback {
+                        confirmedFresh = true
+                        self.defaults.removeObject(forKey: Self.lastETagDefaultsKey)
+                        self.defaults.removeObject(forKey: Self.lastCachedReleaseDefaultsKey)
+                        if !fresh.isDraft, !fresh.isPrerelease, fresh.version > currentRelease.version {
+                            discoveredNewer = fresh
+                        }
+                    }
+                }
+            }
+
+            guard !Task.isCancelled else { return }
+            if confirmedFresh {
+                self.lastDiscoveredAt = Date()
+            }
+            if let fresh = discoveredNewer {
+                self.defaults.removeObject(forKey: Self.dismissedBannerTagDefaultsKey)
+                let keepVer = fresh.version
+                Task.detached(priority: .utility) {
+                    Self.pruneOldUpdateCaches(keepingAtLeast: keepVer)
+                }
+                let freshPkg = ReleaseAssetSelector.selectBestPackage(from: fresh.assets)
+                let staged: (URL, URL)? = {
+                    guard let cached = self.existingStagedApp(for: fresh.version),
+                          let pkgURL = self.existingPackageFile(for: fresh.version, asset: freshPkg?.packageAsset) else {
+                        return nil
+                    }
+                    return (cached, pkgURL)
+                }()
+                self.state = Self.resolvedStateForDiscoveredRelease(
+                    fresh,
+                    currentVersion: curVersion,
+                    package: freshPkg,
+                    alreadyStaged: staged
+                )
+                return
+            }
+
+            self.proceedToDownload(release: currentRelease, package: currentPackage)
+        }
+    }
+
+    private func runSimulatedPreviewDownload(release: GitHubReleaseInfo, package: SelectedReleasePackage?) {
+        cancelDownloadInternal()
+        previewDismissedTag = nil
+        let downloadID = UUID()
+        activeDownloadID = downloadID
+        activeDownloadRelease = release
+        activeDownloadPackage = package
+        let total = max(package?.packageAsset.size ?? 2_831_155, 1)
+        state = .downloading(release: release, progress: 0, receivedBytes: 0, totalBytes: total)
+
+        previewDownloadTask = Task { @MainActor [weak self] in
+            let steps = 14
+            for step in 1...steps {
+                try? await Task.sleep(for: .milliseconds(90))
+                guard !Task.isCancelled, let self, self.activeDownloadID == downloadID else { return }
+                let frac = Double(step) / Double(steps)
+                let rec = Int64(Double(total) * frac)
+                self.state = .downloading(release: release, progress: frac, receivedBytes: rec, totalBytes: total)
+            }
+            guard !Task.isCancelled, let self, self.activeDownloadID == downloadID else { return }
+            self.state = .verifying(release: release)
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, self.activeDownloadID == downloadID else { return }
+            self.cleanupDownloadSession()
+            self.state = .readyToInstall(
+                release: release,
+                stagedAppURL: Bundle.main.bundleURL,
+                packageURL: release.htmlURL
+            )
         }
     }
 
@@ -379,6 +736,8 @@ public final class GitHubReleaseUpdater {
     public func downloadUpdate(release: GitHubReleaseInfo, package: SelectedReleasePackage) {
         cancelDownloadInternal()
 
+        let downloadID = UUID()
+        activeDownloadID = downloadID
         activeDownloadRelease = release
         activeDownloadPackage = package
         state = .downloading(
@@ -391,7 +750,7 @@ public final class GitHubReleaseUpdater {
         let proxy = DownloadSessionProxy(
             onProgress: { [weak self] received, expected in
                 Task { @MainActor [weak self] in
-                    guard let self, let rel = self.activeDownloadRelease else { return }
+                    guard let self, self.activeDownloadID == downloadID, let rel = self.activeDownloadRelease else { return }
                     let total = expected > 0 ? expected : max(package.packageAsset.size, received)
                     let fraction = total > 0 ? min(max(Double(received) / Double(total), 0), 1) : 0
                     self.state = .downloading(
@@ -407,8 +766,9 @@ public final class GitHubReleaseUpdater {
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 200
                 guard (200...299).contains(status) else {
                     Task { @MainActor [weak self] in
-                        self?.cleanupDownloadSession()
-                        self?.state = .failed(message: L10n.t("下载更新失败（HTTP \(status)）", "Download failed (HTTP \(status))"))
+                        guard let self, self.activeDownloadID == downloadID else { return }
+                        self.cleanupDownloadSession()
+                        self.state = .failed(message: L10n.t("下载更新失败（HTTP \(status)）", "Download failed (HTTP \(status))"))
                     }
                     return
                 }
@@ -420,18 +780,18 @@ public final class GitHubReleaseUpdater {
                     persistedURL = nil
                 }
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.activeDownloadID == downloadID else { return }
                     self.cleanupDownloadSession()
                     guard let pkgURL = persistedURL else {
                         self.state = .failed(message: L10n.t("保存下载安装包失败", "Failed to save downloaded package"))
                         return
                     }
-                    await self.verifyAndStage(release: release, package: package, localPackageURL: pkgURL)
+                    self.startVerifyAndStage(release: release, package: package, localPackageURL: pkgURL)
                 }
             },
             onError: { [weak self] error in
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.activeDownloadID == downloadID else { return }
                     self.cleanupDownloadSession()
                     let nsErr = error as NSError
                     if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
@@ -472,6 +832,19 @@ public final class GitHubReleaseUpdater {
     /// If running outside a writable `.app` bundle (e.g. dev build or read-only DMG), opens the downloaded installer instead.
     public func installReadyUpdate() {
         guard case .readyToInstall(let release, let stagedAppURL, let packageURL) = state else { return }
+        if isPreviewRelease {
+            let alert = NSAlert()
+            alert.alertStyle = .informational
+            alert.messageText = L10n.t("预览模式：更新流程已验证完成", "Preview Mode: Update Flow Verified")
+            alert.informativeText = L10n.t(
+                "当前为本地更新预览（\(release.tagName)），不会替换或重启当前应用。正式发布版本点击此处将自动替换 Niche.app 并重启。",
+                "This is a local update preview (\(release.tagName)). No files were modified; real releases will atomically replace and relaunch Niche.app here."
+            )
+            alert.addButton(withTitle: L10n.t("好", "OK"))
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            return
+        }
 
         guard FileManager.default.fileExists(atPath: stagedAppURL.path) else {
             state = .failed(message: L10n.t("已暂存的更新文件不存在，请重新检查更新", "Staged update is missing — please check again"))
@@ -515,6 +888,23 @@ public final class GitHubReleaseUpdater {
 
     // MARK: - Verification, Extraction & Atomic Swap
 
+    private func startVerifyAndStage(
+        release: GitHubReleaseInfo,
+        package: SelectedReleasePackage,
+        localPackageURL: URL
+    ) {
+        activeVerifyTask?.cancel()
+        activeVerifyTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if !Task.isCancelled {
+                    self.activeVerifyTask = nil
+                }
+            }
+            await self.verifyAndStage(release: release, package: package, localPackageURL: localPackageURL)
+        }
+    }
+
     private func verifyAndStage(
         release: GitHubReleaseInfo,
         package: SelectedReleasePackage,
@@ -522,18 +912,26 @@ public final class GitHubReleaseUpdater {
     ) async {
         state = .verifying(release: release)
 
-        // 1. Optional SHA-256 checksum verification (via GitHub asset digest or `.sha256` sidecar file)
+        // 1. SHA-256 checksum verification (fail-closed when a `.sha256` sidecar is published)
         var expectedHex = package.packageAsset.sha256DigestHex
         if expectedHex == nil, let shaAsset = package.checksumAsset {
             var req = URLRequest(url: shaAsset.browserDownloadURL, timeoutInterval: 15)
             req.setValue("Niche/\(currentVersionString) (macOS)", forHTTPHeaderField: "User-Agent")
             if let (data, resp) = try? await URLSession.shared.data(for: req),
+               !Task.isCancelled,
                let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
                let text = String(data: data, encoding: .utf8) {
                 expectedHex = ReleaseAssetSelector.parseSHA256Text(text, expectedFilename: package.packageAsset.name)
             }
+            guard !Task.isCancelled else { return }
+            guard expectedHex != nil else {
+                try? FileManager.default.removeItem(at: localPackageURL)
+                state = .failed(message: UpdaterError.checksumFetchFailed.localizedDescription)
+                return
+            }
         }
 
+        guard !Task.isCancelled else { return }
         let extractResult: Result<URL, Error> = await Task.detached(priority: .userInitiated) {
             do {
                 if let expectedHex {
@@ -550,6 +948,7 @@ public final class GitHubReleaseUpdater {
             }
         }.value
 
+        guard !Task.isCancelled else { return }
         switch extractResult {
         case .success(let stagedAppURL):
             state = .readyToInstall(release: release, stagedAppURL: stagedAppURL, packageURL: localPackageURL)
@@ -560,10 +959,17 @@ public final class GitHubReleaseUpdater {
 
     private func cancelDownloadInternal() {
         activeDownloadTask?.cancel()
+        activeVerifyTask?.cancel()
+        activeVerifyTask = nil
         cleanupDownloadSession()
     }
 
     private func cleanupDownloadSession() {
+        activeDownloadID = nil
+        freshnessCheckTask?.cancel()
+        freshnessCheckTask = nil
+        previewDownloadTask?.cancel()
+        previewDownloadTask = nil
         activeDownloadTask = nil
         activeDownloadSession?.invalidateAndCancel()
         activeDownloadSession = nil
@@ -573,7 +979,8 @@ public final class GitHubReleaseUpdater {
     }
 
     private func existingStagedApp(for version: SemanticVersion) -> URL? {
-        let appURL = Self.updatesCacheDir(for: version).appendingPathComponent("Niche.app")
+        guard let dir = Self.updatesCacheDir(for: version) else { return nil }
+        let appURL = dir.appendingPathComponent("Niche.app")
         guard FileManager.default.fileExists(atPath: appURL.path),
               Self.validateBundleIdentifier(of: appURL) else {
             return nil
@@ -582,18 +989,63 @@ public final class GitHubReleaseUpdater {
     }
 
     private func existingPackageFile(for version: SemanticVersion, asset: GitHubReleaseAsset?) -> URL? {
-        guard let asset else { return nil }
-        let pkgURL = Self.updatesCacheDir(for: version).appendingPathComponent(asset.name)
+        guard let asset,
+              let dir = Self.updatesCacheDir(for: version),
+              let safeName = Self.sanitizedPackageFilename(asset.name) else { return nil }
+        let pkgURL = dir.appendingPathComponent(safeName)
         return FileManager.default.fileExists(atPath: pkgURL.path) ? pkgURL : nil
     }
 
-    private nonisolated static func updatesCacheDir(for version: SemanticVersion) -> URL {
+    private nonisolated static func sanitizedPackageFilename(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              !trimmed.contains("/"),
+              !trimmed.contains("\\"),
+              trimmed != ".",
+              trimmed != ".." else {
+            return nil
+        }
+        return trimmed
+    }
+
+    private nonisolated static func updatesCacheRootDir() -> URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         return caches
             .appendingPathComponent("dev.niche.app", isDirectory: true)
             .appendingPathComponent("Updates", isDirectory: true)
-            .appendingPathComponent(version.description, isDirectory: true)
+    }
+
+    private nonisolated static func updatesCacheDir(for version: SemanticVersion) -> URL? {
+        let root = updatesCacheRootDir().standardizedFileURL
+        let candidate = root.appendingPathComponent(version.description, isDirectory: true).standardizedFileURL
+        guard candidate.path.hasPrefix(root.path + "/") else { return nil }
+        return candidate
+    }
+
+    /// Removes older cached update directories (`version < keepingAtLeast`) so superseded/skipped
+    /// packages never linger on disk or get installed accidentally.
+    public nonisolated static func pruneOldUpdateCaches(keepingAtLeast minVersion: SemanticVersion, in rootDir: URL? = nil) {
+        let fm = FileManager.default
+        let root = (rootDir ?? updatesCacheRootDir()).standardizedFileURL
+        guard let entries = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
+        for entry in entries {
+            guard let entryVer = SemanticVersion(parsing: entry.lastPathComponent),
+                  entryVer < minVersion else { continue }
+            try? fm.removeItem(at: entry)
+        }
+    }
+
+    /// Removes cached update directories `<= installedVersion` once up-to-date.
+    public nonisolated static func pruneOldUpdateCaches(removingUpToIncluding maxVersion: SemanticVersion, in rootDir: URL? = nil) {
+        let fm = FileManager.default
+        let root = (rootDir ?? updatesCacheRootDir()).standardizedFileURL
+        guard let entries = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
+        for entry in entries {
+            guard let entryVer = SemanticVersion(parsing: entry.lastPathComponent),
+                  entryVer <= maxVersion else { continue }
+            try? fm.removeItem(at: entry)
+        }
     }
 
     private nonisolated static func moveDownloadedTempFile(
@@ -602,9 +1054,11 @@ public final class GitHubReleaseUpdater {
         filename: String
     ) throws -> URL {
         let fm = FileManager.default
-        let dir = updatesCacheDir(for: version)
+        guard let dir = updatesCacheDir(for: version),
+              let safeName = sanitizedPackageFilename(filename) else {
+            throw UpdaterError.extractionFailed
+        }
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let safeName = URL(fileURLWithPath: filename).lastPathComponent
         let dest = dir.appendingPathComponent(safeName)
         if fm.fileExists(atPath: dest.path) {
             try fm.removeItem(at: dest)
@@ -627,7 +1081,9 @@ public final class GitHubReleaseUpdater {
 
     private nonisolated static func extractAndValidateApp(from packageURL: URL, version: SemanticVersion) throws -> URL {
         let fm = FileManager.default
-        let dir = updatesCacheDir(for: version)
+        guard let dir = updatesCacheDir(for: version) else {
+            throw UpdaterError.extractionFailed
+        }
         let stagedAppURL = dir.appendingPathComponent("Niche.app")
         if fm.fileExists(atPath: stagedAppURL.path) {
             try fm.removeItem(at: stagedAppURL)
@@ -797,6 +1253,7 @@ public final class GitHubReleaseUpdater {
     }
 
     private enum UpdaterError: LocalizedError {
+        case checksumFetchFailed
         case checksumMismatch
         case dmgMountFailed
         case appNotFoundInPackage
@@ -807,6 +1264,7 @@ public final class GitHubReleaseUpdater {
 
         var errorDescription: String? {
             switch self {
+            case .checksumFetchFailed: return L10n.t("无法获取 SHA-256 校验文件，已中止更新", "Could not fetch SHA-256 checksum file — update aborted")
             case .checksumMismatch: return L10n.t("安装包 SHA-256 校验未通过，已中止更新", "SHA-256 checksum mismatch — update aborted")
             case .dmgMountFailed: return L10n.t("挂载更新 DMG 镜像失败", "Failed to mount update DMG")
             case .appNotFoundInPackage: return L10n.t("更新安装包中未找到 Niche.app", "Niche.app not found in update package")

@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import CoreFoundation
 import CoreGraphics
 import Darwin
@@ -85,6 +86,28 @@ public enum ProtectionOverrideLogic {
             }
         }
         return result
+    }
+
+    public enum FallbackHideAction: Equatable, Sendable {
+        case none
+        case setDisallowedOnce
+        case pulseTrueThenFalse
+    }
+
+    /// Pure decision helper determining whether Niche needs to write `group.com.apple.controlcenter.plist`
+    /// to hide `AXVisualSupportAgent`. Never pulses `true -> false` when the icon is already hidden.
+    public static func plannedFallbackHideAction(
+        isBundleAllowedInPlist: Bool?,
+        isVisiblyPresentOnMenuBar: Bool,
+        forceInitialPulseWhenUntrusted: Bool = false
+    ) -> FallbackHideAction {
+        if isBundleAllowedInPlist != false {
+            return .setDisallowedOnce
+        }
+        if isVisiblyPresentOnMenuBar || forceInitialPulseWhenUntrusted {
+            return .pulseTrueThenFalse
+        }
+        return .none
     }
 }
 
@@ -356,13 +379,21 @@ public final class ProtectionOverrideHider {
                 if wantFallback {
                     setAXVisualSupportStatusItemHidden()
                 }
-                hideAllDetectedLiveActivitiesAsync { [weak self] in
+                hideAllDetectedLiveActivitiesAsync { [weak self] didHideNew in
                     guard let self, self.sessionToken == activeToken, self.isFallbackIconHidingEnabled else { return }
-                    self.scheduleClosedLoopFallbackHide(initialDelayMs: 550, token: activeToken)
+                    self.scheduleClosedLoopFallbackHide(
+                        initialDelayMs: 550,
+                        token: activeToken,
+                        forceInitialPulseWhenUntrusted: didHideNew && !AXDiscoveryService.isAccessibilityTrusted
+                    )
                 }
             } else if wantFallback && !wasFallback {
                 // Main switch already ON, user just toggled the leftover-icon sub-switch ON.
-                scheduleClosedLoopFallbackHide(initialDelayMs: 0, token: activeToken)
+                scheduleClosedLoopFallbackHide(
+                    initialDelayMs: 0,
+                    token: activeToken,
+                    forceInitialPulseWhenUntrusted: !AXDiscoveryService.isAccessibilityTrusted
+                )
             } else if !wantFallback && wasFallback {
                 // Main switch stays ON, user turned the leftover-icon sub-switch OFF.
                 restoreFallbackIcon()
@@ -521,13 +552,25 @@ public final class ProtectionOverrideHider {
 
     // MARK: - Live Activity Hiding (com.apple.universalaccess)
 
-    private func hideAllDetectedLiveActivitiesAsync(completion: (@MainActor @Sendable () -> Void)? = nil) {
+    private func hideAllDetectedLiveActivitiesAsync(completion: (@MainActor @Sendable (Bool) -> Void)? = nil) {
         let selfBid = Bundle.main.bundleIdentifier ?? "dev.niche.app"
-        workQueue.async {
-            Self.hideDetectedClientsSync(extraBundleIDs: [selfBid])
-            if let completion {
-                DispatchQueue.main.async {
-                    completion()
+        let activeToken = sessionToken
+        workQueue.async { [weak self] in
+            let didHideNew = Self.hideDetectedClientsSync(extraBundleIDs: [selfBid])
+            DispatchQueue.main.async {
+                if let completion {
+                    completion(didHideNew)
+                } else if didHideNew, let self,
+                          self.sessionToken == activeToken,
+                          self.isFallbackIconHidingEnabled,
+                          self.fallbackFlipTask == nil {
+                    // Hiding a newly-active client can cause AXVisualSupportAgent to dismiss its
+                    // Live Activity and recreate a fresh `isAllowed: true` fallback status item.
+                    self.scheduleClosedLoopFallbackHide(
+                        initialDelayMs: 300,
+                        token: activeToken,
+                        forceInitialPulseWhenUntrusted: !AXDiscoveryService.isAccessibilityTrusted
+                    )
                 }
             }
         }
@@ -536,8 +579,21 @@ public final class ProtectionOverrideHider {
     private func hideActiveEventTapOwnersAndDetectedAsync() {
         let selfBid = Bundle.main.bundleIdentifier ?? "dev.niche.app"
         let tapOwners = Self.activeModifyingTapBundleIDs(excluding: nil)
-        workQueue.async {
-            Self.hideDetectedClientsSync(extraBundleIDs: [selfBid] + tapOwners)
+        let activeToken = sessionToken
+        workQueue.async { [weak self] in
+            let didHideNew = Self.hideDetectedClientsSync(extraBundleIDs: [selfBid] + tapOwners)
+            guard didHideNew else { return }
+            DispatchQueue.main.async {
+                guard let self,
+                      self.sessionToken == activeToken,
+                      self.isFallbackIconHidingEnabled,
+                      self.fallbackFlipTask == nil else { return }
+                self.scheduleClosedLoopFallbackHide(
+                    initialDelayMs: 300,
+                    token: activeToken,
+                    forceInitialPulseWhenUntrusted: !AXDiscoveryService.isAccessibilityTrusted
+                )
+            }
         }
     }
 
@@ -564,23 +620,25 @@ public final class ProtectionOverrideHider {
         }
     }
 
-    private nonisolated static func hideDetectedClientsSync(extraBundleIDs: [String]) {
+    @discardableResult
+    private nonisolated static func hideDetectedClientsSync(extraBundleIDs: [String]) -> Bool {
         guard let domain = persistedUniversalAccessDomain(),
               let currentHidden = hiddenClientsArray(from: domain) else {
-            return
+            return false
         }
         var targetIDs = ProtectionOverrideLogic.parseDisplayInUseState(domain[displayInUseStateKey]).map(\.id)
         for bid in extraBundleIDs where !bid.isEmpty && !targetIDs.contains(bid) {
             targetIDs.append(bid)
         }
         let pending = targetIDs.filter { !currentHidden.contains($0) }
-        guard !pending.isEmpty else { return }
+        guard !pending.isEmpty else { return false }
 
         let defaults = UserDefaults.standard
         var originals = (defaults.dictionary(forKey: originalsDefaultsKey) as? [String: Bool]) ?? [:]
         let candidates = pending.filter { originals[$0] == nil }
 
-        guard let after = writeHiddenState(true, forClients: pending, currentSaved: currentHidden) else { return }
+        guard let after = writeHiddenState(true, forClients: pending, currentSaved: currentHidden) else { return false }
+        let newlyHidden = pending.filter { after.contains($0) }
         if !candidates.isEmpty {
             let actuallyHidden = candidates.filter { after.contains($0) }
             if !actuallyHidden.isEmpty {
@@ -590,6 +648,7 @@ public final class ProtectionOverrideHider {
                 defaults.set(originals, forKey: originalsDefaultsKey)
             }
         }
+        return !newlyHidden.isEmpty
     }
 
     private nonisolated static func restoreLiveActivitiesHiddenByNicheSync() {
@@ -691,10 +750,13 @@ public final class ProtectionOverrideHider {
 
     // MARK: - Persistent AXVisualSupportAgent Fallback Icon Hiding (Reuses NativeControlCenterHider)
 
-    /// Executes an active `isAllowed: true -> false` transition AFTER `initialDelayMs` (so
-    /// `MenuBarAgent` receives the falling edge once the leftover icon has actually registered),
-    /// then verifies via Accessibility at +1.0s and +2.0s and retries once if macOS spawned it late.
-    private func scheduleClosedLoopFallbackHide(initialDelayMs: Int, token: UInt64) {
+    /// Conditionally hides `AXVisualSupportAgent` AFTER `initialDelayMs`, verifying actual on-screen
+    /// visibility via Accessibility hit-testing so an already-hidden icon NEVER gets pulsed visible.
+    private func scheduleClosedLoopFallbackHide(
+        initialDelayMs: Int,
+        token: UInt64,
+        forceInitialPulseWhenUntrusted: Bool = false
+    ) {
         setAXVisualSupportStatusItemHidden()
         guard nativeHider.hasAccess else { return }
 
@@ -706,60 +768,148 @@ public final class ProtectionOverrideHider {
                 guard !Task.isCancelled, self.sessionToken == token, self.isFallbackIconHidingEnabled else { return }
             }
 
-            UserDefaults.standard.set(true, forKey: Self.fallbackTrackedHiddenKey)
             self.setAXVisualSupportStatusItemHidden()
 
-            // Always drive a live `true -> false` edge when the icon is visible OR already marked false,
-            // because macOS 27.3 `MenuBarAgent` ignores pre-existing `isAllowed = false` entries for
-            // `disable-user-hiding` agents unless it observes an active transition.
-            let alreadyDisallowed = (self.nativeHider.isBundleAllowed(Self.axVisualSupportBundleID) == false)
-            if alreadyDisallowed || self.isFallbackIconVisiblyPresentOnMenuBar() {
-                _ = self.nativeHider.setAllowed(true, forBundleID: Self.axVisualSupportBundleID)
-                try? await Task.sleep(for: .milliseconds(350))
-                guard !Task.isCancelled, self.sessionToken == token, self.isFallbackIconHidingEnabled else { return }
+            let initialAction = ProtectionOverrideLogic.plannedFallbackHideAction(
+                isBundleAllowedInPlist: self.nativeHider.isBundleAllowed(Self.axVisualSupportBundleID),
+                isVisiblyPresentOnMenuBar: self.isFallbackIconVisiblyPresentOnMenuBar(),
+                forceInitialPulseWhenUntrusted: forceInitialPulseWhenUntrusted
+            )
+            var didPerformWrite = false
+            switch initialAction {
+            case .none:
+                break
+            case .setDisallowedOnce:
+                if self.nativeHider.setAllowed(false, forBundleID: Self.axVisualSupportBundleID) {
+                    UserDefaults.standard.set(true, forKey: Self.fallbackTrackedHiddenKey)
+                    didPerformWrite = true
+                }
+            case .pulseTrueThenFalse:
+                guard await self.performFallbackPulse(token: token) else { return }
+                didPerformWrite = true
             }
-            _ = self.nativeHider.setAllowed(false, forBundleID: Self.axVisualSupportBundleID)
 
-            // Closed-loop verification: if macOS spawned the fallback icon slightly later, catch & flip once.
-            for checkDelay in [1000, 1400] {
+            // Closed-loop verification: catch fallback icons that macOS spawns late (0.65s–1.85s),
+            // performing zero writes whenever the icon is not visibly present. Only exit early once
+            // a hide write has already been verified successful.
+            for checkDelay in [650, 1200] {
                 try? await Task.sleep(for: .milliseconds(checkDelay))
                 guard !Task.isCancelled, self.sessionToken == token, self.isFallbackIconHidingEnabled else { return }
                 guard self.isFallbackIconVisiblyPresentOnMenuBar() else {
-                    self.fallbackFlipTask = nil
-                    return
+                    if didPerformWrite {
+                        self.fallbackFlipTask = nil
+                        return
+                    }
+                    continue
                 }
                 self.setAXVisualSupportStatusItemHidden()
-                _ = self.nativeHider.setAllowed(true, forBundleID: Self.axVisualSupportBundleID)
-                try? await Task.sleep(for: .milliseconds(350))
-                guard !Task.isCancelled, self.sessionToken == token, self.isFallbackIconHidingEnabled else { return }
-                _ = self.nativeHider.setAllowed(false, forBundleID: Self.axVisualSupportBundleID)
+                guard await self.performFallbackPulse(token: token) else { return }
+                didPerformWrite = true
             }
             self.fallbackFlipTask = nil
         }
     }
 
+    /// Sends a tight 150ms `isAllowed: true -> false` edge for `AXVisualSupportAgent`. If this task
+    /// is cancelled mid-sleep by an overlapping watcher while fallback hiding is still enabled, always
+    /// completes the `false` write immediately so the icon is never left dangling at `isAllowed = true`.
+    private func performFallbackPulse(token: UInt64) async -> Bool {
+        let pulsedTrue = nativeHider.setAllowed(true, forBundleID: Self.axVisualSupportBundleID)
+        try? await Task.sleep(for: .milliseconds(150))
+        if Task.isCancelled || sessionToken != token || !isFallbackIconHidingEnabled {
+            if pulsedTrue && isFallbackIconHidingEnabled {
+                if nativeHider.setAllowed(false, forBundleID: Self.axVisualSupportBundleID) {
+                    UserDefaults.standard.set(true, forKey: Self.fallbackTrackedHiddenKey)
+                }
+            }
+            return false
+        }
+        if nativeHider.setAllowed(false, forBundleID: Self.axVisualSupportBundleID) {
+            UserDefaults.standard.set(true, forKey: Self.fallbackTrackedHiddenKey)
+        }
+        return true
+    }
+
     private func ensureFallbackIconDisallowedQuietly() {
         setAXVisualSupportStatusItemHidden()
         guard nativeHider.hasAccess else { return }
-        if nativeHider.isBundleAllowed(Self.axVisualSupportBundleID) != false {
-            UserDefaults.standard.set(true, forKey: Self.fallbackTrackedHiddenKey)
-            _ = nativeHider.setAllowed(false, forBundleID: Self.axVisualSupportBundleID)
-        } else if isFallbackIconVisiblyPresentOnMenuBar(), fallbackFlipTask == nil {
-            scheduleClosedLoopFallbackHide(initialDelayMs: 0, token: sessionToken)
+        let action = ProtectionOverrideLogic.plannedFallbackHideAction(
+            isBundleAllowedInPlist: nativeHider.isBundleAllowed(Self.axVisualSupportBundleID),
+            isVisiblyPresentOnMenuBar: isFallbackIconVisiblyPresentOnMenuBar()
+        )
+        switch action {
+        case .none:
+            return
+        case .setDisallowedOnce:
+            if nativeHider.setAllowed(false, forBundleID: Self.axVisualSupportBundleID) {
+                UserDefaults.standard.set(true, forKey: Self.fallbackTrackedHiddenKey)
+            }
+        case .pulseTrueThenFalse:
+            if fallbackFlipTask == nil {
+                scheduleClosedLoopFallbackHide(
+                    initialDelayMs: 0,
+                    token: sessionToken,
+                    forceInitialPulseWhenUntrusted: false
+                )
+            }
         }
     }
 
-    /// Uses Niche's existing Accessibility permission to check in <1ms whether `AXVisualSupportAgent`
-    /// currently displays a visible status item in the top menu bar.
+    /// Uses Niche's existing Accessibility permission to verify in <1ms whether `AXVisualSupportAgent`
+    /// is **actually** on screen in the top menu bar. On macOS 27, hidden status items retain a stale
+    /// cached `AXFrame` under `AXExtrasMenuBar`, so we confirm true visibility with a top-level
+    /// `AXUIElementCopyElementAtPosition` hit-test at each status item's center.
     private func isFallbackIconVisiblyPresentOnMenuBar() -> Bool {
         guard AXDiscoveryService.isAccessibilityTrusted,
-              let app = NSRunningApplication.runningApplications(withBundleIdentifier: Self.axVisualSupportBundleID).first,
-              !app.isTerminated,
-              let elem = AXDiscoveryService.statusElement(pid: app.processIdentifier, instanceIndex: 0),
-              let frame = AXDiscoveryService.copyAXFrameStatic(elem) else {
+              let app = NSRunningApplication.runningApplications(withBundleIdentifier: Self.axVisualSupportBundleID)
+                .first(where: { !$0.isTerminated }) else {
             return false
         }
-        return MenuBarGeometry.isValidMenuBarFrame(frame, in: MenuBarGeometry.liveMenuBarBands())
+        let pid = app.processIdentifier
+        let axApp = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(axApp, 0.06)
+        var barObj: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXExtrasMenuBarAttribute as CFString, &barObj) == .success,
+              let barElem = barObj,
+              CFGetTypeID(barElem) == AXUIElementGetTypeID() else {
+            return false
+        }
+        let bar = barElem as! AXUIElement
+        AXUIElementSetMessagingTimeout(bar, 0.06)
+        var kidsObj: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(bar, kAXChildrenAttribute as CFString, &kidsObj) == .success,
+              let rawChildren = kidsObj as? [AnyObject],
+              !rawChildren.isEmpty else {
+            return false
+        }
+        let children: [AXUIElement] = rawChildren.compactMap { obj in
+            CFGetTypeID(obj) == AXUIElementGetTypeID() ? (obj as! AXUIElement) : nil
+        }
+        guard !children.isEmpty else { return false }
+
+        let bands = MenuBarGeometry.liveMenuBarBands()
+        let systemWide = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWide, 0.06)
+        for child in children {
+            AXUIElementSetMessagingTimeout(child, 0.06)
+            guard let frame = AXDiscoveryService.copyAXFrameStatic(child),
+                  MenuBarGeometry.isValidMenuBarFrame(frame, in: bands) else {
+                continue
+            }
+            var hit: AXUIElement?
+            let err = AXUIElementCopyElementAtPosition(
+                systemWide,
+                Float(frame.midX),
+                Float(frame.midY),
+                &hit
+            )
+            guard err == .success, let hitElem = hit else { continue }
+            var hitPID: pid_t = 0
+            if AXUIElementGetPid(hitElem, &hitPID) == .success, hitPID == pid {
+                return true
+            }
+        }
+        return false
     }
 
     private func setAXVisualSupportStatusItemHidden() {
