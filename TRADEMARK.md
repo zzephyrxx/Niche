@@ -7,7 +7,7 @@ Copyright © 2026–2027 Zephyrxx. All rights reserved.
 ## English
 
 ### 1. Source Code vs. Brand Assets
-The **source code** of Niche is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) for full terms (effective following the `v0.4.0` release; prior historical releases `v0.1.0`–`v0.4.0` remain subject to their original release license).
+The **source code** of Niche is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) for full terms (effective starting from `v0.4.0`; prior historical releases `v0.1.0`–`v0.3.0` remain subject to their original release license).
 
 The GPL-3.0 license grants you broad freedoms over the **code**, including modifying and redistributing it under GPL-3.0, **but it does not grant any rights to the Niche brand, trademarks, or original artwork**.
 
@@ -36,7 +36,7 @@ As sole copyright holder, Zephyrxx retains full rights to distribute Niche or gr
 ## 简体中文
 
 ### 1. 源码开源与品牌资产分离
-Niche 的**源代码**采用 **GNU 通用公共许可证第 3 版（GPL-3.0）** 开源，完整条款请参见 [LICENSE](LICENSE)（自 `v0.4.0` 之后的新版本起生效；此前已发布的 `v0.1.0`–`v0.4.0` 历史版本维持原发布时的协议）。
+Niche 的**源代码**采用 **GNU 通用公共许可证第 3 版（GPL-3.0）** 开源，完整条款请参见 [LICENSE](LICENSE)（自 `v0.4.0` 起生效；此前已发布的 `v0.1.0`–`v0.3.0` 历史版本维持原发布时的协议）。
 
 **GPL-3.0** 赋予你自由使用、修改并在同等 GPL-3.0 协议下再分发**代码**的权利，但**不包含对 Niche 品牌名称、标识与原创美术资产的授权**。
 
