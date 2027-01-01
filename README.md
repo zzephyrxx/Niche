@@ -26,7 +26,7 @@ Ultra-lightweight, pure AppKit menu bar manager with native Liquid Glass (macOS 
   <img src="https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6" />
   <img src="https://img.shields.io/badge/UI-Pure%20AppKit%20%2B%20Liquid%20Glass-6366F1?style=flat-square" alt="Pure AppKit + Liquid Glass" />
   <a href="LICENSE">
-    <img src="https://img.shields.io/github/license/zzephyrxx/Niche?style=flat-square&color=57606A" alt="MIT License" />
+    <img src="https://img.shields.io/github/license/zzephyrxx/Niche?style=flat-square&color=57606A" alt="GPL-3.0 License" />
   </a>
 </p>
 
@@ -241,6 +241,7 @@ Bug reports, feature ideas, and pull requests are always welcome!
 
 ---
 
-## 📄 License
+## 📄 License & Brand Policy
 
-Distributed under the **MIT License**. See [LICENSE](LICENSE) for details.
+- **Source Code**: Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) for full terms. Any redistributed or modified versions must remain open source under GPL-3.0.
+- **Brand & Artwork**: The **Niche** name, taglines, and all original logo/icon artwork (`icons/*.svg`, `AppIcon.icns`, DMG cover artwork) are Copyright © 2026–2027 Zephyrxx, **All Rights Reserved**. Forks and unofficial builds must use a distinct name and replace all Niche brand artwork — see [TRADEMARK.md](TRADEMARK.md).

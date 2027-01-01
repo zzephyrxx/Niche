@@ -253,7 +253,7 @@
       'cl.v011.b1': 'Instant bilingual UI switching (System / English / 简体中文) without restarting, plus updated Retina documentation.',
       'cl.v010.sum': 'Initial public preview — Pure AppKit macOS menu bar alcove',
       'cl.v010.b1': 'Single-icon menu bar hiding with native macOS 27 visibility (15–26 auto fallback), ⌘ drag-and-drop &amp; built-in GitHub Release updater.',
-      'footer.req': 'macOS 15 Sequoia or later · MIT License'
+      'footer.req': 'macOS 15 Sequoia or later · GPL-3.0 License'
     },
     zh: {
       pageTitle: 'Niche — 给菜单栏应用，一方安静克制的壁龛',
@@ -354,7 +354,7 @@
       'cl.v011.b1': '新增完整中英双语界面（跟随系统 / 简体中文 / English），即时切换无需重启，并补充 2× Retina 实机截图。',
       'cl.v010.sum': '首个公开预览版 · 纯原生 AppKit 菜单栏收纳',
       'cl.v010.b1': '单图标菜单栏收纳、macOS 27 原生按应用隐藏（15–26 自动兼容回退）、⌘ 双向拖拽与内置 GitHub Release 自动更新。',
-      'footer.req': '支持 macOS 15 Sequoia 及更高版本 · MIT 开源协议'
+      'footer.req': '支持 macOS 15 Sequoia 及更高版本 · GPL-3.0 开源协议'
     }
   };
 
@@ -1771,43 +1771,12 @@
     } catch (e) {}
   }
 
-  function setMirrorButtonsVisible(visible) {
-    ['#heroMirrorBtn', '#cardMirrorBtn', '#footerMirrorBtn'].forEach((id) => {
-      const el = $(id);
-      if (el) el.hidden = !visible;
-    });
-  }
-
-  async function hydrateChinaMirrorVisibility() {
-    const CACHE_KEY = 'niche-geo-cn-v1';
-    try {
-      const cached = sessionStorage.getItem(CACHE_KEY);
-      if (cached === '1') setMirrorButtonsVisible(true);
-    } catch (e) {}
-
-    const host = (location.hostname || '').toLowerCase();
-    const geoUrl = host.endsWith('zephyrxx.top')
-      ? '/api/geo'
-      : 'https://niche.zephyrxx.top/api/geo';
-    try {
-      const res = await fetch(geoUrl, { cache: 'no-store' });
-      if (!res.ok) return;
-      const data = await res.json();
-      const isCN = Boolean(data && (data.isCN === true || String(data.country || '').toUpperCase() === 'CN'));
-      setMirrorButtonsVisible(isCN);
-      try { sessionStorage.setItem(CACHE_KEY, isCN ? '1' : '0'); } catch (e) {}
-    } catch (e) {
-      // Keep hidden on network failure
-    }
-  }
-
   function init() {
     applyLanguage(state.lang);
     applyTheme(state.theme);
     updateClock();
     setInterval(updateClock, 30000);
     hydrateLatestRelease();
-    hydrateChinaMirrorVisibility();
     hydrateGitHubStars();
     initMotion();
     initDraggableSettingsWindow();

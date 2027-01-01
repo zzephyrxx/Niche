@@ -2900,7 +2900,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         freeTxt.sizeToFit()
 
         let ghLink = QuietFooterLinkButton(title: L10n.t("GitHub 仓库", "GitHub"), symbol: "star", target: self, action: #selector(openGitHubRepo))
-        let licLink = QuietFooterLinkButton(title: L10n.t("MIT 许可", "MIT License"), target: self, action: #selector(openLicensePage))
+        let licLink = QuietFooterLinkButton(title: L10n.t("GPL-3.0 许可", "GPL-3.0 License"), target: self, action: #selector(openLicensePage))
         let issLink = QuietFooterLinkButton(title: L10n.t("反馈建议", "Feedback"), target: self, action: #selector(openIssuesPage))
 
         func makeDot() -> NSTextField {

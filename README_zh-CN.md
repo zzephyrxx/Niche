@@ -26,7 +26,7 @@
   <img src="https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6" />
   <img src="https://img.shields.io/badge/UI-Pure%20AppKit%20%2B%20Liquid%20Glass-6366F1?style=flat-square" alt="Pure AppKit + Liquid Glass" />
   <a href="LICENSE">
-    <img src="https://img.shields.io/github/license/zzephyrxx/Niche?style=flat-square&color=57606A" alt="MIT License" />
+    <img src="https://img.shields.io/github/license/zzephyrxx/Niche?style=flat-square&color=57606A" alt="GPL-3.0 License" />
   </a>
 </p>
 
@@ -241,6 +241,7 @@ Niche/
 
 ---
 
-## 📄 开源协议
+## 📄 开源协议与品牌声明
 
-本项目基于 **MIT License** 开源，详情请参阅 [LICENSE](LICENSE)。
+- **源代码**：本项目代码基于 **GNU General Public License v3.0（GPL-3.0）** 开源，详情请参阅 [LICENSE](LICENSE)。任何修改或再分发版本均须同等以 GPL-3.0 协议公开全部源码，禁止换壳闭源分发。
+- **品牌与图标资产**：「Niche」名称、宣传语及全部原创 Logo / 图标美术资产（`icons/*.svg`、`AppIcon.icns`、DMG 封面等）版权归作者 Zephyrxx 所有并**保留全部权利**；Fork 或非官方分发版本须更换名称与图标，详情请参阅 [TRADEMARK.md](TRADEMARK.md)。
