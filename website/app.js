@@ -1771,12 +1771,43 @@
     } catch (e) {}
   }
 
+  function setMirrorButtonsVisible(visible) {
+    ['#heroMirrorBtn', '#cardMirrorBtn', '#footerMirrorBtn'].forEach((id) => {
+      const el = $(id);
+      if (el) el.hidden = !visible;
+    });
+  }
+
+  async function hydrateChinaMirrorVisibility() {
+    const CACHE_KEY = 'niche-geo-cn-v1';
+    try {
+      const cached = sessionStorage.getItem(CACHE_KEY);
+      if (cached === '1') setMirrorButtonsVisible(true);
+    } catch (e) {}
+
+    const host = (location.hostname || '').toLowerCase();
+    const geoUrl = host.endsWith('zephyrxx.top')
+      ? '/api/geo'
+      : 'https://niche.zephyrxx.top/api/geo';
+    try {
+      const res = await fetch(geoUrl, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const isCN = Boolean(data && (data.isCN === true || String(data.country || '').toUpperCase() === 'CN'));
+      setMirrorButtonsVisible(isCN);
+      try { sessionStorage.setItem(CACHE_KEY, isCN ? '1' : '0'); } catch (e) {}
+    } catch (e) {
+      // Keep hidden on network failure
+    }
+  }
+
   function init() {
     applyLanguage(state.lang);
     applyTheme(state.theme);
     updateClock();
     setInterval(updateClock, 30000);
     hydrateLatestRelease();
+    hydrateChinaMirrorVisibility();
     hydrateGitHubStars();
     initMotion();
     initDraggableSettingsWindow();
