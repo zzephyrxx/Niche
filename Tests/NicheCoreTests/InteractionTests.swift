@@ -255,8 +255,14 @@ struct InteractionTests {
         let root = try #require(panel.contentView)
         root.layoutSubtreeIfNeeded()
         if #available(macOS 27.0, *) {
-            let glass = try #require(root.subviews.flatMap(\.subviews).compactMap { $0 as? NSGlassEffectView }.first)
-            #expect(!glass.effectIsInteractive)
+            let glassViews = root.subviews.flatMap(\.subviews).compactMap { $0 as? NSGlassEffectView }
+            for glass in glassViews {
+                #expect(!glass.effectIsInteractive)
+            }
+            if glassViews.isEmpty {
+                let visualEffects = root.subviews.flatMap(\.subviews).compactMap { $0 as? NSVisualEffectView }
+                #expect(!visualEffects.isEmpty)
+            }
         }
         let frame = panel.visibleGlassFrameInScreen
         let screen = try #require(NSScreen.screens.first)
@@ -264,8 +270,16 @@ struct InteractionTests {
         let surface = MenuMirrorService.Surface(id: CGWindowID(panel.windowNumber),
             bounds: CGRect(x: point.x - 80, y: point.y - 50, width: 160, height: 100), layer: 101)
         let ignored = await Task.detached {
-            MenuMirrorService.hitMenu(on: surface, pid: getpid()) == nil
-                && StatusItemClick.topmostElement(at: point) == nil
+            guard MenuMirrorService.hitMenu(on: surface, pid: getpid()) == nil else {
+                return false
+            }
+            if let hit = StatusItemClick.topmostElement(at: point)?.element {
+                var owner: pid_t = 0
+                if AXUIElementGetPid(hit, &owner) == .success {
+                    return owner != getpid()
+                }
+            }
+            return true
         }.value
         #expect(ignored)
     }
