@@ -6,7 +6,7 @@ import NicheCore
 @testable import NicheUI
 import Testing
 
-@Suite("LayoutStore Atomic Persistence & Grouping")
+@Suite("LayoutStore Atomic Persistence & Grouping", .serialized)
 @MainActor
 struct LayoutStoreTests {
     private func makeTempStorage() throws -> (dir: URL, file: URL) {
@@ -198,6 +198,9 @@ struct LayoutStoreTests {
         let bothOn = try JSONDecoder().decode(NicheSettings.self, from: #"{"panelBorderEnabled":true,"panelShadowEnabled":true}"#.data(using: .utf8)!)
         #expect(bothOn.panelShadowEnabled == true)
         #expect(bothOn.panelBorderEnabled == false)
+        defer { L10n.setLanguage(.system) }
+        L10n.setLanguage(.zhHans)
+
         #expect(NicheLogoOption.builtIn.count == 9)
         #expect(LogoColorMode.monochrome.displayName == "单色")
         #expect(GlassThemeStyle.allCases.map(\.displayName) == ["跟随系统", "纸感", "玻璃", "纯色"])
