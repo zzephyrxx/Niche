@@ -990,7 +990,9 @@
         chip.type = 'button';
         chip.className = 'np-main-chip';
         chip.title = state.lang === 'zh' ? `向上拖动收纳「${app.zh}」` : `Drag up to tuck ${app.en}`;
-        chip.innerHTML = `<img src="${app.icon}" alt="${appLabel(app)}" draggable="false" />`;
+        chip.innerHTML = app.id === 'input'
+          ? `<span class="np-main-ime-glyph">${app.badge || '拼'}</span>`
+          : `<img src="${app.icon}" alt="${appLabel(app)}" draggable="false" />`;
         chip.addEventListener('pointerdown', (e) => beginDragTracking(e, app.id, 'mainstrip', chip));
         stripGrid.appendChild(chip);
       });

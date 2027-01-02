@@ -551,10 +551,10 @@ html[lang="zh-CN"] .hero-h1 {
   margin: 0 5%;
   padding: 11px 11px 14px;
   border-radius: 26px 26px 4px 4px;
-  background: linear-gradient(180deg, #1b1c20 0%, #09090b 6%, #050507 100%);
+  background: #050507;
   box-shadow:
-    inset 0 0 0 1.5px rgba(255, 255, 255, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.13),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
     0 0 0 1.5px #2e3038,
     0 28px 74px -22px rgba(0, 0, 0, 0.42);
 }
@@ -673,26 +673,23 @@ html[lang="zh-CN"] .hero-h1 {
   transform: translateX(-50%);
   width: 148px;
   height: 27px;
-  background: #050507;
-  border-radius: 0 0 12px 12px;
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 32;
+  pointer-events: none;
 }
-.mb-notch::before,
-.mb-notch::after {
-  content: "";
+.mb-notch-svg {
   position: absolute;
-  top: 0;
-  width: 10px;
-  height: 10px;
-  background: radial-gradient(circle at 0 100%, transparent 9.5px, #050507 10px);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
 }
-.mb-notch::before { left: -9px; transform: scaleX(-1); }
-.mb-notch::after { right: -9px; }
 
 .mb-notch-lens {
+  position: relative;
+  z-index: 1;
   width: 7px; height: 7px; border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, #2f4e8c 0%, #10182b 62%, #05070c 100%);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
@@ -704,8 +701,8 @@ html[lang="zh-CN"] .hero-h1 {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 21px;
-  padding: 0 8px 0 6.5px;
+  height: 22px;
+  padding: 0 8.5px 0 7px;
   border-radius: 999px;
   background: rgba(11, 30, 52, 0.94);
   border: 0.5px solid rgba(255, 255, 255, 0.19);
@@ -713,18 +710,18 @@ html[lang="zh-CN"] .hero-h1 {
     inset 0 0.5px 0 rgba(120, 190, 255, 0.22),
     0 1px 3px rgba(0, 0, 0, 0.24);
   color: rgba(255, 255, 255, 0.96);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
-  max-width: 56px;
+  max-width: 58px;
   overflow: hidden;
   transition: opacity 0.22s ease, max-width 0.26s var(--ease-spring), padding 0.22s ease, margin 0.22s ease, transform 0.22s var(--ease-spring);
 }
 .mb-live-pill .mb-live-glyph {
-  width: 14px;
-  height: 15px;
+  width: 15px;
+  height: 16px;
   color: #1485ff;
   flex-shrink: 0;
   display: block;
@@ -742,17 +739,17 @@ html[lang="zh-CN"] .hero-h1 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
-  color: rgba(255, 255, 255, 0.9);
-  max-width: 22px;
+  width: 19px;
+  height: 19px;
+  color: rgba(255, 255, 255, 0.92);
+  max-width: 24px;
   overflow: hidden;
   filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.28));
   transition: opacity 0.2s ease, max-width 0.24s var(--ease-spring), margin 0.22s ease, transform 0.22s var(--ease-spring);
 }
 .mb-live-leftover .mb-live-glyph {
-  width: 14.5px;
-  height: 15.5px;
+  width: 15.5px;
+  height: 16.5px;
   display: block;
 }
 .mb-live-leftover.is-hidden {
@@ -806,8 +803,8 @@ html[lang="zh-CN"] .hero-h1 {
 .mb-app-status-btn {
   border: 0;
   background: transparent;
-  width: 24px;
-  height: 22px;
+  width: 25px;
+  height: 23px;
   padding: 0;
   border-radius: 5px;
   display: inline-flex;
@@ -823,9 +820,10 @@ html[lang="zh-CN"] .hero-h1 {
 .mb-app-status-btn.is-dragging-source { opacity: 0.28; transform: scale(0.85); }
 
 .mb-app-status-btn img {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
+  width: 17px;
+  height: 17px;
+  border-radius: 4.5px;
+  object-fit: contain;
   display: block;
   pointer-events: none;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.28));
@@ -840,8 +838,8 @@ html[lang="zh-CN"] .hero-h1 {
   position: relative;
   border: 0;
   background: transparent;
-  width: 28px;
-  height: 22px;
+  width: 29px;
+  height: 23px;
   border-radius: 5px;
   display: inline-flex;
   align-items: center;
@@ -849,6 +847,10 @@ html[lang="zh-CN"] .hero-h1 {
   padding: 0;
   color: #ffffff;
   transition: background-color 0.15s ease;
+}
+.mb-niche-btn .glyph-mask {
+  width: 17px;
+  height: 16px;
 }
 .mb-niche-btn:hover, .mb-niche-btn.is-open { background: rgba(255, 255, 255, 0.22); }
 
@@ -1266,7 +1268,7 @@ html[lang="zh-CN"] .hero-h1 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 750;
   color: #ffffff;
   line-height: 1;
@@ -1286,38 +1288,7 @@ html[lang="zh-CN"] .hero-h1 {
   line-height: 13px;
   pointer-events: none;
 }
-.niche-panel[data-view="list"] /* v0.3.0 Frameless Native Input Source Glyph ([A] / [拼] / [あ]) */
-.np-ime-glyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  font-size: 15.5px;
-  font-weight: 750;
-  letter-spacing: -0.02em;
-  color: currentColor;
-  opacity: 0.92;
-  pointer-events: none;
-  line-height: 1;
-}
-.niche-panel[data-view="list"] .np-ime-glyph {
-  width: 22px;
-  height: 22px;
-  font-size: 13px;
-}
-.mb-ime-glyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11.5px;
-  font-weight: 750;
-  color: #ffffff;
-  line-height: 1;
-  pointer-events: none;
-}
-
-.np-tile-badge { position: static; margin-left: auto; order: 3; }
+.niche-panel[data-view="list"] .np-tile-badge { position: static; margin-left: auto; order: 3; }
 
 /* v0.2.0 Unread Red Notification Badge */
 .np-unread-badge {
@@ -1385,18 +1356,41 @@ html[lang="zh-CN"] .hero-h1 {
 .np-main-chip {
   border: 0;
   background: transparent;
-  width: 34px;
-  height: 30px;
-  border-radius: 8px;
+  width: 36px;
+  height: 32px;
+  border-radius: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: grab;
+  color: inherit;
   transition: background-color 0.14s ease, opacity 0.15s ease;
 }
 .np-main-chip:hover { background: rgba(128, 134, 148, 0.16); }
 .np-main-chip.is-dragging-source { opacity: 0.25; }
-.np-main-chip img { width: 22px; height: 22px; border-radius: 5px; pointer-events: none; }
+.np-main-chip img {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  filter: drop-shadow(0 1.5px 4px rgba(0, 0, 0, 0.14));
+}
+.np-main-ime-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: currentColor;
+  opacity: 0.92;
+  line-height: 1;
+  pointer-events: none;
+}
 
 /* Exact 26px Quiet Footer OR Bottom Release Pill */
 .np-footer-wrap { position: relative; }
