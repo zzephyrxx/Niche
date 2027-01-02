@@ -226,6 +226,7 @@ Niche/
 
 - 发现问题？欢迎提交 [Bug 反馈](https://github.com/zzephyrxx/Niche/issues/new?template=bug_report.yml)。
 - 有新想法？欢迎提交 [功能建议](https://github.com/zzephyrxx/Niche/issues/new?template=feature_request.yml)。
+- 想提交代码 PR？请先阅读 [贡献指南（CONTRIBUTING.md）](CONTRIBUTING.md)。
 
 ---
 

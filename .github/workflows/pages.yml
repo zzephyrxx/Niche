@@ -7,7 +7,7 @@ on:
       - "website/**"
       - ".github/workflows/pages.yml"
   release:
-    types: [published, edited, released]
+    types: [published, edited]
   workflow_dispatch:
 
 permissions:
@@ -27,7 +27,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          ref: main
 
       - name: Sync latest release metadata into website/release.json
         env:
@@ -82,13 +84,13 @@ jobs:
           PY
 
       - name: Setup Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Upload static site artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: "website"
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

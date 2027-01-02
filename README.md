@@ -226,6 +226,7 @@ Bug reports, feature ideas, and pull requests are always welcome!
 
 - Found a bug? Open a [Bug Report](https://github.com/zzephyrxx/Niche/issues/new?template=bug_report.yml).
 - Have an idea? Open a [Feature Request](https://github.com/zzephyrxx/Niche/issues/new?template=feature_request.yml).
+- Want to submit code? Read the [Contributing Guide](CONTRIBUTING.md) first.
 
 ---
 
