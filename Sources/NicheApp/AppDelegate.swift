@@ -9,6 +9,7 @@ import ServiceManagement
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let runSelfTest: Bool
     private let previewUpdate: Bool
+    private let previewChangelog: Bool
 
     private var store: LayoutStore!
     private var engine: MenuBarEngine!
@@ -24,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var settingsWC: SettingsWindowController?
     private var updateConfirmWC: UpdateConfirmationWindowController?
+    private var changelogWC: ChangelogWindowController?
     private var openMode: AlcoveOpenMode = .pinned
     private var isTopBarDragActive = false
     private var didAutoOpenForTopBarDrag = false
@@ -32,9 +34,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastAppliedBadgeFlags: (dock: Bool, dot: Bool)?
     private var lastAppliedAutoUpdateEnabled: Bool?
 
-    init(runSelfTest: Bool, previewUpdate: Bool = false) {
+    init(runSelfTest: Bool, previewUpdate: Bool = false, previewChangelog: Bool = false) {
         self.runSelfTest = runSelfTest
         self.previewUpdate = previewUpdate
+        self.previewChangelog = previewChangelog
         super.init()
     }
 
@@ -51,10 +54,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wireCallbacks()
 
         if runSelfTest {
+            engine.enableCrashGuardian = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                 self?.runAutomatedSelfTestAndExit()
             }
         } else {
+            CrashRecoveryGuardian.installUncaughtExceptionRestore {
+                // Run synchronously if we are on the main thread (process aborts right after the handler returns);
+                // if on a background thread, leave the sentinel intact so the out-of-process pipe guardian restores cleanly on EOF.
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated {
+                        _ = CrashRecoveryGuardian.performEmergencyRestore()
+                    }
+                }
+            }
             if !AXDiscoveryService.isAccessibilityTrusted {
                 AXDiscoveryService.promptAccessibilityIfNeeded()
             }
@@ -71,11 +84,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if previewUpdate {
                 updater.simulatePreviewUpdate()
             }
+            if previewChangelog {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                    self?.presentChangelogWindow(updatedFromVersion: "0.4.0")
+                }
+            } else if let upgradedFrom = updater.detectAndRecordVersionUpgrade() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                    self?.presentChangelogWindow(updatedFromVersion: upgradedFrom)
+                }
+            }
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         updater?.stop()
+        // Disarm crash guardian cleanly before exiting so neither Quit nor Restart triggers emergency restore.
+        engine?.crashGuardian.disarmCleanly()
         // On explicit Restart Niche, keep tucked state intact so icons don't flash onto the bar and re-hide;
         // on normal Quit, restore all Niche-managed icons cleanly via SwitchLedger.
         if !isRestartingNiche {
@@ -203,6 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         dragCoordinator = MenuBarDragCoordinator(
             isSyntheticDragActive: { [weak self] in self?.engine.legacyMover.isSyntheticDragActive ?? false },
+            cachedItemAtAXPoint: { [weak self] axPt in self?.engine.cachedItem(atAXPoint: axPt) },
             itemAtAXPoint: { [weak self] axPt in self?.engine.item(atAXPoint: axPt) },
             triggerFrameAppKit: { [weak self] in self?.engine.hider.triggerFrameAppKit },
             panelFrameAppKit: { [weak self] in self?.panel.visibleGlassFrameInScreen },
@@ -284,6 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        panel.reduceMotionEnabled = s.reduceMotion
         panel.applyGlassTheme(s.glassTheme)
         panel.applyPanelChrome(borderEnabled: s.panelBorderEnabled, shadowEnabled: s.panelShadowEnabled)
         alcoveVC.applyLegibilityPalette(panel.currentLegibilityPalette())
@@ -291,6 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alcoveVC.reloadData()
         }
         updateConfirmWC?.refreshLocalization()
+        changelogWC?.refreshLocalization()
         if !runSelfTest && !previewUpdate {
             if lastAppliedAutoUpdateEnabled != s.autoUpdateEnabled {
                 lastAppliedAutoUpdateEnabled = s.autoUpdateEnabled
@@ -305,7 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// - Open via `.pinned` → closes cleanly.
     private func handleTriggerClicked() {
         triggerController.cancelPendingTasks()
-        if panel.isEffectivelyVisible {
+        if panel.isEffectivelyVisible && panel.isVisible {
             if openMode == .hover {
                 openMode = .pinned
                 engine.setStatus(L10n.t("已固定常显 · 点击外部收起", "Pinned open · Click outside to close"))
@@ -318,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func toggleAlcove(reason: String) {
-        if panel.isEffectivelyVisible {
+        if panel.isEffectivelyVisible && panel.isVisible {
             closeAlcove()
         } else {
             openAlcove(reason: reason, mode: .pinned)
@@ -329,7 +356,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openMode = mode
         triggerController.cancelPendingTasks()
         dragCoordinator.ensureEventTapUpgraded()
-        engine.refresh(forceFullScan: false)
         engine.inputSources.refresh()
         engine.syncNativeInputSourceIcons()
         engine.hider.updateTriggerAppearance(isOpen: true)
@@ -337,6 +363,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "\(reason)唤出 · \(String(format: "%.1f", engine.lastDiscoveryMs))ms",
             "\(reason) · \(String(format: "%.1f", engine.lastDiscoveryMs))ms"
         ))
+        panel.reduceMotionEnabled = store.settings.reduceMotion
         panel.applyGlassTheme(store.settings.glassTheme)
         panel.applyPanelChrome(
             borderEnabled: store.settings.panelBorderEnabled,
@@ -350,6 +377,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             preferredSize: alcoveVC.preferredPanelSize
         )
         engine.setPanelVisibleForExitWatch(true)
+        // Non-blocking AX refresh so opening the panel (including during ⌘-drag) NEVER stalls MainActor or CGEventTap!
+        engine.refreshAsync(forceFullScan: false) { [weak self] in
+            guard let self, self.panel.isEffectivelyVisible else { return }
+            self.engine.setStatus(L10n.t(
+                "\(reason)唤出 · \(String(format: "%.1f", self.engine.lastDiscoveryMs))ms",
+                "\(reason) · \(String(format: "%.1f", self.engine.lastDiscoveryMs))ms"
+            ))
+        }
     }
 
     private func closeAlcove() {
@@ -479,6 +514,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         updateConfirmWC?.present()
     }
+
+    private func presentChangelogWindow(updatedFromVersion: String? = nil) {
+        if changelogWC == nil {
+            let wc = ChangelogWindowController(
+                currentVersion: updater.currentVersionString,
+                releasesPageURL: updater.releasesPageURL,
+                updatedFromVersion: updatedFromVersion
+            )
+            wc.onWindowClosed = { [weak self] in
+                self?.changelogWC = nil
+            }
+            changelogWC = wc
+        }
+        changelogWC?.present(updatedFromVersion: updatedFromVersion)
+    }
     @objc private func menuQuit() { NSApp.terminate(nil) }
 
     private func openSettingsWindow() {
@@ -497,6 +547,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             wc.onPresentUpdateConfirmation = { [weak self] in
                 self?.presentUpdateConfirmationWindow()
+            }
+            wc.onPresentChangelog = { [weak self] in
+                self?.presentChangelogWindow(updatedFromVersion: nil)
             }
             wc.onWindowClosed = { [weak self] in
                 // Release Settings window on close so idle RAM stays minimal
@@ -529,7 +582,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             borderEnabled: store.settings.panelBorderEnabled,
             shadowEnabled: store.settings.panelShadowEnabled
         )
-        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.0"
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.5.0"
         print("========== Niche v\(ver) Native macOS 27 Self-Test ==========")
         print("OS: \(ProcessInfo.processInfo.operatingSystemVersionString)")
         print("Backend: \(engine.backend.backendName)")
@@ -571,7 +624,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dragCoordinator.start()
         print("[DragCoordinator] usingCGEventTap=\(dragCoordinator.isUsingEventTap)")
         dragCoordinator.stop()
-        print("[Permissions] AX=\(AXDiscoveryService.isAccessibilityTrusted) | NativeHider=\(engine.nativeHider.hasAccess) | ScreenRecording=\(LiveIconCapture.hasScreenRecordingPermission)")
+        print("[Permissions] AX=\(AXDiscoveryService.isAccessibilityTrusted) | NativeHider=\(engine.nativeHider.hasAccess)")
         print("[ProtectionOverride] Supported=\(ProtectionOverrideHider.isSupportedOnCurrentOS) | WriteAccess=\(engine.protectionOverrideHider.hasWriteAccess) | ActiveClients=\(engine.protectionOverrideHider.liveDetectedClientCount())")
 
         // Render both Grid and List Pure AppKit Liquid Glass views

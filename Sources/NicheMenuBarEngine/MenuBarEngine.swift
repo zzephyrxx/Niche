@@ -52,6 +52,7 @@ public final class MenuBarEngine {
     public let legacyMover: CmdDragMover
     public let inputSources: InputSourceBridge
     public let iconCapture: LiveIconCapture
+    public let crashGuardian: CrashRecoveryGuardian
 
     public private(set) var items: [MenuBarItem] = []
     /// Full unfiltered list of manageable menu bar items recognized by Niche (before applying the user's
@@ -60,6 +61,8 @@ public final class MenuBarEngine {
     public private(set) var lastDiscoveryMs: Double = 0
     public private(set) var isHidingPaused: Bool = false
     private var explicitStatusMessage: String?
+    private var activeRefreshTask: Task<Void, Never>?
+    public var enableCrashGuardian: Bool = true
 
     public var lastStatusMessage: String {
         if isHidingPaused {
@@ -119,6 +122,7 @@ public final class MenuBarEngine {
         self.legacyMover = CmdDragMover()
         self.inputSources = InputSourceBridge()
         self.iconCapture = LiveIconCapture()
+        self.crashGuardian = CrashRecoveryGuardian()
         self.hider = SingleIconHider(enableLegacySpacer: !backend.usesNativePerAppHiding)
         self.hider.logoConfig = store.settings.logoConfig
 
@@ -131,7 +135,7 @@ public final class MenuBarEngine {
         }
         self.discovery.onRunningAppsChanged = { [weak self] in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                self?.refresh(forceFullScan: false)
+                self?.refreshAsync(forceFullScan: false)
             }
         }
         self.discovery.onProcessesTerminated = { [weak self] deadPIDs in
@@ -177,8 +181,51 @@ public final class MenuBarEngine {
         backend.usesNativePerAppHiding && !nativeHider.hasAccess
     }
 
+    public var activePermissionNotice: PanelPermissionNotice? {
+        PanelPermissionNotice.highestPriority(
+            isAccessibilityTrusted: AXDiscoveryService.isAccessibilityTrusted,
+            needsNativeHide: needsNativeHidingPermission,
+            isLiveActivitySupported: ProtectionOverrideHider.isSupportedOnCurrentOS,
+            hideLiveActivityEnabled: store.settings.hideProtectionOverrideLiveActivity,
+            hasLiveActivityAccess: protectionOverrideHider.hasWriteAccess
+        )
+    }
+
+    public func syncCrashGuardian() {
+        guard enableCrashGuardian else {
+            crashGuardian.disarmCleanly()
+            return
+        }
+        let hasHiddenNative = backend.usesNativePerAppHiding && !isHidingPaused && !switchLedger.managedBundleIDs.isEmpty
+        let hasLiveActivityHidden = ProtectionOverrideHider.isSupportedOnCurrentOS
+            && !isHidingPaused
+            && store.settings.hideProtectionOverrideLiveActivity
+        crashGuardian.syncArmedState(hasManagedHiddenState: hasHiddenNative || hasLiveActivityHidden)
+    }
+
     public var hasHiddenItems: Bool {
         items.contains { $0.isInHiddenZone && $0.isManageableItem }
+    }
+
+    /// Non-blocking refresh running AX IPC off the main thread so drag-and-drop, animations,
+    /// and `CGEventTap` never stall.
+    public func refreshAsync(forceFullScan: Bool = false, completion: (@MainActor () -> Void)? = nil) {
+        let now = CFAbsoluteTimeGetCurrent()
+        let hasVisibleInCurrent = items.contains { !$0.isInHiddenZone && $0.isManageableItem }
+        let shouldFullScan = forceFullScan || !hasVisibleInCurrent || (now - lastFullScanTime > 6.0)
+        if shouldFullScan {
+            lastFullScanTime = now
+        }
+        let dividerX: CGFloat? = backend.usesNativePerAppHiding ? nil : hider.triggerFrameAX?.minX
+        activeRefreshTask?.cancel()
+        activeRefreshTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let (axFound, ms) = await self.discovery.discoverAsync(dividerX: dividerX, forceFullScan: shouldFullScan)
+            guard !Task.isCancelled else { return }
+            self.lastDiscoveryMs = ms
+            self.reconcileDiscoveredItems(axFound, didFullScan: shouldFullScan)
+            completion?()
+        }
     }
 
     public func refresh(forceFullScan: Bool = false) {
@@ -192,7 +239,10 @@ public final class MenuBarEngine {
         let dividerX: CGFloat? = backend.usesNativePerAppHiding ? nil : hider.triggerFrameAX?.minX
         let (axFound, ms) = discovery.discover(dividerX: dividerX, forceFullScan: shouldFullScan)
         lastDiscoveryMs = ms
+        reconcileDiscoveredItems(axFound, didFullScan: shouldFullScan)
+    }
 
+    private func reconcileDiscoveredItems(_ axFound: [MenuBarItem], didFullScan: Bool) {
         let runningApps = NSWorkspace.shared.runningApplications.filter {
             !$0.isTerminated && Self.isProcessAlive($0.processIdentifier)
         }
@@ -201,6 +251,14 @@ public final class MenuBarEngine {
             guard let bid = app.bundleIdentifier, !bid.isEmpty else { continue }
             runningByBundle[bid, default: []].append(app)
         }
+        // Sort multi-instance processes deterministically (launchDate, pid) so QQ#0 / QQ#1 remain stable!
+        for (bid, list) in runningByBundle where list.count > 1 {
+            runningByBundle[bid] = list.sorted { lhs, rhs in
+                let lt = lhs.launchDate?.timeIntervalSince1970 ?? Double(lhs.processIdentifier)
+                let rt = rhs.launchDate?.timeIntervalSince1970 ?? Double(rhs.processIdentifier)
+                return lt != rt ? lt < rt : lhs.processIdentifier < rhs.processIdentifier
+            }
+        }
 
         let trackedRecords = (backend.usesNativePerAppHiding && nativeHider.hasAccess)
             ? nativeHider.trackedRecords()
@@ -208,9 +266,6 @@ public final class MenuBarEngine {
         let aliases = buildBundleAliasMap(runningApps: runningApps, trackedRecords: trackedRecords)
         cachedBundleAliases = aliases
 
-        // Build complete Single-Source-of-Truth item list merging AX-discovered items + running tucked
-        // apps + macOS 27 ControlCenter records (deduplicating split parent↔helper bundles so ghost
-        // parent shells like `Gemini.app` never shadow their real helper `GeminiAppLauncher.app`!).
         let tuckedKeys = store.allTuckedKeys
         let rawTuckedBundles = Set(tuckedKeys.map { $0.split(separator: "#").first.map(String.init) ?? $0 })
         var expandedTuckedBundles = rawTuckedBundles
@@ -225,6 +280,7 @@ public final class MenuBarEngine {
 
         var merged: [MenuBarItem] = []
         var seenBundles = Set<String>()
+        var seenPIDs = Set<pid_t>()
 
         for var item in axFound {
             if allHiddenBundles.contains(item.key.bundleID) && item.isManageableItem {
@@ -232,48 +288,60 @@ public final class MenuBarEngine {
             }
             merged.append(item)
             seenBundles.insert(item.key.bundleID)
+            seenPIDs.insert(item.pid)
         }
 
-        // 1. Synthesize live entries for any tucked app currently running whose AXExtrasMenuBar is
-        // hidden by macOS 27 (`isAllowed = false` or system overflow) so Niche NEVER loses icons!
-        // Skip synthesizing a parent shell if its real menu-bar helper is ALREADY live in `merged`.
-        for key in tuckedKeys {
+        // 1. Synthesize live entries for every running process of a tucked bundle whose AXExtrasMenuBar
+        // is hidden by macOS 27 (`isAllowed = false`), preserving multiple distinct accounts (e.g. QQ#0 & QQ#1)
+        // while deduplicating split parent↔helper bundles!
+        var synthesizedBundleRoots = Set<String>()
+        for key in tuckedKeys.sorted() {
             let bid = key.split(separator: "#").first.map(String.init) ?? key
-            let index = Int(key.split(separator: "#").last ?? "") ?? 0
-            let itemKey = ItemKey(bundleID: bid, instanceIndex: index)
-            guard !merged.contains(where: { $0.key == itemKey }) else { continue }
+            guard synthesizedBundleRoots.insert(bid).inserted else { continue }
             let related = aliases[bid] ?? []
             if related.contains(where: { seenBundles.contains($0) }) {
                 continue
             }
-            // Prefer a running menu-bar helper (if listed in aliases) over a parent shell with no icon.
-            let chosenApp: NSRunningApplication? = {
+            // Prefer running menu-bar helpers (if listed in aliases) over a parent shell with no icon.
+            let candidateProcs: [NSRunningApplication] = {
                 for helperBid in related {
-                    if let helper = runningByBundle[helperBid]?.first { return helper }
+                    if let helpers = runningByBundle[helperBid], !helpers.isEmpty { return helpers }
                 }
-                return runningByBundle[bid]?.first
+                let direct = runningByBundle[bid] ?? []
+                // Exclude background-only `.prohibited` worker processes when regular/accessory instances exist
+                let interactive = direct.filter { $0.activationPolicy != .prohibited }
+                return interactive.isEmpty ? direct : interactive
             }()
-            guard let running = chosenApp else { continue }
-            let resolvedBid = running.bundleIdentifier ?? bid
-            let resolvedKey = ItemKey(bundleID: resolvedBid, instanceIndex: index)
-            guard !merged.contains(where: { $0.key == resolvedKey }) else { continue }
-            let path = running.bundleURL?.path
-            let isOutside = path.map { !$0.hasPrefix("/Applications/") && !$0.hasPrefix("/System/") } ?? false
-            let synthesized = MenuBarItem(
-                key: resolvedKey,
-                pid: running.processIdentifier,
-                appName: resolvedBid == MenuBarItem.inputMethodBundleID ? L10n.t("输入法", "Input Method") : (running.localizedName ?? resolvedBid),
-                axTitle: "",
-                axDescription: "",
-                frame: .zero,
-                actions: [],
-                isSystemItem: resolvedBid.hasPrefix("com.apple."),
-                isOutsideApplications: isOutside,
-                appPath: path,
-                isInHiddenZone: true
-            )
-            merged.append(synthesized)
-            seenBundles.insert(resolvedBid)
+            guard !candidateProcs.isEmpty else { continue }
+            let resolvedBid = candidateProcs[0].bundleIdentifier ?? bid
+            let existingCount = merged.filter { $0.key.bundleID == resolvedBid }.count
+            var nextInstanceIdx = existingCount
+
+            for running in candidateProcs {
+                if seenPIDs.contains(running.processIdentifier) { continue }
+                let resolvedKey = ItemKey(bundleID: resolvedBid, instanceIndex: nextInstanceIdx)
+                nextInstanceIdx += 1
+                guard !merged.contains(where: { $0.key == resolvedKey }) else { continue }
+                let path = running.bundleURL?.path
+                let isOutside = path.map { !$0.hasPrefix("/Applications/") && !$0.hasPrefix("/System/") } ?? false
+                let synthesized = MenuBarItem(
+                    key: resolvedKey,
+                    pid: running.processIdentifier,
+                    axChildIndex: 0,
+                    appName: resolvedBid == MenuBarItem.inputMethodBundleID ? L10n.t("输入法", "Input Method") : (running.localizedName ?? resolvedBid),
+                    axTitle: "",
+                    axDescription: "",
+                    frame: .zero,
+                    actions: [],
+                    isSystemItem: resolvedBid.hasPrefix("com.apple."),
+                    isOutsideApplications: isOutside,
+                    appPath: path,
+                    isInHiddenZone: true
+                )
+                merged.append(synthesized)
+                seenBundles.insert(resolvedBid)
+                seenPIDs.insert(running.processIdentifier)
+            }
         }
 
         // 2. Supplement visible Main Menu Bar apps from macOS 27 Control Center's trackedApplications
@@ -429,7 +497,11 @@ public final class MenuBarEngine {
             }
         }
 
+        if didFullScan {
+            iconCapture.pruneCache(keepingBundleIDs: Set(filteredMerged.map(\.key.bundleID)))
+        }
         syncTriggerUnreadDot()
+        syncCrashGuardian()
         onItemsUpdated?(filteredMerged)
         if isPanelOpenForExitWatch {
             watchProcessesForExit(filteredMerged.filter(\.isManageableItem).map(\.pid), timeoutSeconds: nil)
@@ -553,9 +625,10 @@ public final class MenuBarEngine {
             : L10n.t("已恢复隐藏收纳", "Hiding resumed"))
         applyBadgeSettings()
         applyProtectionOverrideSettings()
+        syncCrashGuardian()
         onPauseStateChanged?(paused)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) { [weak self] in
-            self?.refresh(forceFullScan: false)
+            self?.refreshAsync(forceFullScan: false)
         }
     }
 
@@ -585,6 +658,7 @@ public final class MenuBarEngine {
         setStatus(L10n.t("安全启动恢复完成 · 已恢复 \(restored) 个菜单栏应用", "Safe Recovery restored \(restored) menu bar apps"))
         protectionOverrideHider.restoreAllSynchronously()
         applyBadgeSettings()
+        syncCrashGuardian()
         onPauseStateChanged?(true)
         refresh(forceFullScan: true)
         return restored
@@ -599,6 +673,7 @@ public final class MenuBarEngine {
             hideLiveActivity: effectiveLive,
             hideFallbackIcon: effectiveFallback
         )
+        syncCrashGuardian()
     }
 
     /// Startup reconciliation: heals Niche self-visibility first, then applies native per-app hiding
@@ -622,20 +697,21 @@ public final class MenuBarEngine {
             }
             if !tuckedBundles.isEmpty {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) { [weak self] in
-                    self?.refresh(forceFullScan: false)
+                    self?.refreshAsync(forceFullScan: false)
                 }
             }
         }
+        syncCrashGuardian()
     }
 
+    /// Zero-IPC cache-only hit test safe to call synchronously inside a `CGEventTap` callback.
+    public func cachedItem(atAXPoint point: CGPoint) -> MenuBarItem? {
+        discovery.cachedHitTestMenuBarItem(atAXPoint: point, existingItems: items)
+    }
+
+    /// Fast live top-bar hit test without triggering a blocking full AX scan across all processes.
     public func item(atAXPoint point: CGPoint) -> MenuBarItem? {
-        if let live = discovery.hitTestMenuBarItem(atAXPoint: point, existingItems: items) {
-            return live
-        }
-        // Always perform a full scan on miss so newly launched or MenuBarAgent-proxied top-bar icons
-        // (whose cached frames were stale or zero) are immediately found during `⌘ + Drag`!
-        refresh(forceFullScan: true)
-        return discovery.hitTestMenuBarItem(atAXPoint: point, existingItems: items)
+        discovery.hitTestMenuBarItem(atAXPoint: point, existingItems: items)
     }
 
     // MARK: - Zero-Mouse Native Tuck & Release (macOS 27+)
@@ -720,9 +796,10 @@ public final class MenuBarEngine {
                 ? L10n.t("已加入 Niche 分组「\(item.displayLabel)」（暂停隐藏中）", "Added \(item.displayLabel) to Niche (hiding paused)")
                 : L10n.t("已收纳并隐藏「\(item.displayLabel)」", "Tucked & hidden \(item.displayLabel)"))
             applyBadgeSettings()
+            syncCrashGuardian()
             onItemsUpdated?(items)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-                self?.refresh(forceFullScan: false)
+                self?.refreshAsync(forceFullScan: false)
             }
         } else {
             switchLedger.recordDidShow(bundleID: item.key.bundleID)
@@ -766,13 +843,14 @@ public final class MenuBarEngine {
 
             setStatus(L10n.t("已放回主菜单栏：「\(item.displayLabel)」", "Restored \(item.displayLabel) to menu bar"))
             applyBadgeSettings()
+            syncCrashGuardian()
             onItemsUpdated?(items)
 
             if let slot = targetMainBarSlot, !existingVisibleItems.isEmpty {
                 positionNewlyReleasedItem(item, atSlot: slot, among: existingVisibleItems)
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-                    self?.refresh(forceFullScan: false)
+                    self?.refreshAsync(forceFullScan: false)
                 }
             }
             return
@@ -863,7 +941,7 @@ public final class MenuBarEngine {
         among existingVisibleItems: [MenuBarItem]
     ) {
         let candidates = resolveCandidatePIDs(for: item)
-        let instanceIdx = item.key.instanceIndex
+        let childIdx = item.axChildIndex
         let bid = item.key.bundleID
         let existingWithoutSelf = existingVisibleItems.filter { $0.id != item.id }
         let bands = MenuBarGeometry.liveMenuBarBands()
@@ -875,7 +953,7 @@ public final class MenuBarEngine {
                 for _ in 0..<20 {
                     try? await Task.sleep(for: .milliseconds(22))
                     for pid in candidates {
-                        if let elem = AXDiscoveryService.statusElement(pid: pid, instanceIndex: instanceIdx),
+                        if let elem = AXDiscoveryService.statusElement(pid: pid, instanceIndex: childIdx),
                            let frame = AXDiscoveryService.copyAXFrameStatic(elem),
                            MenuBarGeometry.isValidMenuBarFrame(frame, in: bands) {
                             liveFrame = frame
@@ -888,11 +966,12 @@ public final class MenuBarEngine {
                 var freshNeighbors: [MenuBarItem] = []
                 for neighbor in existingWithoutSelf {
                     var updated = neighbor
-                    if let elem = AXDiscoveryService.statusElement(pid: neighbor.pid, instanceIndex: neighbor.key.instanceIndex),
+                    if let elem = AXDiscoveryService.statusElement(pid: neighbor.pid, instanceIndex: neighbor.axChildIndex),
                        let frame = AXDiscoveryService.copyAXFrameStatic(elem),
                        MenuBarGeometry.isValidMenuBarFrame(frame, in: bands) {
                         updated = MenuBarItem(
-                            key: neighbor.key, pid: neighbor.pid, appName: neighbor.appName,
+                            key: neighbor.key, pid: neighbor.pid, axChildIndex: neighbor.axChildIndex,
+                            appName: neighbor.appName,
                             axTitle: neighbor.axTitle, axDescription: neighbor.axDescription,
                             frame: frame, actions: neighbor.actions, isSystemItem: neighbor.isSystemItem,
                             isOutsideApplications: neighbor.isOutsideApplications, appPath: neighbor.appPath,
@@ -970,7 +1049,7 @@ public final class MenuBarEngine {
 
         let others = visibleItems.enumerated().filter { $0.offset != sourceSlot }.map(\.element)
         if targetSlot < sourceSlot {
-            // Moving leftward: land strictly left of `next` (others[targetSlot])
+            // Moving leftward: push slightly left of `next`'s leading edge so MenuBarAgent crosses its swap midpoint
             guard targetSlot < others.count else { return nil }
             let next = others[targetSlot]
             guard next.frame.width > 0 else { return nil }
@@ -978,19 +1057,20 @@ public final class MenuBarEngine {
                 let prev = others[targetSlot - 1]
                 let gap = next.frame.minX - prev.frame.maxX
                 if gap > 20 {
-                    return next.frame.minX - 4
+                    return next.frame.minX - 6
                 }
-                return ((prev.frame.maxX + next.frame.minX) * 0.5).rounded()
+                // Bias slightly left toward prev.maxX (past next.minX) so swap triggers reliably
+                return min(next.frame.minX - 2, ((prev.frame.maxX + next.frame.minX) * 0.5).rounded())
             }
             let leftMinX: CGFloat = {
                 if let band = MenuBarGeometry.band(containingX: next.frame.midX, in: bands) {
                     return band.minX + 80
                 }
-                return next.frame.minX < 0 ? (next.frame.minX - 16) : 80
+                return next.frame.minX < 0 ? (next.frame.minX - 18) : 80
             }()
-            return max(leftMinX, next.frame.minX - 16)
+            return max(leftMinX, next.frame.minX - 18)
         } else {
-            // Moving rightward: land strictly right of `prev` (others[targetSlot - 1])
+            // Moving rightward: push slightly right of `prev`'s trailing edge so MenuBarAgent crosses its swap midpoint
             let prevIdx = targetSlot - 1
             guard prevIdx >= 0, prevIdx < others.count else { return nil }
             let prev = others[prevIdx]
@@ -999,16 +1079,16 @@ public final class MenuBarEngine {
                 let next = others[targetSlot]
                 let gap = next.frame.minX - prev.frame.maxX
                 if gap > 20 {
-                    return prev.frame.maxX + 4
+                    return prev.frame.maxX + 6
                 }
-                return ((prev.frame.maxX + next.frame.minX) * 0.5).rounded()
+                return max(prev.frame.maxX + 2, ((prev.frame.maxX + next.frame.minX) * 0.5).rounded())
             }
-            return prev.frame.maxX + 16
+            return prev.frame.maxX + 18
         }
     }
 
-    /// Reorders a visible icon in the real macOS top menu bar using a fast (~120ms) synthetic `⌘ + Drag`,
-    /// then refreshes so Niche's "Shown in Menu Bar" section matches the updated macOS order immediately.
+    /// Reorders a visible icon in the real macOS top menu bar using a reliable synthetic `⌘ + Drag`,
+    /// verifies AX frame movement before refreshing, and never blocks `@MainActor`.
     public func reorderMainBarItem(
         _ item: MenuBarItem,
         fromSlot sourceSlot: Int,
@@ -1033,11 +1113,12 @@ public final class MenuBarEngine {
             // Probe fresh live AX coordinates off `@MainActor` so a sluggish third-party app never stalls UI!
             var workingVisible: [MenuBarItem] = await Task.detached(priority: .userInitiated) {
                 visibleItems.map { orig in
-                    if let elem = AXDiscoveryService.statusElement(pid: orig.pid, instanceIndex: orig.key.instanceIndex),
+                    if let elem = AXDiscoveryService.statusElement(pid: orig.pid, instanceIndex: orig.axChildIndex),
                        let frame = AXDiscoveryService.copyAXFrameStatic(elem),
                        MenuBarGeometry.isValidMenuBarFrame(frame, in: bands) {
                         return MenuBarItem(
-                            key: orig.key, pid: orig.pid, appName: orig.appName,
+                            key: orig.key, pid: orig.pid, axChildIndex: orig.axChildIndex,
+                            appName: orig.appName,
                             axTitle: orig.axTitle, axDescription: orig.axDescription,
                             frame: frame, actions: orig.actions, isSystemItem: orig.isSystemItem,
                             isOutsideApplications: orig.isOutsideApplications, appPath: orig.appPath,
@@ -1050,8 +1131,11 @@ public final class MenuBarEngine {
 
             guard !self.legacyMover.isSyntheticDragActive else { return }
             if workingVisible.contains(where: { $0.frame.width <= 0 }) {
-                self.refresh(forceFullScan: false)
-                let freshByID = Dictionary(self.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                let (axFound, _) = await self.discovery.discoverAsync(
+                    dividerX: self.backend.usesNativePerAppHiding ? nil : self.hider.triggerFrameAX?.minX,
+                    forceFullScan: false
+                )
+                let freshByID = Dictionary(axFound.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                 workingVisible = workingVisible.map { $0.frame.width > 0 ? $0 : (freshByID[$0.id] ?? $0) }
             }
 
@@ -1067,21 +1151,41 @@ public final class MenuBarEngine {
                     "「\(item.displayLabel)」当前被刘海遮挡或不在顶栏可见区，暂无法排序",
                     "\(item.displayLabel) is off-screen in the menu bar and cannot be reordered"
                 ))
-                self.refresh(forceFullScan: false)
+                self.refreshAsync(forceFullScan: false)
                 return
             }
+
+            let originalMidX = liveSource.frame.midX
+            let movedPID = liveSource.pid
+            let movedChildIdx = liveSource.axChildIndex
 
             self.legacyMover.moveStatusItemAsync(
                 from: liveSource.frame,
                 to: CGPoint(x: targetX, y: liveSource.frame.midY)
             ) { [weak self] ok in
                 guard let self else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { [weak self] in
+                Task { @MainActor [weak self] in
                     guard let self else { return }
-                    self.refresh(forceFullScan: false)
-                    self.setStatus(ok
-                        ? L10n.t("已同步顶栏排序：「\(item.displayLabel)」", "Updated menu bar order: \(item.displayLabel)")
-                        : L10n.t("未能同步顶栏排序，请检查辅助功能权限", "Could not reorder in menu bar — check Accessibility permission"))
+                    // Poll briefly off-main (up to 320ms) until MenuBarAgent finishes settling the swapped AX frame
+                    let settled = await Task.detached(priority: .userInitiated) { () -> Bool in
+                        for _ in 0..<10 {
+                            try? await Task.sleep(for: .milliseconds(32))
+                            if let elem = AXDiscoveryService.statusElement(pid: movedPID, instanceIndex: movedChildIdx),
+                               let newFrame = AXDiscoveryService.copyAXFrameStatic(elem),
+                               abs(newFrame.midX - originalMidX) > 8 {
+                                return true
+                            }
+                        }
+                        return false
+                    }.value
+                    self.refreshAsync(forceFullScan: false) { [weak self] in
+                        guard let self else { return }
+                        self.setStatus((ok && settled)
+                            ? L10n.t("已同步顶栏排序：「\(item.displayLabel)」", "Updated menu bar order: \(item.displayLabel)")
+                            : (ok
+                                ? L10n.t("已尝试同步顶栏排序：「\(item.displayLabel)」", "Synced menu bar order: \(item.displayLabel)")
+                                : L10n.t("未能同步顶栏排序，请检查辅助功能权限", "Could not reorder in menu bar — check Accessibility permission")))
+                    }
                 }
             }
         }
@@ -1544,11 +1648,17 @@ public final class MenuBarEngine {
         }
 
         // 1. Original PID if still alive and matching bundleID
+        let sameBundlePIDs = (runningByBid[bid] ?? []).map(\.processIdentifier)
+        let isDistinctMultiInstance = sameBundlePIDs.count > 1 && items.filter({ $0.key.bundleID == bid }).count > 1
         if let orig = NSRunningApplication(processIdentifier: item.pid),
            orig.bundleIdentifier == bid || (orig.bundleIdentifier == nil && bid == "pid.\(item.pid)") {
             add(item.pid)
+            // For multi-account apps (e.g. QQ#0 vs QQ#1), keep each icon strictly pinned to its own live PID!
+            if isDistinctMultiInstance {
+                return ordered
+            }
         }
-        // 2. Other live PIDs sharing the same bundleID (handles restarted processes & multi-PID apps)
+        // 2. Other live PIDs sharing the same bundleID (handles restarted processes & single-icon multi-PID apps)
         for proc in runningByBid[bid] ?? [] {
             add(proc.processIdentifier)
         }
@@ -1659,6 +1769,9 @@ public final class MenuBarEngine {
     }
 
     public func restoreAllOnTerminate() {
+        crashGuardian.disarmCleanly()
+        activeRefreshTask?.cancel()
+        activeRefreshTask = nil
         dockBadges.stop()
         protectionOverrideHider.restoreAllSynchronously()
         for pid in Array(exitWatchSources.keys) { cancelExitWatch(for: pid) }

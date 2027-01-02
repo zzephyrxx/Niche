@@ -197,14 +197,25 @@ public final class LayoutStore {
 
     /// Reorders or moves an item across groups inside Niche, cleaning up any parent/helper aliases
     /// and matching anchor aliases so split helper apps and offline apps preserve exact slot order.
+    /// When `liveOrderInTargetGroup` is provided, any previously unrecorded live hidden items
+    /// displayed in that group are seeded first so dragging onto them never snaps back.
     public func moveItem(
         key: String,
         toGroupID groupID: UUID,
         before targetKey: String?,
         removingAliases aliasKeys: [String] = [],
-        beforeAliases: [String] = []
+        beforeAliases: [String] = [],
+        liveOrderInTargetGroup: [String] = []
     ) {
         guard let targetGroupIdx = document.groups.firstIndex(where: { $0.id == groupID }) else { return }
+        if !liveOrderInTargetGroup.isEmpty {
+            let existing = Set(document.groups[targetGroupIdx].itemKeys)
+            for liveKey in liveOrderInTargetGroup where liveKey != key && !aliasKeys.contains(liveKey) && !existing.contains(liveKey) {
+                if !allTuckedKeys.contains(liveKey) {
+                    document.groups[targetGroupIdx].itemKeys.append(liveKey)
+                }
+            }
+        }
         removeKeyFromAllGroups(key)
         for alias in aliasKeys where alias != key {
             removeKeyFromAllGroups(alias)
@@ -272,7 +283,8 @@ public final class LayoutStore {
         from liveItems: [MenuBarItem],
         bundleAliases: [String: [String]] = [:]
     ) -> [(group: NicheGroup, items: [MenuBarItem])] {
-        let liveByID = Dictionary(uniqueKeysWithValues: liveItems.map { ($0.id, $0) })
+        // Safe deduplication: never trap with `Dictionary(uniqueKeysWithValues:)` if duplicate IDs arrive.
+        let liveByID = Dictionary(liveItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let liveByBundle = Dictionary(liveItems.map { ($0.key.bundleID, $0) }, uniquingKeysWith: { first, _ in first })
         var assigned = Set<String>()
         var result: [(group: NicheGroup, items: [MenuBarItem])] = []
@@ -301,10 +313,24 @@ public final class LayoutStore {
             result.append((group, resolved))
         }
 
-        // Any live manageable item hidden by the system that wasn't assigned yet appears in group 0
+        // Any live manageable hidden item not explicitly keyed yet (including multi-account siblings like
+        // QQ#1 when QQ#0 is tucked, or system-hidden apps) lands beside its sibling group or in group 0.
         let unassignedHidden = liveItems.filter { $0.isInHiddenZone && $0.isManageableItem && !assigned.contains($0.id) }
         if !unassignedHidden.isEmpty, !result.isEmpty {
-            result[0].items.append(contentsOf: unassignedHidden)
+            for item in unassignedHidden where assigned.insert(item.id).inserted {
+                let family = Set([item.key.bundleID] + (bundleAliases[item.key.bundleID] ?? []))
+                if let siblingGroupIdx = result.firstIndex(where: { entry in
+                    entry.items.contains { family.contains($0.key.bundleID) }
+                }) {
+                    if let lastSiblingIdx = result[siblingGroupIdx].items.lastIndex(where: { family.contains($0.key.bundleID) }) {
+                        result[siblingGroupIdx].items.insert(item, at: lastSiblingIdx + 1)
+                    } else {
+                        result[siblingGroupIdx].items.append(item)
+                    }
+                } else {
+                    result[0].items.append(item)
+                }
+            }
         }
         return result
     }

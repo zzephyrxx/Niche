@@ -447,6 +447,9 @@ private final class MenuBarBannerPreviewView: NSView {
     var liveActivityCount: Int {
         didSet { needsDisplay = true }
     }
+    var showUnreadDot: Bool {
+        didSet { needsDisplay = true }
+    }
 
     init(
         logoConfig: LogoAppearanceConfig,
@@ -454,6 +457,7 @@ private final class MenuBarBannerPreviewView: NSView {
         hideLiveActivity: Bool,
         hideFallbackIcon: Bool,
         liveActivityCount: Int,
+        showUnreadDot: Bool,
         frame: NSRect
     ) {
         self.logoConfig = logoConfig
@@ -461,6 +465,7 @@ private final class MenuBarBannerPreviewView: NSView {
         self.hideLiveActivity = hideLiveActivity
         self.hideFallbackIcon = hideFallbackIcon
         self.liveActivityCount = liveActivityCount
+        self.showUnreadDot = showUnreadDot
         super.init(frame: frame)
         wantsLayer = true
     }
@@ -535,6 +540,13 @@ private final class MenuBarBannerPreviewView: NSView {
             forceTintColor: logoConfig.colorMode == .monochrome ? barInk : nil
         )
         logoImg.draw(in: logoRect)
+
+        if showUnreadDot {
+            let dotSide: CGFloat = 5.0
+            let dotRect = NSRect(x: logoRect.maxX - dotSide + 1.0, y: logoRect.minY - 0.5, width: dotSide, height: dotSide)
+            NSColor.systemRed.setFill()
+            NSBezierPath(ovalIn: dotRect).fill()
+        }
 
         // Live macOS 27 Protection Override Live Activity indicator preview (sits left of Niche icon)
         if showLiveActivityPreview {
@@ -680,28 +692,50 @@ private final class MenuBarBannerPreviewView: NSView {
     }
 }
 
-// MARK: - Live Preview 2: Integrated Alcove Stage Showing Protruding Popover Triangle
+// MARK: - Live Preview 2: Integrated Alcove Stage Showing Real System Assets & All Modules
+
+@MainActor
+private struct AlcovePreviewSnapshot {
+    struct AppAsset {
+        let name: String
+        let icon: NSImage
+        let badge: String?
+    }
+    struct InputAsset {
+        let name: String
+        let shortBadge: String
+        let isSelected: Bool
+        let icon: NSImage?
+    }
+
+    let tuckedItems: [AppAsset]
+    let mainBarItems: [AppAsset]
+    let inputSources: [InputAsset]
+}
 
 @MainActor
 private final class AlcoveStagePreviewView: NSView {
     private var settings: NicheSettings
-    private let sampleItems: [(name: String, colorIcon: NSImage)]
+    private var snapshot: AlcovePreviewSnapshot
 
     init(
         settings: NicheSettings,
-        sampleItems: [(name: String, colorIcon: NSImage)],
+        snapshot: AlcovePreviewSnapshot,
         frame: NSRect
     ) {
         self.settings = settings
-        self.sampleItems = sampleItems
+        self.snapshot = snapshot
         super.init(frame: frame)
         wantsLayer = true
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    func update(from newSettings: NicheSettings) {
+    func update(from newSettings: NicheSettings, snapshot newSnapshot: AlcovePreviewSnapshot? = nil) {
         settings = newSettings
+        if let newSnapshot {
+            snapshot = newSnapshot
+        }
         needsDisplay = true
     }
 
@@ -732,7 +766,7 @@ private final class AlcoveStagePreviewView: NSView {
         }
 
         // Subtle atmospheric light bloom behind the glass so translucency reads naturally
-        let orbRect = NSRect(x: b.midX - 75, y: 12, width: 170, height: 150)
+        let orbRect = NSRect(x: b.midX - 85, y: 12, width: 185, height: 165)
         if let orb = NSGradient(
             starting: NSColor.white.withAlphaComponent(isDark ? 0.14 : 0.34),
             ending: NSColor.white.withAlphaComponent(0.0)
@@ -741,54 +775,77 @@ private final class AlcoveStagePreviewView: NSView {
         }
 
         // Top mini macOS menu bar
-        let barH: CGFloat = 24
+        let barH: CGFloat = 22
         (isDark ? NSColor.black.withAlphaComponent(0.38) : NSColor.black.withAlphaComponent(0.22)).setFill()
         NSRect(x: 0, y: b.height - barH, width: b.width, height: barH).fill()
 
-        let trigBadge = NSRect(x: b.midX - 12, y: b.height - 20.5, width: 24, height: 17)
+        let trigBadge = NSRect(x: b.midX - 12, y: b.height - 19, width: 24, height: 16)
         NSColor.white.withAlphaComponent(0.22).setFill()
         NSBezierPath(roundedRect: trigBadge, xRadius: 4.5, yRadius: 4.5).fill()
         let barLogo = NicheLogoRenderer.shared.image(
             config: settings.logoConfig,
-            pointSize: NSSize(width: 13, height: 13),
+            pointSize: NSSize(width: 12, height: 12),
             forMenuBar: true,
             forceTintColor: settings.logoColorMode == .monochrome ? .white : nil
         )
-        barLogo.draw(in: NSRect(x: trigBadge.midX - 6.5, y: trigBadge.midY - 6.5, width: 13, height: 13))
+        barLogo.draw(in: NSRect(x: trigBadge.midX - 6, y: trigBadge.midY - 6, width: 12, height: 12))
 
         // Miniature floating panel geometry with protruding upward triangle pointing to `b.midX`
-        let previewItemCount = max(sampleItems.count, 6)
+        let tuckedSamples = snapshot.tuckedItems
+        let mainBarSamples = snapshot.mainBarItems
+        let imeSamples = Array(snapshot.inputSources.prefix(4))
+        let showIME = settings.showInputSourceModule && !imeSamples.isEmpty
+        let showMainBar = settings.showMainBarDrawerInAlcove && !mainBarSamples.isEmpty
+
+        let previewItemCount = max(tuckedSamples.count, 5)
         let previewCols: Int
         let previewRows: Int
+        let allowTwoRows = !(showIME && showMainBar)
         switch settings.gridColumnMode {
-        case .fixed3: previewCols = 3; previewRows = 2
-        case .fixed4: previewCols = 4; previewRows = 2
-        case .fixed5: previewCols = 5; previewRows = 2
+        case .fixed3: previewCols = 3; previewRows = allowTwoRows ? 2 : 1
+        case .fixed4: previewCols = 4; previewRows = allowTwoRows ? 2 : 1
+        case .fixed5: previewCols = 5; previewRows = allowTwoRows ? 2 : 1
         case .singleRow: previewCols = min(max(previewItemCount, 5), 7); previewRows = 1
         case .custom:
             previewCols = min(max(settings.gridColumns, 2), 7)
-            previewRows = previewCols >= 6 ? 1 : 2
+            previewRows = (previewCols >= 6 || !allowTwoRows) ? 1 : 2
         }
 
         let baseStep: CGFloat = {
             switch settings.iconSpacing {
-            case .tight: return 26
-            case .compact: return 30
-            case .standard: return 35
+            case .tight: return 24
+            case .compact: return 28
+            case .standard: return 33
             }
         }()
-        let cellStep: CGFloat = previewCols >= 6 ? min(baseStep, 29) : baseStep
+        let cellStep: CGFloat = previewCols >= 6 ? min(baseStep, 27) : baseStep
         let rowStep: CGFloat = {
             switch settings.iconSpacing {
-            case .tight: return 25
-            case .compact: return 27
-            case .standard: return 30
+            case .tight: return 23
+            case .compact: return 25
+            case .standard: return 28
             }
         }()
-        let panelW: CGFloat = settings.showAppNames ? 204 : min(b.width - 44, max(124, CGFloat(previewCols) * cellStep + 28))
-        let panelH: CGFloat = settings.showAppNames ? 106 : (previewRows == 1 ? 64 : (58 + rowStep + 6))
+
+        let headerH: CGFloat = 24
+        let tuckedListRows = (showIME && showMainBar) ? 2 : (showIME || showMainBar ? 3 : 4)
+        let tuckedContentH: CGFloat = settings.showAppNames
+            ? CGFloat(min(tuckedListRows, max(1, tuckedSamples.count))) * 18 + 4
+            : (CGFloat(previewRows) * rowStep + 4)
+        let imeSectionH: CGFloat = showIME ? 34 : 0
+        let mainBarSectionH: CGFloat = showMainBar ? (settings.showAppNames ? 36 : 42) : 0
+        let footerPad: CGFloat = 8
+
+        let desiredPanelH = headerH + tuckedContentH + imeSectionH + mainBarSectionH + footerPad
         let miniArrowH: CGFloat = 7.5
         let miniArrowW: CGFloat = 17
+        let maxAvailPanelH = b.height - barH - miniArrowH - 12
+        let panelH = min(desiredPanelH, maxAvailPanelH)
+        let minWidthForModules: CGFloat = (showIME || showMainBar) ? 156 : 124
+        let panelW: CGFloat = settings.showAppNames
+            ? 216
+            : min(b.width - 40, max(minWidthForModules, CGFloat(previewCols) * cellStep + 28))
+
         let panelTopY = b.height - barH - 4 - miniArrowH
         let panelRect = NSRect(
             x: (b.width - panelW) / 2,
@@ -943,7 +1000,12 @@ private final class AlcoveStagePreviewView: NSView {
             ctx.restoreGState()
         }
 
-        // 4. Mini header + icons inside body
+        // 4. Mini header + tucked icons + optional Input Method Strip + optional Bottom Menu Bar Section
+        let dividerColor = isDark ? NSColor.white.withAlphaComponent(0.11) : NSColor.black.withAlphaComponent(0.09)
+        let subtleWellColor = isDark ? NSColor.white.withAlphaComponent(0.08) : NSColor.black.withAlphaComponent(0.055)
+        let secInk = textInk.withAlphaComponent(0.62)
+        let padX: CGFloat = 11
+        let innerW = panelRect.width - padX * 2
 
         let headerLogo = NicheLogoRenderer.shared.image(
             config: settings.logoConfig,
@@ -951,44 +1013,217 @@ private final class AlcoveStagePreviewView: NSView {
             forMenuBar: false,
             forceTintColor: settings.logoColorMode == .monochrome ? textInk : nil
         )
-        headerLogo.draw(in: NSRect(x: panelRect.minX + 11, y: panelRect.maxY - 19, width: 11, height: 11))
+        headerLogo.draw(in: NSRect(x: panelRect.minX + padX, y: panelRect.maxY - 18, width: 11, height: 11))
 
         let titleAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
             .foregroundColor: textInk
         ]
-        ("Niche" as NSString).draw(at: NSPoint(x: panelRect.minX + 26, y: panelRect.maxY - 19.5), withAttributes: titleAttrs)
+        ("Niche" as NSString).draw(at: NSPoint(x: panelRect.minX + padX + 15, y: panelRect.maxY - 18.5), withAttributes: titleAttrs)
 
         NicheSettingsChrome.healthyGreen.setFill()
-        NSBezierPath(ovalIn: NSRect(x: panelRect.minX + 58, y: panelRect.maxY - 15.5, width: 4, height: 4)).fill()
+        NSBezierPath(ovalIn: NSRect(x: panelRect.minX + padX + 47, y: panelRect.maxY - 14.5, width: 4, height: 4)).fill()
 
+        var cursorY = panelRect.maxY - headerH
+
+        // 4a. Tucked apps section (real user system icons)
         if settings.showAppNames {
-            let rowCount = min(4, sampleItems.count)
-            var ry = panelRect.maxY - 38
+            let rowCount = min(tuckedListRows, tuckedSamples.count)
             let rowAttrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 9.5, weight: .regular),
+                .font: NSFont.systemFont(ofSize: 9.2, weight: .regular),
                 .foregroundColor: textInk.withAlphaComponent(0.92)
             ]
             for i in 0..<rowCount {
-                let sample = sampleItems[i]
-                drawIcon(sample.colorIcon, in: NSRect(x: panelRect.minX + 11, y: ry, width: 14, height: 14), ink: textInk)
-                (sample.name as NSString).draw(at: NSPoint(x: panelRect.minX + 31, y: ry + 1.5), withAttributes: rowAttrs)
-                ry -= 19
+                cursorY -= 17
+                let sample = tuckedSamples[i]
+                drawIcon(sample.icon, in: NSRect(x: panelRect.minX + padX, y: cursorY + 1, width: 13.5, height: 13.5), ink: textInk)
+                let clipped = truncatedString(sample.name, font: NSFont.systemFont(ofSize: 9.2), maxWidth: innerW - 22)
+                (clipped as NSString).draw(at: NSPoint(x: panelRect.minX + padX + 18, y: cursorY + 2.5), withAttributes: rowAttrs)
+                if settings.showDockBadges, let badge = sample.badge, !badge.isEmpty {
+                    drawMiniBadge(badge, atRightOf: NSRect(x: panelRect.minX + padX, y: cursorY + 2.5, width: innerW, height: 10.5))
+                }
+                cursorY -= 1
             }
+            cursorY -= 3
         } else {
-            let maxCount = min(sampleItems.count, previewCols * previewRows)
+            let maxCount = min(tuckedSamples.count, previewCols * previewRows)
             let totalGridW = CGFloat(previewCols) * cellStep
             let startX = panelRect.minX + (panelRect.width - totalGridW) / 2
-            let topRowY = panelRect.maxY - 50
-            let iconSide: CGFloat = previewCols >= 6 ? 19 : 21
+            let iconSide: CGFloat = previewCols >= 6 ? 18 : 20
             for i in 0..<maxCount {
                 let row = i / previewCols
                 let col = i % previewCols
+                let rowBottomY = cursorY - CGFloat(row + 1) * rowStep
                 let ix = startX + CGFloat(col) * cellStep + (cellStep - iconSide) / 2
-                let iy = topRowY - CGFloat(row) * rowStep + (rowStep - iconSide) / 2
-                drawIcon(sampleItems[i].colorIcon, in: NSRect(x: ix, y: iy, width: iconSide, height: iconSide), ink: textInk)
+                let iy = rowBottomY + (rowStep - iconSide) / 2
+                let iconRect = NSRect(x: ix, y: iy, width: iconSide, height: iconSide)
+                drawIcon(tuckedSamples[i].icon, in: iconRect, ink: textInk)
+                if settings.showDockBadges, let badge = tuckedSamples[i].badge, !badge.isEmpty {
+                    drawMiniGridBadge(badge, on: iconRect)
+                }
+            }
+            cursorY -= CGFloat(previewRows) * rowStep + 4
+        }
+
+        // 4b. Input Method Strip (follows `showInputSourceModule` & `inputSourceIconOnly`, using REAL native IME icons!)
+        if showIME && cursorY - 30 >= panelRect.minY + 4 {
+            dividerColor.setFill()
+            NSRect(x: panelRect.minX + padX, y: cursorY, width: innerW, height: 0.5).fill()
+            cursorY -= 11
+
+            let imeHeaderAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 7.5, weight: .medium),
+                .foregroundColor: secInk
+            ]
+            (L10n.t("系统项 · 输入法", "System · Input Method") as NSString)
+                .draw(at: NSPoint(x: panelRect.minX + padX, y: cursorY), withAttributes: imeHeaderAttrs)
+            cursorY -= 20
+
+            let pillH: CGFloat = 17
+            let pillGap: CGFloat = 4
+            let count = imeSamples.count
+            let pillW = floor((innerW - CGFloat(max(count - 1, 0)) * pillGap) / CGFloat(max(count, 1)))
+            let labelFont = NSFont.systemFont(ofSize: 7.8, weight: .medium)
+            for (idx, src) in imeSamples.enumerated() {
+                let px = panelRect.minX + padX + CGFloat(idx) * (pillW + pillGap)
+                let pRect = NSRect(x: px, y: cursorY, width: pillW, height: pillH)
+                let pillPath = NSBezierPath(roundedRect: pRect, xRadius: 5, yRadius: 5)
+                (src.isSelected ? NSColor.controlAccentColor : subtleWellColor).setFill()
+                pillPath.fill()
+
+                let pillInk: NSColor = src.isSelected ? .white : textInk
+                let isWideGlyph: Bool = {
+                    guard let icon = src.icon, icon.size.height > 0 else { return false }
+                    return (icon.size.width / icon.size.height) > 1.15
+                }()
+                let iconW: CGFloat = isWideGlyph ? 13 : 12
+                let iconH: CGFloat = isWideGlyph ? 9.5 : 12
+
+                if settings.inputSourceIconOnly {
+                    if let icon = src.icon {
+                        let r = NSRect(x: pRect.midX - iconW / 2, y: pRect.midY - iconH / 2, width: iconW, height: iconH)
+                        drawNativePreviewIcon(icon, in: r, tint: pillInk)
+                    } else {
+                        let attrs: [NSAttributedString.Key: Any] = [.font: labelFont, .foregroundColor: pillInk]
+                        let sz = (src.shortBadge as NSString).size(withAttributes: attrs)
+                        (src.shortBadge as NSString).draw(at: NSPoint(x: pRect.midX - sz.width / 2, y: pRect.midY - sz.height / 2), withAttributes: attrs)
+                    }
+                } else {
+                    let hasIcon = src.icon != nil
+                    let textAvail = max(0, pillW - 6 - (hasIcon ? (iconW + 2.5) : 0))
+                    let fitted = textAvail >= 11 ? truncatedString(src.name, font: labelFont, maxWidth: textAvail) : nil
+                    let attrs: [NSAttributedString.Key: Any] = [.font: labelFont, .foregroundColor: pillInk]
+                    if let fitted, !fitted.isEmpty {
+                        let textW = min(textAvail, ceil((fitted as NSString).size(withAttributes: attrs).width))
+                        let textH = ceil((fitted as NSString).size(withAttributes: attrs).height)
+                        let groupW = (hasIcon ? (iconW + 2.5) : 0) + textW
+                        let gx = pRect.midX - groupW / 2
+                        if let icon = src.icon {
+                            drawNativePreviewIcon(icon, in: NSRect(x: gx, y: pRect.midY - iconH / 2, width: iconW, height: iconH), tint: pillInk)
+                        }
+                        let tx = hasIcon ? (gx + iconW + 2.5) : gx
+                        (fitted as NSString).draw(at: NSPoint(x: tx, y: pRect.midY - textH / 2 + 0.5), withAttributes: attrs)
+                    } else if let icon = src.icon {
+                        let r = NSRect(x: pRect.midX - iconW / 2, y: pRect.midY - iconH / 2, width: iconW, height: iconH)
+                        drawNativePreviewIcon(icon, in: r, tint: pillInk)
+                    }
+                }
+            }
+            cursorY -= 4
+        }
+
+        // 4c. Bottom "Shown in Menu Bar" Section (follows `showMainBarDrawerInAlcove`, using REAL user visible app icons!)
+        if showMainBar && cursorY - 26 >= panelRect.minY + 2 {
+            dividerColor.setFill()
+            NSRect(x: panelRect.minX + padX, y: cursorY, width: innerW, height: 0.5).fill()
+            cursorY -= 11
+
+            let barHeaderAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 7.5, weight: .medium),
+                .foregroundColor: secInk
+            ]
+            (L10n.t("▾ 顶栏显示", "▾ Shown in Menu Bar") as NSString)
+                .draw(at: NSPoint(x: panelRect.minX + padX, y: cursorY), withAttributes: barHeaderAttrs)
+
+            if settings.showAppNames {
+                cursorY -= 16
+                let sample = mainBarSamples[0]
+                drawIcon(sample.icon, in: NSRect(x: panelRect.minX + padX, y: cursorY, width: 13, height: 13), ink: textInk)
+                let rowAttrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 8.8, weight: .regular),
+                    .foregroundColor: textInk.withAlphaComponent(0.86)
+                ]
+                let clipped = truncatedString(sample.name, font: NSFont.systemFont(ofSize: 8.8), maxWidth: innerW - 20)
+                (clipped as NSString).draw(at: NSPoint(x: panelRect.minX + padX + 17, y: cursorY + 1.5), withAttributes: rowAttrs)
+            } else {
+                let rowCount = min(mainBarSamples.count, previewCols)
+                let iconSide: CGFloat = previewCols >= 6 ? 16.5 : 18
+                let totalRowW = CGFloat(previewCols) * cellStep
+                let startX = panelRect.minX + (panelRect.width - totalRowW) / 2
+                cursorY -= (iconSide + 4)
+                for i in 0..<rowCount {
+                    let ix = startX + CGFloat(i) * cellStep + (cellStep - iconSide) / 2
+                    drawIcon(mainBarSamples[i].icon, in: NSRect(x: ix, y: cursorY, width: iconSide, height: iconSide), ink: textInk)
+                }
             }
         }
+    }
+
+    private func truncatedString(_ text: String, font: NSFont, maxWidth: CGFloat) -> String {
+        let attrs: [NSAttributedString.Key: Any] = [.font: font]
+        if ceil((text as NSString).size(withAttributes: attrs).width) <= maxWidth {
+            return text
+        }
+        let chars = Array(text)
+        for len in stride(from: chars.count - 1, through: 1, by: -1) {
+            let cand = String(chars[0..<len]) + "…"
+            if ceil((cand as NSString).size(withAttributes: attrs).width) <= maxWidth {
+                return cand
+            }
+        }
+        return String(text.prefix(1))
+    }
+
+    private func drawNativePreviewIcon(_ img: NSImage, in rect: NSRect, tint: NSColor) {
+        if img.isTemplate {
+            let tinted = NSImage(size: rect.size, flipped: false) { r in
+                img.draw(in: r)
+                tint.set()
+                r.fill(using: .sourceAtop)
+                return true
+            }
+            tinted.draw(in: rect)
+        } else {
+            img.draw(in: rect)
+        }
+    }
+
+    private func drawMiniGridBadge(_ text: String, on iconRect: NSRect) {
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 6.5, weight: .bold),
+            .foregroundColor: NSColor.white
+        ]
+        let sz = (text as NSString).size(withAttributes: attrs)
+        let h: CGFloat = 9
+        let w = max(h, ceil(sz.width) + 4)
+        let r = NSRect(x: iconRect.maxX - w * 0.65, y: iconRect.maxY - h * 0.72, width: w, height: h)
+        NSColor.systemRed.setFill()
+        NSBezierPath(roundedRect: r, xRadius: h / 2, yRadius: h / 2).fill()
+        (text as NSString).draw(at: NSPoint(x: r.midX - sz.width / 2, y: r.midY - sz.height / 2 + 0.3), withAttributes: attrs)
+    }
+
+    private func drawMiniBadge(_ text: String, atRightOf rowRect: NSRect) {
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 6.5, weight: .bold),
+            .foregroundColor: NSColor.white
+        ]
+        let sz = (text as NSString).size(withAttributes: attrs)
+        let h: CGFloat = 9.5
+        let w = max(h, ceil(sz.width) + 4.5)
+        let r = NSRect(x: rowRect.maxX - w, y: rowRect.midY - h / 2, width: w, height: h)
+        NSColor.systemRed.setFill()
+        NSBezierPath(roundedRect: r, xRadius: h / 2, yRadius: h / 2).fill()
+        (text as NSString).draw(at: NSPoint(x: r.midX - sz.width / 2, y: r.midY - sz.height / 2 + 0.3), withAttributes: attrs)
     }
 
     private func drawIcon(_ img: NSImage, in rect: NSRect, ink: NSColor) {
@@ -1214,6 +1449,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     public var onWindowClosed: (() -> Void)?
     public var onLaunchAtLoginToggled: ((Bool) -> Void)?
     public var onPresentUpdateConfirmation: (() -> Void)?
+    public var onPresentChangelog: (() -> Void)?
 
     private var activePane: SettingsPaneID = .general
     private var isLogoPickerExpanded: Bool = false
@@ -1234,7 +1470,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     private var groupDataSource: GroupTableBridge?
     private weak var pauseHidingSwitch: NSSwitch?
     private var ignoreBridge: IgnoreTransferBridge?
-    private var lastPermissionSnapshot: (ax: Bool, fda: Bool, sr: Bool, ua: Bool)?
+    private var lastPermissionSnapshot: (ax: Bool, fda: Bool, ua: Bool)?
     private var updateRowDetailLabel: NSTextField?
     private var updateDownloadProgressBar: NSProgressIndicator?
     private var updateDownloadByteLabel: NSTextField?
@@ -1309,25 +1545,19 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     public func windowDidBecomeKey(_ notification: Notification) {
         switch activePane {
         case .appearance:
-            alcovePreview?.update(from: store.settings)
+            alcovePreview?.update(from: store.settings, snapshot: makeAlcovePreviewSnapshot())
         case .organize:
             pauseHidingSwitch?.state = engine.isHidingPaused ? .on : .off
             groupTable?.reloadData()
         case .ignore:
             ignoreBridge?.reload()
         case .permissions:
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                let sr = await LiveIconCapture.verifyScreenRecordingLive(allowScreenCaptureKitProbe: false)
-                self.engine.protectionOverrideHider.invalidateAccessCache()
-                let ua = self.engine.protectionOverrideHider.hasWriteAccess
-                let snap = (AXDiscoveryService.isAccessibilityTrusted, self.engine.nativeHider.hasAccess, sr, ua)
-                if self.activePane == .permissions {
-                    let changed = self.lastPermissionSnapshot.map { $0 != snap } ?? true
-                    if changed {
-                        self.selectPane(.permissions, animated: false)
-                    }
-                }
+            engine.protectionOverrideHider.invalidateAccessCache()
+            let ua = engine.protectionOverrideHider.hasWriteAccess
+            let snap = (AXDiscoveryService.isAccessibilityTrusted, engine.nativeHider.hasAccess, ua)
+            let changed = lastPermissionSnapshot.map { $0 != snap } ?? true
+            if changed {
+                selectPane(.permissions, animated: false)
             }
         default:
             break
@@ -1480,7 +1710,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             || abs(currentFrame.width - targetFrame.width) > 0.5
             || abs(currentFrame.origin.y - targetFrame.origin.y) > 0.5
         if frameChanged {
-            if animated {
+            if animated && !store.settings.reduceMotion {
                 NSAnimationContext.runAnimationGroup({ ctx in
                     ctx.duration = 0.18
                     ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -1524,6 +1754,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 hideLiveActivity: s.hideProtectionOverrideLiveActivity,
                 hideFallbackIcon: s.hideProtectionOverrideFallbackIcon,
                 liveActivityCount: detectedLACount,
+                showUnreadDot: s.showDockBadges && s.showTriggerBadgeDot,
                 frame: NSRect(x: 0, y: 0, width: cardW, height: 64)
             )
             menuBarPreview = banner
@@ -1849,6 +2080,91 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         return canvas
     }
 
+    /// Builds a real-asset preview snapshot directly from the user's live macOS environment
+    /// (actual tucked apps, actual visible menu bar apps, and actual system Input Methods — never redrawn).
+    private func makeAlcovePreviewSnapshot() -> AlcovePreviewSnapshot {
+        if engine.items.isEmpty {
+            engine.refresh(forceFullScan: false)
+        }
+        engine.inputSources.refresh()
+
+        let grouped = store.groupedLiveItems(from: engine.items, bundleAliases: engine.bundleAliasMap())
+        let liveTucked = grouped.flatMap(\.items)
+        let liveVisible = engine.items.filter { !$0.isInHiddenZone && $0.isManageableItem }
+
+        func realInstalledSystemFallbackApps() -> [AlcovePreviewSnapshot.AppAsset] {
+            let paths = [
+                "/System/Library/CoreServices/Finder.app",
+                "/System/Applications/System Settings.app",
+                "/Applications/Safari.app",
+                "/System/Applications/Notes.app",
+                "/System/Applications/Calendar.app",
+                "/System/Applications/Mail.app",
+                "/System/Applications/Music.app",
+                "/System/Applications/Photos.app"
+            ]
+            return paths.compactMap { path in
+                guard FileManager.default.fileExists(atPath: path) else { return nil }
+                let raw = FileManager.default.displayName(atPath: path)
+                let clean = raw.hasSuffix(".app") ? String(raw.dropLast(4)) : raw
+                let icon = NSWorkspace.shared.icon(forFile: path)
+                return AlcovePreviewSnapshot.AppAsset(name: clean, icon: icon, badge: nil)
+            }
+        }
+
+        let systemFallbacks = realInstalledSystemFallbackApps()
+
+        var tuckedAssets: [AlcovePreviewSnapshot.AppAsset] = liveTucked.prefix(10).enumerated().map { idx, item in
+            let liveBadge = engine.badgeText(for: item)
+            let previewBadge = liveBadge ?? (idx == 0 ? "2" : nil)
+            return AlcovePreviewSnapshot.AppAsset(
+                name: item.displayLabel,
+                icon: engine.iconCapture.icon(for: item),
+                badge: previewBadge
+            )
+        }
+        if tuckedAssets.isEmpty {
+            tuckedAssets = liveVisible.prefix(6).enumerated().map { idx, item in
+                AlcovePreviewSnapshot.AppAsset(
+                    name: item.displayLabel,
+                    icon: engine.iconCapture.icon(for: item),
+                    badge: idx == 0 ? "2" : nil
+                )
+            }
+        }
+        if tuckedAssets.isEmpty {
+            tuckedAssets = Array(systemFallbacks.prefix(6)).enumerated().map { idx, asset in
+                AlcovePreviewSnapshot.AppAsset(name: asset.name, icon: asset.icon, badge: idx == 0 ? "2" : nil)
+            }
+        }
+
+        var mainBarAssets: [AlcovePreviewSnapshot.AppAsset] = liveVisible.prefix(7).map { item in
+            AlcovePreviewSnapshot.AppAsset(
+                name: item.displayLabel,
+                icon: engine.iconCapture.icon(for: item),
+                badge: nil
+            )
+        }
+        if mainBarAssets.isEmpty {
+            mainBarAssets = Array(systemFallbacks.suffix(4))
+        }
+
+        let inputAssets: [AlcovePreviewSnapshot.InputAsset] = engine.inputSources.sources.prefix(4).map { src in
+            AlcovePreviewSnapshot.InputAsset(
+                name: src.localizedName,
+                shortBadge: src.shortBadge,
+                isSelected: src.isSelected,
+                icon: engine.inputSources.nativeIcon(forSourceID: src.id, preferAppIcon: true, pointSize: 20)
+            )
+        }
+
+        return AlcovePreviewSnapshot(
+            tuckedItems: tuckedAssets,
+            mainBarItems: mainBarAssets,
+            inputSources: inputAssets
+        )
+    }
+
     // MARK: - Tab 2: Appearance (Integrated Live Protruding-Arrow Stage + Clean Inset Cards)
 
     private func buildAppearancePane() -> NSView {
@@ -1856,12 +2172,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         let s = store.settings
         var y = NicheSettingsChrome.topPadding
 
-        let liveSamples = engine.items
-            .filter { $0.isManageableItem }
-            .prefix(8)
-            .map { ($0.displayLabel, engine.iconCapture.icon(for: $0)) }
+        let snapshot = makeAlcovePreviewSnapshot()
 
-        // Section 1: Floating Alcove (Live protruding-arrow stage + material + rim + shadow)
+        // Section 1: Floating Alcove (Live protruding-arrow stage + material + rim + shadow + reduce motion)
         y = addSection(
             title: L10n.t("Niche 面板", "Floating Panel"),
             trailing: nil,
@@ -1871,14 +2184,15 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         ) { card, cardW in
             var cy: CGFloat = 0
 
+            let stageH: CGFloat = 202
             let stage = AlcoveStagePreviewView(
                 settings: s,
-                sampleItems: liveSamples,
-                frame: NSRect(x: 0, y: 0, width: cardW, height: 156)
+                snapshot: snapshot,
+                frame: NSRect(x: 0, y: 0, width: cardW, height: stageH)
             )
             alcovePreview = stage
             card.addSubview(stage)
-            cy += 156
+            cy += stageH
 
             let stageSep = InsetDividerView(frame: NSRect(x: 0, y: cy, width: cardW, height: 0.5))
             card.addSubview(stageSep)
@@ -1941,6 +2255,19 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 title: L10n.t("柔和阴影", "Soft Shadow"),
                 detail: L10n.t("贴合外廓的悬浮阴影（与边框互斥）", "Soft shadow (exclusive with border)"),
                 control: shadowSwitch,
+                into: card,
+                cardW: cardW,
+                y: cy
+            )
+
+            cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+
+            let reduceMotionSwitch = makeSwitch(isOn: s.reduceMotion, action: #selector(toggleReduceMotion(_:)))
+            cy = appendStandardRow(
+                symbol: "hare",
+                title: L10n.t("减少动画", "Reduce Motion"),
+                detail: L10n.t("关闭弹出与拖拽补间动画，零延迟响应并减少绘制开销", "Disables panel & drag transitions for instant response"),
+                control: reduceMotionSwitch,
                 into: card,
                 cardW: cardW,
                 y: cy
@@ -2449,13 +2776,14 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
         let axOK = AXDiscoveryService.isAccessibilityTrusted
         let fdaOK = engine.nativeHider.hasAccess
-        let srOK = LiveIconCapture.hasScreenRecordingPermission
         let uaSupported = ProtectionOverrideHider.isSupportedOnCurrentOS
         let uaOK = uaSupported && engine.protectionOverrideHider.hasWriteAccess
-        lastPermissionSnapshot = (axOK, fdaOK, srOK, uaOK)
+        let uaRequired = uaSupported && store.settings.hideProtectionOverrideLiveActivity
+        lastPermissionSnapshot = (axOK, fdaOK, uaOK)
 
-        // Top FanBar-style Status Summary Card
-        let coreReady = axOK && fdaOK
+        // Top FanBar-style Status Summary Card (feature-bound: optional Live Activity only counts when enabled!)
+        let nativeReady = !engine.backend.usesNativePerAppHiding || fdaOK
+        let coreReady = axOK && nativeReady && (!uaRequired || uaOK)
         let summaryCard = InsetSettingsCard(frame: NSRect(x: NicheSettingsChrome.horizontalPadding, y: y, width: NicheSettingsChrome.cardWidth, height: 66))
         let iconSym = NSImageView(frame: NSRect(x: 16, y: 19, width: 26, height: 26))
         let badgeTint = coreReady ? NicheSettingsChrome.healthyGreen : NicheSettingsChrome.warningAmber
@@ -2468,7 +2796,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         summaryCard.addSubview(iconSym)
 
         let sumTitle = NSTextField(labelWithString: coreReady
-            ? L10n.t("核心权限已就绪", "Core Permissions Ready")
+            ? L10n.t("所需权限均已就绪", "Active Permissions Ready")
             : L10n.t("需要授权以启用完整能力", "Permissions Needed"))
         sumTitle.font = NSFont.systemFont(ofSize: 14, weight: .semibold)
         sumTitle.textColor = .labelColor
@@ -2476,8 +2804,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         summaryCard.addSubview(sumTitle)
 
         let sumDetail = NSTextField(labelWithString: coreReady
-            ? L10n.t("辅助功能与单文件原生隐藏均已生效。", "Accessibility and single-file hiding are active.")
-            : L10n.t("开启「辅助功能」并授权单个配置文件即可启用核心能力。", "Grant Accessibility and 1 config file below (no Full Disk Access)."))
+            ? L10n.t("当前已开启功能对应的系统权限均已生效。", "All permissions for your enabled features are active.")
+            : L10n.t("开启「辅助功能」并完成下方绑定权限授权即可生效。", "Grant Accessibility and any enabled feature permissions below."))
         sumDetail.font = NSFont.systemFont(ofSize: 12, weight: .regular)
         sumDetail.textColor = .secondaryLabelColor
         sumDetail.lineBreakMode = .byTruncatingTail
@@ -2487,19 +2815,19 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         canvas.addSubview(summaryCard)
         y += summaryCard.frame.height + NicheSettingsChrome.sectionSpacing
 
-        // Section 1: System Permissions
+        // Section 1: System Permissions (Screen Recording removed — no longer used)
         let accessMethod = engine.nativeHider.accessMethod
         y = addSection(
             title: L10n.t("系统权限", "System Permissions"),
             trailing: nil,
-            footer: (!axOK || !srOK)
+            footer: !axOK
                 ? L10n.t(
-                    "本地自签名版本更新后若开关未生效可点「重置」。可在「常规 → 菜单栏」按需隐藏实时活动胶囊。",
-                    "Click Reset if a toggle appears on yet inactive after updating an ad-hoc build. Toggle Live Activity hiding in General → Menu Bar."
+                    "本地自签名版本更新后若开关未生效可点「重置」。可选功能的权限仅在对应开关开启后才需授权。",
+                    "Click Reset if Accessibility appears on yet inactive after updating. Optional feature permissions are only needed when enabled."
                 )
                 : L10n.t(
-                    "按住 Option (⌥) 启动可安全恢复全部图标；可在「常规 → 菜单栏」按需隐藏实时活动胶囊。",
-                    "Hold Option (⌥) at launch to restore all icons. Toggle Live Activity hiding in General → Menu Bar."
+                    "可选功能（如隐藏实时活动胶囊）关闭时不提示授权；按住 Option (⌥) 启动可安全恢复全部图标。",
+                    "Optional features stay silent when disabled. Hold Option (⌥) at launch to restore all hidden icons."
                 ),
             to: canvas,
             y: y
@@ -2512,7 +2840,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             cy = appendStandardRow(
                 symbol: "figure.arms.open",
                 title: L10n.t("辅助功能", "Accessibility"),
-                detail: L10n.t("图标识别、静默点击与未读角标", "Discovery, quiet clicks & badges"),
+                detail: L10n.t("图标识别、⌘ 拖动收纳、静默点击与未读角标", "Discovery, ⌘-drag tucking, quiet clicks & badges"),
                 control: makeStatusControlGroup(
                     statusText: axOK ? L10n.t("已授权", "Granted") : L10n.t("需授权", "Required"),
                     healthy: axOK,
@@ -2548,27 +2876,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 detail: nativeDetail,
                 control: makeStatusControlGroup(
                     statusText: nativeStatusText,
-                    healthy: fdaOK,
+                    healthy: fdaOK || !engine.backend.usesNativePerAppHiding,
                     buttons: fdaButtons
-                ),
-                into: card,
-                cardW: cardW,
-                y: cy
-            )
-
-            cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
-
-            let srButtons: [(String, String?, Selector)] = srOK
-                ? [(L10n.t("设置", "Settings"), "gearshape", #selector(openSRSettings))]
-                : [(L10n.t("检测", "Check"), "arrow.clockwise", #selector(verifyOrOpenSRSettings)), (L10n.t("重置", "Reset"), "arrow.counterclockwise", #selector(repairStaleSRPermissionClicked))]
-            cy = appendStandardRow(
-                symbol: "record.circle",
-                title: L10n.t("屏幕录制", "Screen Recording"),
-                detail: L10n.t("用于 ⌘ 拖动收纳与清透文字对比", "For ⌘-drag tucking & glass contrast"),
-                control: makeStatusControlGroup(
-                    statusText: srOK ? L10n.t("已授权", "Granted") : L10n.t("未生效", "Inactive"),
-                    healthy: srOK,
-                    buttons: srButtons
                 ),
                 into: card,
                 cardW: cardW,
@@ -2580,19 +2889,29 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 let uaMethod = engine.protectionOverrideHider.accessMethod
                 let uaDetail: String
                 let uaStatusText: String
+                let uaHealthy: Bool
                 let uaButtons: [(String, String?, Selector)]
                 switch uaMethod {
                 case .securityScopedBookmark:
-                    uaDetail = L10n.t("已单文件授权，隐藏蓝色实时活动胶囊", "Single-file access granted for Live Activity")
+                    uaDetail = L10n.t("已单文件授权，绑定「隐藏实时活动胶囊」", "Single-file access for Hide Live Activity")
                     uaStatusText = L10n.t("单文件就绪", "File Ready")
+                    uaHealthy = true
                     uaButtons = [(L10n.t("重选…", "Re-select…"), "doc", #selector(requestUniversalAccessPlistAccess))]
                 case .fullDiskAccess:
                     uaDetail = L10n.t("已通过磁盘访问就绪，可改用单文件", "Ready via Full Disk Access (or single file)")
                     uaStatusText = L10n.t("已就绪", "Ready")
+                    uaHealthy = true
                     uaButtons = [(L10n.t("单文件…", "Use File…"), "doc", #selector(requestUniversalAccessPlistAccess))]
                 case .none:
-                    uaDetail = L10n.t("按需单文件授权，隐藏蓝色胶囊", "Optional grant to hide blue pill")
-                    uaStatusText = L10n.t("按需开启", "Optional")
+                    if uaRequired {
+                        uaDetail = L10n.t("已开启隐藏胶囊，请授权配置文件使其生效", "Enabled — grant config file to activate")
+                        uaStatusText = L10n.t("需授权", "Required")
+                        uaHealthy = false
+                    } else {
+                        uaDetail = L10n.t("功能未开启，不影响正常使用（按需授权）", "Feature off — grant only if you enable it")
+                        uaStatusText = L10n.t("未开启", "Optional")
+                        uaHealthy = true
+                    }
                     uaButtons = [(L10n.t("授权…", "Select…"), "doc.badge.plus", #selector(requestUniversalAccessPlistAccess))]
                 }
                 cy = appendStandardRow(
@@ -2601,7 +2920,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                     detail: uaDetail,
                     control: makeStatusControlGroup(
                         statusText: uaStatusText,
-                        healthy: uaOK,
+                        healthy: uaHealthy,
                         buttons: uaButtons
                     ),
                     into: card,
@@ -2729,6 +3048,38 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 title: L10n.t("自动检查更新", "Automatic Update Checks"),
                 detail: L10n.t("定期检查 GitHub 新版本并提示，下载前等待确认", "Checks GitHub Releases and notifies before downloading"),
                 control: autoSwitch,
+                into: card,
+                cardW: cardW,
+                y: cy
+            )
+
+            cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+
+            let sources = UpdateDownloadSource.allCases
+            let sourceSeg = makeSegmented(
+                labels: sources.map(\.displayName),
+                selected: sources.firstIndex(of: s.updateDownloadSource) ?? 0,
+                width: L10n.isChinese ? 236 : 244,
+                action: #selector(updateDownloadSourceChanged(_:))
+            )
+            cy = appendStandardRow(
+                symbol: "bolt.horizontal.circle",
+                title: L10n.t("下载加速通道", "Download Channel"),
+                detail: L10n.t("国内镜像失败自动回退 GitHub，全程 SHA-256 校验", "Auto-fails over to GitHub with strict SHA-256 checks"),
+                control: sourceSeg,
+                into: card,
+                cardW: cardW,
+                y: cy
+            )
+
+            cy = appendInsetDivider(into: card, cardW: cardW, y: cy)
+
+            let changelogBtn = makeIconButton(L10n.t("查看日志", "View Log"), symbol: "clock.arrow.circlepath", height: 28, minWidth: 86, action: #selector(openChangelogClicked))
+            cy = appendStandardRow(
+                symbol: "text.book.closed",
+                title: L10n.t("历史更新日志", "Release History"),
+                detail: L10n.t("查看 v\(ver) 及历代版本的完整变更记录", "Browse what changed in v\(ver) and earlier releases"),
+                control: changelogBtn,
                 into: card,
                 cardW: cardW,
                 y: cy
@@ -3010,10 +3361,11 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
         case .downloading(let release, let progress, _, _):
             let pct = Int((progress * 100.0).rounded())
+            let channel = updater.activeDownloadChannelDescription
             let btn = makeIconButton(L10n.t("取消", "Cancel"), symbol: "xmark", height: 28, minWidth: 68, action: #selector(cancelUpdateDownloadClicked))
             return (
                 L10n.t("正在下载 \(release.tagName)", "Downloading \(release.tagName)"),
-                L10n.t("正在下载安装包… \(pct)%", "Downloading update package… \(pct)%"),
+                L10n.t("正通过\(channel)下载… \(pct)%", "Downloading via \(channel)… \(pct)%"),
                 btn
             )
 
@@ -3072,8 +3424,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
            newKind == lastRenderedUpdateKind,
            let bar = updateDownloadProgressBar {
             let pct = Int((progress * 100.0).rounded())
+            let channel = updater.activeDownloadChannelDescription
             bar.doubleValue = progress
-            updateRowDetailLabel?.stringValue = L10n.t("正在下载安装包… \(pct)%", "Downloading update package… \(pct)%")
+            updateRowDetailLabel?.stringValue = L10n.t("正通过\(channel)下载… \(pct)%", "Downloading via \(channel)… \(pct)%")
             updateDownloadByteLabel?.stringValue = formatDownloadBytes(received: received, total: total)
             return
         }
@@ -3791,6 +4144,13 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         onSettingsChanged?()
     }
 
+    @objc private func toggleReduceMotion(_ sender: NSSwitch) {
+        var s = store.settings
+        s.reduceMotion = sender.state == .on
+        store.settings = s
+        onSettingsChanged?()
+    }
+
     @objc private func toggleCompactSettingsUI(_ sender: NSSwitch) {
         var s = store.settings
         s.compactSettingsUI = sender.state == .on
@@ -3879,6 +4239,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         s.showDockBadges = sender.state == .on
         store.settings = s
         engine.applyBadgeSettings()
+        menuBarPreview?.showUnreadDot = s.showDockBadges && s.showTriggerBadgeDot
         selectPane(.general, animated: true)
         onSettingsChanged?()
     }
@@ -3888,6 +4249,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         s.showTriggerBadgeDot = sender.state == .on
         store.settings = s
         engine.applyBadgeSettings()
+        menuBarPreview?.showUnreadDot = s.showDockBadges && s.showTriggerBadgeDot
         onSettingsChanged?()
     }
 
@@ -3989,6 +4351,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         var s = store.settings
         s.inputSourceIconOnly = sender.state == .on
         store.settings = s
+        alcovePreview?.update(from: s)
         onSettingsChanged?()
     }
 
@@ -3999,6 +4362,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         if s.showMainBarDrawerInAlcove {
             engine.refresh(forceFullScan: true)
         }
+        alcovePreview?.update(from: s, snapshot: makeAlcovePreviewSnapshot())
         onSettingsChanged?()
     }
 
@@ -4128,48 +4492,6 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         NativeControlCenterHider.openFullDiskAccessSettings()
     }
 
-    @objc private func openSRSettings() {
-        LiveIconCapture.openScreenRecordingSettings()
-    }
-
-    @objc private func verifyOrOpenSRSettings() {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let granted = await LiveIconCapture.verifyScreenRecordingLive(allowScreenCaptureKitProbe: true)
-            if granted {
-                if self.activePane == .permissions {
-                    self.selectPane(.permissions, animated: false)
-                }
-            } else {
-                LiveIconCapture.requestScreenRecordingPermission()
-                LiveIconCapture.openScreenRecordingSettings()
-            }
-        }
-    }
-
-    @objc private func repairStaleSRPermissionClicked() {
-        let alert = NSAlert()
-        alert.messageText = L10n.t("重置 Niche 的「屏幕录制」旧授权记录？", "Reset Niche's Stale Screen Recording Entry?")
-        alert.informativeText = L10n.t(
-            "本地签名版本更新后，macOS 可能仍显示旧开关为开启状态，却未对新版本放行。点击重置后仅会清除 Niche 自己的旧记录，随后由系统重新向你确认授权。",
-            "After updating an ad-hoc signed build, macOS may keep the old toggle on without authorizing the new binary. Resetting clears only Niche's old entry so macOS can prompt again."
-        )
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: L10n.t("重置并重新授权", "Reset & Re-authorize"))
-        alert.addButton(withTitle: L10n.t("取消", "Cancel"))
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            _ = await LiveIconCapture.resetStaleScreenRecordingEntry()
-            LiveIconCapture.requestScreenRecordingPermission()
-            LiveIconCapture.openScreenRecordingSettings()
-            if self.activePane == .permissions {
-                self.selectPane(.permissions, animated: false)
-            }
-        }
-    }
-
     @objc private func revealConfigInFinder() {
         NSWorkspace.shared.activateFileViewerSelecting([store.storageURL])
     }
@@ -4180,6 +4502,19 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         store.settings = s
         updater.applyAutoUpdateSetting(s.autoUpdateEnabled)
         onSettingsChanged?()
+    }
+
+    @objc private func updateDownloadSourceChanged(_ sender: NSSegmentedControl) {
+        let sources = UpdateDownloadSource.allCases
+        guard sender.selectedSegment >= 0, sender.selectedSegment < sources.count else { return }
+        var s = store.settings
+        s.updateDownloadSource = sources[sender.selectedSegment]
+        store.settings = s
+        onSettingsChanged?()
+    }
+
+    @objc private func openChangelogClicked() {
+        onPresentChangelog?()
     }
 
     @objc private func checkForUpdatesClicked() {

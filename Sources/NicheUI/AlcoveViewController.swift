@@ -752,10 +752,15 @@ private final class DragGhostWindow: NSPanel {
         contentView = container
     }
 
-    func show(icon: NSImage, at screenPoint: CGPoint) {
+    func show(icon: NSImage, at screenPoint: CGPoint, reduceMotion: Bool = false) {
         imageView.image = icon
         imageView.contentTintColor = icon.isTemplate ? NSColor.labelColor.withAlphaComponent(0.95) : nil
         move(to: screenPoint)
+        if reduceMotion {
+            alphaValue = 0.94
+            orderFrontRegardless()
+            return
+        }
         alphaValue = 0.0
         orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { ctx in
@@ -768,7 +773,12 @@ private final class DragGhostWindow: NSPanel {
         setFrameOrigin(CGPoint(x: screenPoint.x - 19, y: screenPoint.y - 19))
     }
 
-    func dismiss() {
+    func dismiss(reduceMotion: Bool = false) {
+        if reduceMotion {
+            alphaValue = 0.0
+            orderOut(nil)
+            return
+        }
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.10
             self.animator().alphaValue = 0.0
@@ -1533,7 +1543,9 @@ public final class AlcoveViewController: NSViewController {
     private let bottomReleaseBanner = NSView()
     private let bottomReleaseLabel = NSTextField(labelWithString: "")
 
-    // Compact 1-click macOS 27 native permission callout (auto-hides once granted)
+    private var activePermissionNotice: PanelPermissionNotice?
+
+    // Compact 1-click permission callout (auto-hides once granted; optional features prompt only when enabled)
     private let permCallout = NSView()
     private let permCalloutLabel = NSTextField(labelWithString: "")
     private let permCalloutButton = NSButton()
@@ -1666,7 +1678,7 @@ public final class AlcoveViewController: NSViewController {
     public func cancelInternalDrag() {
         guard let session = activeDragSession else { return }
         activeDragSession = nil
-        dragGhost.dismiss()
+        dragGhost.dismiss(reduceMotion: store.settings.reduceMotion)
         session.tile.cancelTracking()
         isInternalReleaseActive = false
         isReleaseTargeted = false
@@ -1709,14 +1721,14 @@ public final class AlcoveViewController: NSViewController {
             if topBarPreviewGroupID != hit.group.groupID || topBarPreviewIndex != hit.slotIndex {
                 topBarPreviewGroupID = hit.group.groupID
                 topBarPreviewIndex = hit.slotIndex
-                applyLivePreviewAcrossGroups(excluding: nil, targetGroupID: hit.group.groupID, targetIndex: hit.slotIndex, animated: true)
+                applyLivePreviewAcrossGroups(excluding: nil, targetGroupID: hit.group.groupID, targetIndex: hit.slotIndex, animated: !store.settings.reduceMotion)
             }
         } else {
             highlightGroup(nil)
             if topBarPreviewGroupID != nil || topBarPreviewIndex != nil {
                 topBarPreviewGroupID = nil
                 topBarPreviewIndex = nil
-                applyLivePreviewAcrossGroups(excluding: nil, targetGroupID: nil, targetIndex: nil, animated: true)
+                applyLivePreviewAcrossGroups(excluding: nil, targetGroupID: nil, targetIndex: nil, animated: !store.settings.reduceMotion)
             }
         }
         let overPanel = (view.window as? AlcovePanel)?.visibleGlassFrameInScreen.insetBy(dx: -16, dy: -16).contains(screenPoint) ?? false
@@ -2013,8 +2025,9 @@ public final class AlcoveViewController: NSViewController {
         case .custom: cols = min(max(settings.gridColumns, 2), min(12, maxColsOnScreen))
         }
 
-        let needsAX = !AXDiscoveryService.isAccessibilityTrusted
-        let needsPerm = needsAX || engine.needsNativeHidingPermission
+        let permissionNotice = engine.activePermissionNotice
+        activePermissionNotice = permissionNotice
+        let needsPerm = (permissionNotice != nil)
         let isPaused = engine.isHidingPaused
         let showTopDrop = (topBarDropTargetItem != nil)
         let showPermCallout = needsPerm && !showTopDrop
@@ -2102,9 +2115,7 @@ public final class AlcoveViewController: NSViewController {
             topOffset += 34
         }
 
-        permCalloutLabel.stringValue = needsAX
-            ? L10n.t("点击图标需辅助功能权限", "Accessibility required for clicks")
-            : L10n.t("隐藏图标需选择配置文件授权", "Select preferences file for Native Hide")
+        permCalloutLabel.stringValue = permissionNotice?.bannerText ?? ""
         permCalloutButton.title = L10n.t("授权", "Grant")
         permCallout.isHidden = !showPermCallout
         if showPermCallout {
@@ -2665,7 +2676,7 @@ public final class AlcoveViewController: NSViewController {
     private func beginInternalDrag(_ tile: NicheItemTileView, at screenPoint: CGPoint) {
         onInternalDragStateChanged?(true)
         let icon = engine.iconCapture.icon(for: tile.item)
-        dragGhost.show(icon: icon, at: screenPoint)
+        dragGhost.show(icon: icon, at: screenPoint, reduceMotion: store.settings.reduceMotion)
 
         // Hide the dragged tile in place while keeping it in the view hierarchy so AppKit
         // continues delivering mouseDragged/mouseUp events — the dashed placeholder now marks the slot!
@@ -2699,10 +2710,14 @@ public final class AlcoveViewController: NSViewController {
             footerStatusLabel.isHidden = true
             footerMemoryLabel.isHidden = true
             bottomReleaseBanner.isHidden = false
-            bottomReleaseBanner.alphaValue = 0.0
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.12
-                self.bottomReleaseBanner.animator().alphaValue = 1.0
+            if store.settings.reduceMotion {
+                bottomReleaseBanner.alphaValue = 1.0
+            } else {
+                bottomReleaseBanner.alphaValue = 0.0
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.12
+                    self.bottomReleaseBanner.animator().alphaValue = 1.0
+                }
             }
             applyLiveZonePreview(initialZone, excluding: tile, animated: false)
         } else {
@@ -2742,6 +2757,12 @@ public final class AlcoveViewController: NSViewController {
                 highlightGroup(hit.group.groupID)
                 highlightTile(nil)
                 nextZone = .group(hit.group.groupID, hit.slotIndex)
+            } else if case .group(let prevGid, _) = session.targetZone,
+                      isPointInsideScrollViewport(screenPoint) {
+                // Keep the current group slot steady while crossing a thin inter-group divider so drag never flickers back!
+                highlightGroup(prevGid)
+                highlightTile(nil)
+                nextZone = session.targetZone
             } else {
                 highlightGroup(nil)
                 highlightTile(nil)
@@ -2777,13 +2798,20 @@ public final class AlcoveViewController: NSViewController {
         session.targetZone = nextZone
         if session.lastAppliedZone != nextZone {
             session.lastAppliedZone = nextZone
-            applyLiveZonePreview(nextZone, excluding: tile, animated: true)
+            applyLiveZonePreview(nextZone, excluding: tile, animated: !store.settings.reduceMotion)
         }
         activeDragSession = session
     }
 
+    private func isPointInsideScrollViewport(_ screenPoint: CGPoint) -> Bool {
+        guard let win = view.window else { return false }
+        let winPt = win.convertPoint(fromScreen: screenPoint)
+        let scrollLocal = scrollView.convert(winPt, from: nil)
+        return scrollView.bounds.insetBy(dx: -12, dy: -6).contains(scrollLocal)
+    }
+
     private func endInternalDrag(_ tile: NicheItemTileView, at screenPoint: CGPoint) {
-        dragGhost.dismiss()
+        dragGhost.dismiss(reduceMotion: store.settings.reduceMotion)
         let session = activeDragSession
         activeDragSession = nil
         tile.alphaValue = 1.0
@@ -2858,7 +2886,8 @@ public final class AlcoveViewController: NSViewController {
                     toGroupID: targetGroupID,
                     before: beforeKey,
                     removingAliases: itemAliases,
-                    beforeAliases: beforeAliases
+                    beforeAliases: beforeAliases,
+                    liveOrderInTargetGroup: otherLiveKeys
                 )
                 engine.setStatus(L10n.t("已调整 Niche 排序", "Updated Niche order"))
                 reloadData()
@@ -3246,13 +3275,21 @@ public final class AlcoveViewController: NSViewController {
     }
 
     @objc private func handleNativePermGrantClicked() {
-        if !AXDiscoveryService.isAccessibilityTrusted {
+        switch activePermissionNotice ?? engine.activePermissionNotice {
+        case .accessibility:
             AXDiscoveryService.openAccessibilitySettings()
             onRequestDismiss?()
-            return
-        }
-        if engine.nativeHider.requestScopedFileAccessViaOpenPanel() {
-            engine.reconcileOnLaunch()
+        case .nativeHide:
+            if engine.nativeHider.requestScopedFileAccessViaOpenPanel() {
+                engine.reconcileOnLaunch()
+                reloadData()
+            }
+        case .liveActivityConfig:
+            if engine.protectionOverrideHider.requestUniversalAccessFilePermission() {
+                engine.applyProtectionOverrideSettings()
+                reloadData()
+            }
+        case nil:
             reloadData()
         }
     }

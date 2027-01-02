@@ -19,6 +19,9 @@ public struct ItemKey: Codable, Hashable, Sendable, CustomStringConvertible {
 public struct MenuBarItem: Identifiable, Equatable, Sendable {
     public let key: ItemKey
     public let pid: Int32
+    /// Zero-based child index inside this specific process's `AXExtrasMenuBar`
+    /// (distinct from `key.instanceIndex`, which is unique across all processes sharing `bundleID`).
+    public let axChildIndex: Int
     public let appName: String
     public let axTitle: String
     public let axDescription: String
@@ -44,15 +47,25 @@ public struct MenuBarItem: Identifiable, Equatable, Sendable {
 
     public var displayLabel: String {
         if isInputMethodItem { return L10n.t("输入法", "Input Method") }
-        if !appName.isEmpty { return appName }
-        if !axDescription.isEmpty { return axDescription }
-        if !axTitle.isEmpty { return axTitle }
-        return key.bundleID
+        let base: String
+        if !appName.isEmpty { base = appName }
+        else if !axDescription.isEmpty { base = axDescription }
+        else if !axTitle.isEmpty { base = axTitle }
+        else { base = key.bundleID }
+        if key.instanceIndex > 0 {
+            let trimmedTitle = axTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedTitle.isEmpty && trimmedTitle != base && trimmedTitle.count <= 24 {
+                return "\(base) (\(trimmedTitle))"
+            }
+            return "\(base) (\(key.instanceIndex + 1))"
+        }
+        return base
     }
 
     public init(
         key: ItemKey,
         pid: Int32,
+        axChildIndex: Int? = nil,
         appName: String,
         axTitle: String,
         axDescription: String,
@@ -65,6 +78,7 @@ public struct MenuBarItem: Identifiable, Equatable, Sendable {
     ) {
         self.key = key
         self.pid = pid
+        self.axChildIndex = axChildIndex ?? key.instanceIndex
         self.appName = appName
         self.axTitle = axTitle
         self.axDescription = axDescription
@@ -337,6 +351,65 @@ public enum ScrollGestureDirection: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// Download source strategy for in-app update packages.
+public enum UpdateDownloadSource: String, Codable, CaseIterable, Sendable {
+    case auto
+    case chinaMirror
+    case githubDirect
+
+    public var displayName: String {
+        switch self {
+        case .auto: return L10n.t("自动加速", "Auto")
+        case .chinaMirror: return L10n.t("国内镜像", "China Mirror")
+        case .githubDirect: return L10n.t("GitHub 官方", "GitHub")
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = UpdateDownloadSource(rawValue: raw) ?? .auto
+    }
+}
+
+/// Feature-bound permission prompt displayed at the top of the Niche panel ONLY when either:
+/// - a core capability lacks its required permission, OR
+/// - an optional feature is explicitly turned ON while its bound permission is missing.
+public enum PanelPermissionNotice: Equatable, Sendable {
+    case accessibility
+    case nativeHide
+    case liveActivityConfig
+
+    public var bannerText: String {
+        switch self {
+        case .accessibility:
+            return L10n.t("点击图标需辅助功能权限", "Accessibility required for clicks")
+        case .nativeHide:
+            return L10n.t("隐藏图标需选择配置文件授权", "Select preferences file for Native Hide")
+        case .liveActivityConfig:
+            return L10n.t("隐藏实时活动胶囊需授权配置文件", "Grant config file to hide Live Activity")
+        }
+    }
+
+    public static func highestPriority(
+        isAccessibilityTrusted: Bool,
+        needsNativeHide: Bool,
+        isLiveActivitySupported: Bool,
+        hideLiveActivityEnabled: Bool,
+        hasLiveActivityAccess: Bool
+    ) -> PanelPermissionNotice? {
+        if !isAccessibilityTrusted {
+            return .accessibility
+        }
+        if needsNativeHide {
+            return .nativeHide
+        }
+        if hideLiveActivityEnabled && isLiveActivitySupported && !hasLiveActivityAccess {
+            return .liveActivityConfig
+        }
+        return nil
+    }
+}
+
 /// Policy for handling brand-new third-party menu bar apps discovered for the first time.
 public enum NewAppPolicy: String, Codable, CaseIterable, Sendable {
     case keepInMenuBar
@@ -373,10 +446,12 @@ public struct NicheSettings: Codable, Equatable, Sendable {
     public var glassTheme: GlassThemeStyle
     public var panelBorderEnabled: Bool
     public var panelShadowEnabled: Bool
+    public var reduceMotion: Bool
     public var compactSettingsUI: Bool
     public var minimalSettingsIcons: Bool
     public var launchAtLogin: Bool
     public var autoUpdateEnabled: Bool
+    public var updateDownloadSource: UpdateDownloadSource
     public var appLanguage: AppLanguage
     public var triggerIconStyle: TriggerIconStyle
     public var logoID: String
@@ -416,10 +491,12 @@ public struct NicheSettings: Codable, Equatable, Sendable {
         glassTheme: GlassThemeStyle = .auto,
         panelBorderEnabled: Bool = false,
         panelShadowEnabled: Bool = true,
+        reduceMotion: Bool = false,
         compactSettingsUI: Bool = false,
         minimalSettingsIcons: Bool = false,
         launchAtLogin: Bool = false,
         autoUpdateEnabled: Bool = true,
+        updateDownloadSource: UpdateDownloadSource = .auto,
         appLanguage: AppLanguage = .system,
         triggerIconStyle: TriggerIconStyle = .nicheGrid,
         logoID: String = NicheLogoOption.defaultLogoID,
@@ -456,10 +533,12 @@ public struct NicheSettings: Codable, Equatable, Sendable {
             self.panelBorderEnabled = panelBorderEnabled
             self.panelShadowEnabled = panelShadowEnabled
         }
+        self.reduceMotion = reduceMotion
         self.compactSettingsUI = compactSettingsUI
         self.minimalSettingsIcons = minimalSettingsIcons
         self.launchAtLogin = launchAtLogin
         self.autoUpdateEnabled = autoUpdateEnabled
+        self.updateDownloadSource = updateDownloadSource
         self.appLanguage = appLanguage
         self.triggerIconStyle = triggerIconStyle
         self.logoID = logoID
@@ -501,10 +580,12 @@ public struct NicheSettings: Codable, Equatable, Sendable {
             panelBorderEnabled = decodedBorder
             panelShadowEnabled = decodedShadow
         }
+        reduceMotion = try c.decodeIfPresent(Bool.self, forKey: .reduceMotion) ?? false
         compactSettingsUI = try c.decodeIfPresent(Bool.self, forKey: .compactSettingsUI) ?? false
         minimalSettingsIcons = try c.decodeIfPresent(Bool.self, forKey: .minimalSettingsIcons) ?? false
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
         autoUpdateEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoUpdateEnabled) ?? true
+        updateDownloadSource = (try? c.decodeIfPresent(UpdateDownloadSource.self, forKey: .updateDownloadSource)) ?? .auto
         appLanguage = (try? c.decodeIfPresent(AppLanguage.self, forKey: .appLanguage)) ?? .system
         triggerIconStyle = try c.decodeIfPresent(TriggerIconStyle.self, forKey: .triggerIconStyle) ?? .nicheGrid
         logoID = try c.decodeIfPresent(String.self, forKey: .logoID) ?? NicheLogoOption.defaultLogoID

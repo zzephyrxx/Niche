@@ -332,7 +332,8 @@ public final class UpdateConfirmationWindowController: NSWindowController, NSWin
             activeRelease = release
             titleLabel.stringValue = L10n.t("正在下载 Niche \(release.tagName)", "Downloading Niche \(release.tagName)")
             let pct = Int((progress * 100.0).rounded())
-            subtitleLabel.stringValue = L10n.t("正在从 GitHub 下载安装包… \(pct)%", "Downloading release package… \(pct)%")
+            let channel = updater.activeDownloadChannelDescription
+            subtitleLabel.stringValue = L10n.t("正在通过\(channel)下载… \(pct)%", "Downloading via \(channel)… \(pct)%")
             renderHighlightsIfNeeded(for: release)
 
             progressContainer.isHidden = false
