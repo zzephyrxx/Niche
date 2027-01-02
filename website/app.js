@@ -178,7 +178,6 @@
       'demo.view': 'View',
       'demo.go': 'Go',
       'demo.window': 'Window',
-      'demo.liveActivity': 'Live · 02:18',
       'demo.ready': 'Ready',
       'demo.mainBarTitle': 'Main Menu Bar',
       'demo.mainBarHint': 'Drag up to tuck',
@@ -295,7 +294,6 @@
       'demo.view': '显示',
       'demo.go': '前往',
       'demo.window': '窗口',
-      'demo.liveActivity': '实时活动 · 02:18',
       'demo.ready': '就绪',
       'demo.mainBarTitle': '主菜单栏',
       'demo.mainBarHint': '向上拖入收纳',
@@ -1115,7 +1113,11 @@
             <div class="pref-mini-bar">
               <span style="display:inline-flex;align-items:center;gap:6px;"><svg width="10" height="12"><use href="#apple-glyph"/></svg> Finder</span>
               <span style="display:inline-flex;align-items:center;gap:10px;">
-                ${state.hideLiveActivity ? '' : `<span style="background:#111;color:#fff;padding:1px 6px;border-radius:999px;font-size:9px;">● 02:18</span>`}
+                ${!state.hideLiveActivity
+                  ? `<span class="pref-mini-la-pill"><svg aria-hidden="true"><use href="#autonomous-control-glyph"/></svg><span>2</span></span>`
+                  : (!state.hideLiveLeftover
+                      ? `<span class="pref-mini-la-leftover" aria-hidden="true"><svg aria-hidden="true"><use href="#autonomous-control-glyph"/></svg></span>`
+                      : '')}
                 <span class="pref-mini-pill"><span class="glyph-mask" id="prefBannerGlyph" style="--glyph-url: url('assets/icons/${state.activeGlyph}')"></span></span>
                 <span>18:20</span>
               </span>

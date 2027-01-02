@@ -536,29 +536,101 @@ html[lang="zh-CN"] .hero-h1 {
 }
 
 /* ==========================================================================
-   BAND 2: ATOMIC 1:1 SIMULATED MACOS DESKTOP + DRAG-AND-DROP NICHE
+   BAND 2: SPACE BLACK MACBOOK PRO SHELL + 1:1 SIMULATED MACOS DESKTOP
    ========================================================================== */
 
-.desktop-wrap { max-width: 1040px; margin: 0 auto; }
+.desktop-wrap { max-width: 1080px; margin: 0 auto; }
+
+.mbp-shell {
+  width: 100%;
+  padding-bottom: 6px;
+}
+
+.mbp-lid {
+  position: relative;
+  margin: 0 5%;
+  padding: 11px 11px 14px;
+  border-radius: 26px 26px 4px 4px;
+  background: linear-gradient(180deg, #1b1c20 0%, #09090b 6%, #050507 100%);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 0 0 1.5px #2e3038,
+    0 28px 74px -22px rgba(0, 0, 0, 0.42);
+}
+
+[data-theme="dark"] .mbp-lid {
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.15),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 0 0 1.5px #383a44,
+    0 36px 92px -18px rgba(0, 0, 0, 0.86);
+}
+
+.mbp-hinge-lip {
+  height: 5px;
+  margin: 0 5%;
+  background: linear-gradient(180deg, #0b0b0d 0%, #1d1e22 100%);
+}
+
+.mbp-base {
+  position: relative;
+  height: 18px;
+  border-radius: 3px 3px 16px 16px;
+  background: linear-gradient(90deg,
+    #222328 0%,
+    #44464f 4%,
+    #2e3036 10%,
+    #3a3c43 50%,
+    #2e3036 90%,
+    #44464f 96%,
+    #222328 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.55),
+    0 18px 34px -10px rgba(0, 0, 0, 0.44),
+    0 4px 10px -2px rgba(0, 0, 0, 0.26);
+}
+
+.mbp-base::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  width: 128px;
+  height: 6px;
+  border-radius: 0 0 7px 7px;
+  background: linear-gradient(180deg, #1b1c20 0%, #2a2c32 100%);
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 255, 255, 0.16),
+    inset 1px 0 1px rgba(0, 0, 0, 0.45),
+    inset -1px 0 1px rgba(0, 0, 0, 0.45);
+}
+
+.mbp-feet {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 6%;
+}
+.mbp-feet span {
+  width: 44px;
+  height: 3.5px;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(180deg, #1a1b1e, #0a0a0c);
+  opacity: 0.85;
+}
 
 .mac-screen {
   position: relative;
   width: 100%;
-  height: 590px;
-  border-radius: 36px;
+  height: 572px;
+  border-radius: 15px 15px 2px 2px;
   overflow: hidden;
-  box-shadow:
-    0 34px 90px -18px rgba(17, 18, 22, 0.28),
-    0 0 0 1px rgba(17, 18, 22, 0.12);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
   background: #1c193a;
   user-select: none;
   touch-action: none;
-}
-
-[data-theme="dark"] .mac-screen {
-  box-shadow:
-    0 38px 100px -16px rgba(0, 0, 0, 0.78),
-    0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 
 .mac-wallpaper-layer { position: absolute; inset: -40px 0 -40px 0; will-change: transform; }
@@ -597,41 +669,65 @@ html[lang="zh-CN"] .hero-h1 {
 .mb-notch {
   position: absolute;
   left: 50%;
-  top: 0;
+  top: -1px;
   transform: translateX(-50%);
-  width: 152px;
-  height: 28px;
-  background: #08090c;
-  border-radius: 0 0 13px 13px;
+  width: 148px;
+  height: 27px;
+  background: #050507;
+  border-radius: 0 0 12px 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  z-index: 32;
 }
+.mb-notch::before,
+.mb-notch::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 10px;
+  height: 10px;
+  background: radial-gradient(circle at 0 100%, transparent 9.5px, #050507 10px);
+}
+.mb-notch::before { left: -9px; transform: scaleX(-1); }
+.mb-notch::after { right: -9px; }
+
 .mb-notch-lens {
   width: 7px; height: 7px; border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, #2f4e8c 0%, #10182b 62%, #05070c 100%);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
-/* Live Draggable Real App Icons in Top Menu Bar */
+/* Authentic macOS 27.3+ Protection Override Live Activity Pill & Monochrome Leftover Icon */
 .mb-live-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  height: 19px;
-  padding: 0 8px;
+  height: 21px;
+  padding: 0 8px 0 6.5px;
   border-radius: 999px;
-  background: rgba(8, 9, 12, 0.86);
-  border: 0.5px solid rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-  font-size: 10.5px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+  background: rgba(11, 30, 52, 0.94);
+  border: 0.5px solid rgba(255, 255, 255, 0.19);
+  box-shadow:
+    inset 0 0.5px 0 rgba(120, 190, 255, 0.22),
+    0 1px 3px rgba(0, 0, 0, 0.24);
+  color: rgba(255, 255, 255, 0.96);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
   white-space: nowrap;
-  max-width: 140px;
+  max-width: 56px;
   overflow: hidden;
-  transition: opacity 0.24s ease, max-width 0.28s var(--ease-spring), padding 0.24s ease, margin 0.24s ease, transform 0.24s var(--ease-spring);
+  transition: opacity 0.22s ease, max-width 0.26s var(--ease-spring), padding 0.22s ease, margin 0.22s ease, transform 0.22s var(--ease-spring);
+}
+.mb-live-pill .mb-live-glyph {
+  width: 14px;
+  height: 15px;
+  color: #1485ff;
+  flex-shrink: 0;
+  display: block;
 }
 .mb-live-pill.is-hidden {
   opacity: 0;
@@ -642,32 +738,63 @@ html[lang="zh-CN"] .hero-h1 {
   transform: scale(0.75);
   pointer-events: none;
 }
-.mb-live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #30d158;
-  box-shadow: 0 0 6px rgba(48, 209, 88, 0.7);
-  flex-shrink: 0;
-}
 .mb-live-leftover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
-  color: #30d158;
-  opacity: 0.92;
-  max-width: 20px;
+  width: 18px;
+  height: 18px;
+  color: rgba(255, 255, 255, 0.9);
+  max-width: 22px;
   overflow: hidden;
-  transition: opacity 0.22s ease, max-width 0.24s var(--ease-spring), margin 0.24s ease, transform 0.24s var(--ease-spring);
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.28));
+  transition: opacity 0.2s ease, max-width 0.24s var(--ease-spring), margin 0.22s ease, transform 0.22s var(--ease-spring);
+}
+.mb-live-leftover .mb-live-glyph {
+  width: 14.5px;
+  height: 15.5px;
+  display: block;
 }
 .mb-live-leftover.is-hidden {
   opacity: 0;
   max-width: 0;
   margin: 0 -4px;
-  transform: scale(0.6);
+  transform: scale(0.65);
   pointer-events: none;
+}
+
+/* Compact Live Activity indicators inside Settings → General mini menu bar */
+.pref-mini-la-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 16px;
+  padding: 0 5.5px 0 4.5px;
+  border-radius: 999px;
+  background: rgba(11, 30, 52, 0.94);
+  border: 0.5px solid rgba(255, 255, 255, 0.18);
+  color: rgba(255, 255, 255, 0.96);
+  font-size: 9.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.pref-mini-la-pill svg {
+  width: 10.5px;
+  height: 11px;
+  color: #1485ff;
+  display: block;
+}
+.pref-mini-la-leftover {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.85;
+}
+.pref-mini-la-leftover svg {
+  width: 11.5px;
+  height: 12px;
+  display: block;
 }
 
 .mb-live-apps {
@@ -2284,13 +2411,20 @@ html[lang="zh-CN"] .hero-h1 {
   .footer-inner { padding: 36px 16px 28px; }
   .footer-cols { grid-template-columns: 1fr; gap: 24px; }
 
-  /* Mobile B: Compact Miniature macOS Desktop + Native Bottom-Sheet Settings */
-  .mac-screen { height: 500px; border-radius: 24px; touch-action: pan-y; }
+  /* Mobile B: Compact Miniature Space Black MacBook Pro + Native Bottom-Sheet Settings */
+  .mbp-lid { margin: 0 2.5%; padding: 6px 6px 8px; border-radius: 17px 17px 3px 3px; }
+  .mbp-hinge-lip { margin: 0 2.5%; height: 3px; }
+  .mbp-base { height: 11px; border-radius: 2px 2px 10px 10px; }
+  .mbp-base::after { width: 72px; height: 4px; border-radius: 0 0 5px 5px; }
+  .mbp-feet span { width: 26px; height: 2.5px; }
+  .mac-screen { height: 488px; border-radius: 11px 11px 2px 2px; touch-action: pan-y; }
   .macos-menubar { padding: 0 10px; font-size: 12px; }
   .mb-left { gap: 8px; }
   .mb-right { gap: 5px; }
   .mb-notch, .hide-sm, .hide-md, .mb-item { display: none; }
-  .mb-live-pill { font-size: 10px; padding: 0 6px; height: 18px; }
+  .mb-live-pill { font-size: 11px; padding: 0 6.5px 0 5.5px; height: 19px; gap: 4px; }
+  .mb-live-pill .mb-live-glyph { width: 12.5px; height: 13.5px; }
+  .mb-live-leftover .mb-live-glyph { width: 13px; height: 14px; }
   .niche-popover-anchor { right: 12px; left: 12px; top: 38px; display: flex; justify-content: flex-end; }
   .niche-panel { width: 100% !important; max-width: 318px; }
 
