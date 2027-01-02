@@ -430,3 +430,338 @@ public enum GitHubReleaseParser {
         return assets
     }
 }
+
+/// Resolves ordered download candidate URLs using third-party public GitHub acceleration proxies
+/// (with guaranteed direct GitHub fallback and strict SHA-256 verification).
+public enum ReleaseDownloadMirrorResolver {
+    public struct DownloadCandidate: Equatable, Sendable {
+        public let url: URL
+        public let isMirror: Bool
+        public let mirrorHost: String?
+
+        public init(url: URL, isMirror: Bool, mirrorHost: String?) {
+            self.url = url
+            self.isMirror = isMirror
+            self.mirrorHost = mirrorHost
+        }
+    }
+
+    /// Public third-party GitHub reverse-proxy prefixes (`<prefix><originalGitHubURL>`).
+    /// Untrusted transport only — Niche ALWAYS enforces SHA-256 + `codesign --verify --deep --strict`.
+    public static let defaultChinaMirrorPrefixes: [String] = [
+        "https://gh-proxy.com/",
+        "https://ghfast.top/",
+        "https://ghproxy.net/",
+        "https://github.akams.cn/"
+    ]
+
+    public static func isGitHubDownloadHost(_ host: String?) -> Bool {
+        guard let h = host?.lowercased() else { return false }
+        return h == "github.com"
+            || h.hasSuffix(".github.com")
+            || h == "objects.githubusercontent.com"
+            || h.hasSuffix(".githubusercontent.com")
+    }
+
+    public static func proxiedURL(for originalURL: URL, prefix: String) -> URL? {
+        guard originalURL.scheme?.lowercased() == "https",
+              isGitHubDownloadHost(originalURL.host) else {
+            return nil
+        }
+        let cleanPrefix = prefix.hasSuffix("/") ? prefix : (prefix + "/")
+        guard let combined = URL(string: cleanPrefix + originalURL.absoluteString),
+              combined.scheme?.lowercased() == "https" else {
+            return nil
+        }
+        return combined
+    }
+
+    /// Builds an ordered failover chain of candidate URLs for `originalURL`.
+    public static func candidateURLs(
+        for originalURL: URL,
+        source: UpdateDownloadSource,
+        preferChinaInAuto: Bool = L10n.isChinese,
+        mirrorPrefixes: [String] = defaultChinaMirrorPrefixes
+    ) -> [DownloadCandidate] {
+        let direct = DownloadCandidate(url: originalURL, isMirror: false, mirrorHost: nil)
+        guard isGitHubDownloadHost(originalURL.host) else {
+            return [direct]
+        }
+
+        let mirrors: [DownloadCandidate] = mirrorPrefixes.compactMap { prefix in
+            guard let url = proxiedURL(for: originalURL, prefix: prefix) else { return nil }
+            return DownloadCandidate(url: url, isMirror: true, mirrorHost: url.host)
+        }
+
+        switch source {
+        case .githubDirect:
+            return [direct]
+        case .chinaMirror:
+            return mirrors + [direct]
+        case .auto:
+            return preferChinaInAuto ? (mirrors + [direct]) : ([direct] + mirrors)
+        }
+    }
+}
+
+/// Structured bilingual release history entry rendered by Niche's post-update & About Changelog window.
+public struct ReleaseHistoryEntry: Equatable, Identifiable, Sendable {
+    public struct Section: Equatable, Sendable {
+        public let titleZh: String
+        public let titleEn: String
+        public let itemsZh: [String]
+        public let itemsEn: [String]
+
+        public init(titleZh: String, titleEn: String, itemsZh: [String], itemsEn: [String]) {
+            self.titleZh = titleZh
+            self.titleEn = titleEn
+            self.itemsZh = itemsZh
+            self.itemsEn = itemsEn
+        }
+
+        public var localizedTitle: String { L10n.t(titleZh, titleEn) }
+        public var localizedItems: [String] { L10n.isChinese ? itemsZh : itemsEn }
+    }
+
+    public let tagName: String
+    public let version: SemanticVersion
+    public let date: String
+    public let summaryZh: String
+    public let summaryEn: String
+    public let sections: [Section]
+
+    public var id: String { tagName }
+    public var localizedSummary: String { L10n.t(summaryZh, summaryEn) }
+
+    public init(
+        tagName: String,
+        version: SemanticVersion,
+        date: String,
+        summaryZh: String,
+        summaryEn: String,
+        sections: [Section]
+    ) {
+        self.tagName = tagName
+        self.version = version
+        self.date = date
+        self.summaryZh = summaryZh
+        self.summaryEn = summaryEn
+        self.sections = sections
+    }
+}
+
+/// Bundled offline bilingual changelog catalog + version-upgrade detection helpers.
+public enum ReleaseHistoryCatalog {
+    /// Returns `true` strictly when Niche upgraded from an older recorded version to a newer one
+    /// (returns `false` on fresh first-ever install or same/downgraded launch).
+    public static func shouldPresentPostUpdateChangelog(
+        previousVersion: String?,
+        currentVersion: String
+    ) -> Bool {
+        guard let previousVersion,
+              let prev = SemanticVersion(parsing: previousVersion),
+              let cur = SemanticVersion(parsing: currentVersion) else {
+            return false
+        }
+        return cur > prev
+    }
+
+    public static let builtInEntries: [ReleaseHistoryEntry] = [
+        ReleaseHistoryEntry(
+            tagName: "v0.5.0",
+            version: SemanticVersion(major: 0, minor: 5, patch: 0),
+            date: "2027-01-02",
+            summaryZh: "国内镜像加速、更新日志时间线、真素材动态预览、减少动画与多账号/Sequoia 稳定性全面修复",
+            summaryEn: "China mirror acceleration, changelog history, real-asset live preview, Reduce Motion & multi-account / Sequoia fixes",
+            sections: [
+                .init(
+                    titleZh: "新增",
+                    titleEn: "New",
+                    itemsZh: [
+                        "国内加速镜像下载：支持第三方公共 GitHub 镜像加速节点自动接力与回退，保留严格 SHA-256 与代码签名校验，可在「设置 → 关于」自由切换下载源。",
+                        "更新后历史更新日志：升级重启后自动弹出完整中英双语更新日志时间线，也可在「设置 → 关于」随时回顾各版本变化。",
+                        "闪退自动安全释放图标：新增无界面应急恢复守护机制，意外闪退或强退时自动释放 Niche 隐藏的全部菜单栏图标与实时活动配置。",
+                        "减少动画开关与底层内存瘦身：新增「减少动画」开关支持 0ms 瞬切零补间；面板收起后自动释放模糊蒙版与过期图标缓存。",
+                        "功能绑定按需授权提醒：未开启的可选功能静默不打扰，一旦开启且对应权限缺失即在面板顶部一键提示授权，并精简移除无用的屏幕录制权限项。"
+                    ],
+                    itemsEn: [
+                        "China Mirror Acceleration: automatic multi-proxy failover with direct GitHub fallback and strict SHA-256 + code signature verification, configurable in Settings → About.",
+                        "Post-Update & Historical Changelog: opens a clean bilingual release history timeline after updating, and stays accessible anytime from Settings → About.",
+                        "Crash-Safe Automatic Icon Release: zero-CPU guardian restores all Niche-hidden menu bar icons automatically if Niche ever exits unexpectedly.",
+                        "Reduce Motion & Memory Slimming: opt-in instant zero-animation mode plus automatic idle blur/mask release and dead-process icon cache pruning.",
+                        "Feature-Bound Permission Prompts: optional features stay silent when off and prompt on the panel only when enabled without permission; removed unused Screen Recording entry."
+                    ]
+                ),
+                .init(
+                    titleZh: "优化",
+                    titleEn: "Improved",
+                    itemsZh: [
+                        "设置页实时预览全面丰富：外显预览跟随「底部顶栏显示区」「输入法切换条」「仅显示图标」等全部开关，全部采用当前用户系统的真实应用与原生输入法素材。",
+                        "重构「顶栏显示」区拖拽重排与异步扫描：移除主线程阻塞扫描卡顿，提升菜单栏排序成功率，消除拖动后弹回原位。",
+                        "优化「⌘ 拖动自动展开」：仅向下拖离菜单栏或拖近 Niche 图标时自动展开，纯水平重排顶栏图标零干扰。"
+                    ],
+                    itemsEn: [
+                        "Enriched Live Settings Preview: reflects Menu Bar Section, Input Method Strip, Icons Only, and unread dots using real system app & native IME assets.",
+                        "Rebuilt Main-Bar Drag Reordering & Async Discovery: eliminates main-thread AX stalls, improves reorder reliability, and prevents snap-back.",
+                        "Smarter ⌘-Drag Auto-Open: opens only when dragging downward off the bar or onto Niche, keeping horizontal menu bar reordering completely unobstructed."
+                    ]
+                ),
+                .init(
+                    titleZh: "修复",
+                    titleEn: "Fixed",
+                    itemsZh: [
+                        "修复 QQ 多账号登录时同 Bundle ID 重复键值导致的闪退，并在 Niche 中为多账号保留独立图标、点击精准路由对应进程。",
+                        "修复 macOS 15 Sequoia 点击墙纸「显示桌面」后点击 Niche 图标无法重新展开面板的问题（改用 `.stationary` 行为避免被 Exposé 隐藏）。",
+                        "修复 macOS 15 Sequoia 收纳 LiteBar 等菜单栏工具时把隐藏占位项一并收录导致出现两个重复图标的问题。",
+                        "修复顶栏 `⌘` 拖动时因阻塞事件监听或落点判定区越界导致无法重排、面板不展开或图标被误吞消失的问题。"
+                    ],
+                    itemsEn: [
+                        "Fixed crash when running multi-account QQ (duplicate Bundle ID key) and surfaced distinct per-account icons routed to their exact PID.",
+                        "Fixed panel failing to reopen after Click Wallpaper to Reveal Desktop on macOS 15 Sequoia (switched from `.transient` to `.stationary`).",
+                        "Fixed duplicate icons when tucking menu bar utilities like LiteBar on macOS 15 Sequoia by filtering degenerate spacer status items.",
+                        "Fixed intermittent ⌘-drag auto-open misses, blocked native menu bar reordering, and accidental icon tucking caused by oversized drop bounds."
+                    ]
+                )
+            ]
+        ),
+        ReleaseHistoryEntry(
+            tagName: "v0.4.0",
+            version: SemanticVersion(major: 0, minor: 4, patch: 0),
+            date: "2027-01-01",
+            summaryZh: "更新确认缓冲、全宽度自适应升级提示、顶栏轻滑方向与树形折线子项",
+            summaryEn: "Buffered update confirmation, responsive header badge, custom scroll direction & Tree-Branch Settings",
+            sections: [
+                .init(
+                    titleZh: "新增与优化",
+                    titleEn: "Highlights",
+                    itemsZh: [
+                        "更新检测缓冲确认与跨版本直达最新，支持「跳过此版」与随时撤销。",
+                        "面板顶栏全宽度自适应升级提示：宽面板系统蓝微胶囊，窄面板无外框升级图标。",
+                        "「顶栏轻滑」支持自定义下滑/上滑方向；输入法切换条新增「仅显示图标」。",
+                        "设置页树形折线子项引导、第三方输入法图标光学对齐与更轻盈的 4.5pt 细滚动条。",
+                        "开源协议更新为 GNU GPL-3.0；修复实时活动白图标闪现与关闭设置后菜单高亮卡顿。"
+                    ],
+                    itemsEn: [
+                        "Buffered update confirmation with skip-version watermark and direct jump to latest release.",
+                        "Responsive header update indicator: System Blue pill on wide panels, frameless icon on narrow columns.",
+                        "Configurable down/up menu bar scroll direction and Icon-Only Input Method strip.",
+                        "Tree-Branch Settings sub-rows, optical third-party IME icon normalization, and 4.5pt slim overlay scrollbar.",
+                        "Updated license to GNU GPL-3.0; fixed Live Activity white-icon flash and post-Settings menu lag."
+                    ]
+                )
+            ]
+        ),
+        ReleaseHistoryEntry(
+            tagName: "v0.3.0",
+            version: SemanticVersion(major: 0, minor: 3, patch: 0),
+            date: "2026-12-31",
+            summaryZh: "4 档原生材质、全局深色模式、隐藏实时活动胶囊与原生输入法图标",
+            summaryEn: "4 native materials, global Dark Mode, Live Activity pill hider & native input icons",
+            sections: [
+                .init(
+                    titleZh: "新增与修复",
+                    titleEn: "Highlights",
+                    itemsZh: [
+                        "4 档原生材质（跟随系统 / 纸感 / 玻璃 / 纯色）与全局浅色/深色模式。",
+                        "macOS 27.3+ 隐藏蓝色实时活动胶囊与残留图标开关（单文件免全盘授权）。",
+                        "系统输入法原生无框 [A]/[拼] 图标、设置页全 6 页重修与「精简图标」开关。",
+                        "修复二次点击未收起、右键误触悬停与点击面板内部变透问题。"
+                    ],
+                    itemsEn: [
+                        "4 native materials (System / Paper / Glass / Solid) and global Light/Dark appearance.",
+                        "macOS 27.3+ Hide Live Activity Pill & leftover icon toggles with single-file access.",
+                        "Frameless native [A]/[拼] IME icons, 6-pane Settings polish & Minimal Icons toggle.",
+                        "Fixed second-click toggle reopen, right-click hover misfire, and interior transparency jump."
+                    ]
+                )
+            ]
+        ),
+        ReleaseHistoryEntry(
+            tagName: "v0.2.0",
+            version: SemanticVersion(major: 0, minor: 2, patch: 0),
+            date: "2026-12-30",
+            summaryZh: "未读红点提醒、独立「忽略」页、实时空位拖拽与顶栏更新微胶囊",
+            summaryEn: "Unread badges, Ignore tab, live slot drag reordering & header update pill",
+            sections: [
+                .init(
+                    titleZh: "新增与修复",
+                    titleEn: "Highlights",
+                    itemsZh: [
+                        "隐藏应用未读红点角标与顶栏图标红点、独立双栏「忽略」设置页、一键暂停隐藏与无感重启。",
+                        "实时空位预览拖拽排序、横向铺平一行模式、图标间距调节与修饰键透传。",
+                        "修复自藏/藏不住边界问题、弹窗层级遮挡、误拖应用主窗口及多屏/全屏定位异常。"
+                    ],
+                    itemsEn: [
+                        "Unread Dock badges & trigger dot, dual-column Ignore tab, Pause Hiding & seamless restart.",
+                        "Live slot drag preview, true single-row mode, icon spacing density & modifier passthrough.",
+                        "Fixed self-hiding edge cases, popover z-order occlusion, accidental main-window moves & multi-display positioning."
+                    ]
+                )
+            ]
+        ),
+        ReleaseHistoryEntry(
+            tagName: "v0.1.1",
+            version: SemanticVersion(major: 0, minor: 1, patch: 1),
+            date: "2026-12-30",
+            summaryZh: "完整中英双语即时切换与 2× Retina 实机展示",
+            summaryEn: "Instant bilingual English / Chinese switching & Retina documentation",
+            sections: [
+                .init(
+                    titleZh: "新增",
+                    titleEn: "Highlights",
+                    itemsZh: ["支持跟随系统 / 简体中文 / English 即时切换，无需重启应用。"],
+                    itemsEn: ["Live System / English / Simplified Chinese switching without relaunching."]
+                )
+            ]
+        ),
+        ReleaseHistoryEntry(
+            tagName: "v0.1.0",
+            version: SemanticVersion(major: 0, minor: 1, patch: 0),
+            date: "2026-12-30",
+            summaryZh: "首个公开预览版 · 纯原生 AppKit 菜单栏收纳",
+            summaryEn: "Initial public preview — Pure AppKit macOS menu bar alcove",
+            sections: [
+                .init(
+                    titleZh: "首发",
+                    titleEn: "Launch",
+                    itemsZh: ["单图标菜单栏收纳、macOS 27 原生按应用隐藏（15–26 自动回退）、⌘ 双向拖拽与自动更新。"],
+                    itemsEn: ["Single-icon alcove, native macOS 27 per-app hiding (15–26 fallback), ⌘ drag & auto-updater."]
+                )
+            ]
+        )
+    ]
+
+    /// Merges any strictly newer online GitHub Release entries ahead of `builtInEntries` without duplicates.
+    public static func mergedEntries(with remoteReleases: [GitHubReleaseInfo]) -> [ReleaseHistoryEntry] {
+        var byVersion: [SemanticVersion: ReleaseHistoryEntry] = [:]
+        for entry in builtInEntries {
+            byVersion[entry.version] = entry
+        }
+        let dateFmt = DateFormatter()
+        dateFmt.locale = Locale(identifier: "en_US_POSIX")
+        dateFmt.dateFormat = "yyyy-MM-dd"
+
+        for rel in remoteReleases where !rel.isDraft && !rel.isPrerelease {
+            guard byVersion[rel.version] == nil else { continue }
+            let zhBullets = rel.releaseHighlights(preferChinese: true, maxItems: 10)
+            let enBullets = rel.releaseHighlights(preferChinese: false, maxItems: 10)
+            let dateStr = rel.publishedAt.map { dateFmt.string(from: $0) } ?? ""
+            byVersion[rel.version] = ReleaseHistoryEntry(
+                tagName: rel.tagName,
+                version: rel.version,
+                date: dateStr,
+                summaryZh: rel.title,
+                summaryEn: rel.title,
+                sections: [
+                    .init(
+                        titleZh: "更新内容",
+                        titleEn: "What's New",
+                        itemsZh: zhBullets,
+                        itemsEn: enBullets
+                    )
+                ]
+            )
+        }
+        return byVersion.values.sorted { $0.version > $1.version }
+    }
+}

@@ -1790,4 +1790,271 @@ struct LayoutStoreTests {
         #expect(HeaderUpdatePillView.displayMode(for: "v0.3.2", availableWidth: 85) == .fullPill)      // 242pt 4-col Standard
         #expect(HeaderUpdatePillView.displayMode(for: "v0.3.2", availableWidth: 115) == .fullPill)     // 272pt List
     }
+
+    @Test("v0.5.0: QQ multi-account unique keys, crash-safe grouping, and LiteBar spacer filtering")
+    func v050MultiInstanceAndSpacerFilter() throws {
+        let (dir, url) = try makeTempStorage()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // 1. Two independent QQ processes sharing bundleID `com.tencent.qq` get unique instanceIndex 0 & 1
+        // while preserving per-process `axChildIndex == 0` for accurate AX click routing.
+        let qq1 = MenuBarItem(
+            key: ItemKey(bundleID: "com.tencent.qq", instanceIndex: 0),
+            pid: 1001,
+            axChildIndex: 0,
+            appName: "QQ",
+            axTitle: "",
+            axDescription: "",
+            frame: CGRect(x: 1100, y: 3, width: 28, height: 24),
+            actions: ["AXPress"],
+            isSystemItem: false,
+            isOutsideApplications: false,
+            appPath: "/Applications/QQ.app",
+            isInHiddenZone: true
+        )
+        let qq2 = MenuBarItem(
+            key: ItemKey(bundleID: "com.tencent.qq", instanceIndex: 0),
+            pid: 2002,
+            axChildIndex: 0,
+            appName: "QQ",
+            axTitle: "",
+            axDescription: "",
+            frame: CGRect(x: 1140, y: 3, width: 28, height: 24),
+            actions: ["AXPress"],
+            isSystemItem: false,
+            isOutsideApplications: false,
+            appPath: "/Applications/QQ.app",
+            isInHiddenZone: true
+        )
+        let unique = AXDiscoveryService.assignUniqueInstanceKeys([
+            (item: qq2, launchTimestamp: 200),
+            (item: qq1, launchTimestamp: 100)
+        ])
+        #expect(unique.count == 2)
+        #expect(unique[0].id == "com.tencent.qq#0")
+        #expect(unique[0].pid == 1001)
+        #expect(unique[0].axChildIndex == 0)
+        #expect(unique[0].displayLabel == "QQ")
+        #expect(unique[1].id == "com.tencent.qq#1")
+        #expect(unique[1].pid == 2002)
+        #expect(unique[1].axChildIndex == 0)
+        #expect(unique[1].displayLabel == "QQ (2)")
+
+        // 2. LayoutStore.groupedLiveItems never crashes even if duplicate IDs are passed,
+        // and places multi-account sibling QQ#1 into the same group as tucked QQ#0!
+        let store = LayoutStore(storageURL: url)
+        let g1 = store.groups[1].id
+        store.tuckItem(key: "com.tencent.qq#0", intoGroupID: g1)
+
+        let groupedDupSafe = store.groupedLiveItems(from: [qq1, qq2])
+        #expect(groupedDupSafe[1].items.count == 1)
+
+        let groupedUnique = store.groupedLiveItems(from: unique)
+        #expect(groupedUnique[0].items.isEmpty)
+        #expect(groupedUnique[1].items.map(\.id) == ["com.tencent.qq#0", "com.tencent.qq#1"])
+
+        // 3. Unassigned hidden items reorder cleanly without snapping back when liveOrderInTargetGroup is passed
+        store.moveItem(
+            key: "com.tencent.qq#1",
+            toGroupID: g1,
+            before: "com.tencent.qq#0",
+            liveOrderInTargetGroup: ["com.tencent.qq#0"]
+        )
+        #expect(store.groups[1].itemKeys == ["com.tencent.qq#1", "com.tencent.qq#0"])
+
+        // 4. LiteBar / menu bar organizer degenerate spacers are filtered out while real icons stay
+        #expect(AXDiscoveryService.isDegenerateSpacerStatusItem(
+            frame: CGRect(x: -9500, y: 0, width: 10000, height: 24),
+            title: "", description: "", actions: [], isEnabled: false
+        ) == true)
+        #expect(AXDiscoveryService.isDegenerateSpacerStatusItem(
+            frame: CGRect(x: 900, y: 0, width: 0, height: 24),
+            title: "", description: "", actions: ["AXPress"], isEnabled: true
+        ) == true)
+        #expect(AXDiscoveryService.isDegenerateSpacerStatusItem(
+            frame: CGRect(x: 900, y: 0, width: 24, height: 24),
+            title: "", description: "", actions: [], isEnabled: false
+        ) == true)
+        #expect(AXDiscoveryService.isDegenerateSpacerStatusItem(
+            frame: CGRect(x: 900, y: 0, width: 26, height: 24),
+            title: "", description: "LiteBar", actions: ["AXPress"], isEnabled: true
+        ) == false)
+        #expect(AXDiscoveryService.isDegenerateSpacerStatusItem(
+            frame: .zero,
+            title: "", description: "", actions: ["AXPress"], isEnabled: true
+        ) == false)
+    }
+
+    @Test("v0.5.0: Sequoia stationary panel behavior, directional Cmd-drag auto-open, and strict drop bounds")
+    func v050SequoiaPanelAndCmdDragBounds() {
+        _ = NSApplication.shared
+        // 1. AlcovePanel uses `.stationary` (NOT `.transient`) so Click Wallpaper to Reveal Desktop never hides it
+        let panel = AlcovePanel(contentViewController: NSViewController())
+        #expect(panel.collectionBehavior.contains(.stationary))
+        #expect(!panel.collectionBehavior.contains(.transient))
+        #expect(panel.collectionBehavior.contains(.canJoinAllSpaces))
+        #expect(panel.collectionBehavior.contains(.fullScreenAuxiliary))
+
+        let screens: [(frame: CGRect, visibleFrame: CGRect)] = [
+            (frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+             visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 945))
+        ]
+        // Menu bar band: y in [945...982], Niche trigger sits at x=1220..1244, y=945..982
+        let trigger = CGRect(x: 1220, y: 945, width: 24, height: 37)
+        // Open panel sits 14pt below menu bar: top at y = 931
+        let openPanel = CGRect(x: 1080, y: 680, width: 280, height: 251)
+
+        // 2. Pure horizontal drag inside the menu bar (reordering bar icons) MUST NOT auto-open Niche!
+        #expect(MenuBarDragCoordinator.shouldAutoOpenForTopBarDrag(
+            downAppKit: CGPoint(x: 1120, y: 963),
+            currentAppKit: CGPoint(x: 1180, y: 961),
+            triggerFrame: trigger,
+            screens: screens
+        ) == false)
+
+        // Dragging downward out of the menu bar MUST auto-open Niche!
+        #expect(MenuBarDragCoordinator.shouldAutoOpenForTopBarDrag(
+            downAppKit: CGPoint(x: 1120, y: 963),
+            currentAppKit: CGPoint(x: 1124, y: 938),
+            triggerFrame: trigger,
+            screens: screens
+        ) == true)
+
+        // Dragging directly onto Niche's trigger icon MUST auto-open Niche!
+        #expect(MenuBarDragCoordinator.shouldAutoOpenForTopBarDrag(
+            downAppKit: CGPoint(x: 1120, y: 963),
+            currentAppKit: CGPoint(x: 1232, y: 962),
+            triggerFrame: trigger,
+            screens: screens
+        ) == true)
+
+        // 3. Strict drop bounds prevent disappearing icons during horizontal menu bar reordering!
+        // Releasing in lower menu bar directly above the open panel MUST NOT tuck the icon!
+        #expect(MenuBarDragCoordinator.shouldTuckOnDrop(
+            at: CGPoint(x: 1150, y: 948),
+            triggerFrame: trigger,
+            panelFrame: openPanel,
+            screens: screens
+        ) == false)
+        // Releasing 10pt beside Niche trigger inside menu bar MUST NOT tuck the icon!
+        #expect(MenuBarDragCoordinator.shouldTuckOnDrop(
+            at: CGPoint(x: 1210, y: 960),
+            triggerFrame: trigger,
+            panelFrame: openPanel,
+            screens: screens
+        ) == false)
+        // Releasing squarely on Niche trigger or inside the panel body below menu bar DOES tuck!
+        #expect(MenuBarDragCoordinator.shouldTuckOnDrop(
+            at: CGPoint(x: 1232, y: 960),
+            triggerFrame: trigger,
+            panelFrame: openPanel,
+            screens: screens
+        ) == true)
+        #expect(MenuBarDragCoordinator.shouldTuckOnDrop(
+            at: CGPoint(x: 1180, y: 820),
+            triggerFrame: trigger,
+            panelFrame: openPanel,
+            screens: screens
+        ) == true)
+    }
+
+    @Test("v0.5.0: China mirror failover, changelog upgrade detection, feature-bound permissions, settings & crash guardian")
+    func v050MirrorChangelogPermissionsAndGuardian() throws {
+        let (dir, url) = try makeTempStorage()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // 1. Third-party China mirror failover ordering
+        let dmgURL = URL(string: "https://github.com/zzephyrxx/Niche/releases/download/v0.5.0/Niche-0.5.0-macOS-arm64.dmg")!
+        let cnChain = ReleaseDownloadMirrorResolver.candidateURLs(for: dmgURL, source: .chinaMirror)
+        #expect(cnChain.count == ReleaseDownloadMirrorResolver.defaultChinaMirrorPrefixes.count + 1)
+        #expect(cnChain.first?.isMirror == true)
+        #expect(cnChain.first?.url.absoluteString.hasSuffix(dmgURL.absoluteString) == true)
+        #expect(cnChain.last?.isMirror == false)
+        #expect(cnChain.last?.url == dmgURL)
+
+        let directOnly = ReleaseDownloadMirrorResolver.candidateURLs(for: dmgURL, source: .githubDirect)
+        #expect(directOnly.count == 1)
+        #expect(directOnly[0].isMirror == false)
+        #expect(directOnly[0].url == dmgURL)
+
+        let autoEN = ReleaseDownloadMirrorResolver.candidateURLs(for: dmgURL, source: .auto, preferChinaInAuto: false)
+        #expect(autoEN.first?.isMirror == false)
+        #expect(autoEN.last?.isMirror == true)
+
+        let autoZH = ReleaseDownloadMirrorResolver.candidateURLs(for: dmgURL, source: .auto, preferChinaInAuto: true)
+        #expect(autoZH.first?.isMirror == true)
+        #expect(autoZH.last?.isMirror == false)
+
+        // 2. Post-update changelog upgrade detection & bundled history
+        #expect(ReleaseHistoryCatalog.shouldPresentPostUpdateChangelog(previousVersion: nil, currentVersion: "0.5.0") == false)
+        #expect(ReleaseHistoryCatalog.shouldPresentPostUpdateChangelog(previousVersion: "0.5.0", currentVersion: "0.5.0") == false)
+        #expect(ReleaseHistoryCatalog.shouldPresentPostUpdateChangelog(previousVersion: "0.6.0", currentVersion: "0.5.0") == false)
+        #expect(ReleaseHistoryCatalog.shouldPresentPostUpdateChangelog(previousVersion: "0.4.0", currentVersion: "0.5.0") == true)
+        #expect(ReleaseHistoryCatalog.builtInEntries.first?.tagName == "v0.5.0")
+        #expect(ReleaseHistoryCatalog.builtInEntries.count >= 6)
+
+        let store = LayoutStore(storageURL: url)
+        let suite = "dev.niche.test.upgrade.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let updater = GitHubReleaseUpdater(store: store, defaults: defaults)
+        // Fresh install records current version without popping changelog
+        #expect(updater.detectAndRecordVersionUpgrade() == nil)
+        // Simulating prior v0.4.0 triggers upgrade changelog once, then clears
+        defaults.set("0.4.0", forKey: "dev.niche.updater.lastLaunchedVersion")
+        #expect(updater.detectAndRecordVersionUpgrade() == "0.4.0")
+        #expect(updater.detectAndRecordVersionUpgrade() == nil)
+
+        // 3. Feature-bound panel permission notices
+        #expect(PanelPermissionNotice.highestPriority(
+            isAccessibilityTrusted: true,
+            needsNativeHide: false,
+            isLiveActivitySupported: true,
+            hideLiveActivityEnabled: false,
+            hasLiveActivityAccess: false
+        ) == nil)
+        #expect(PanelPermissionNotice.highestPriority(
+            isAccessibilityTrusted: true,
+            needsNativeHide: false,
+            isLiveActivitySupported: true,
+            hideLiveActivityEnabled: true,
+            hasLiveActivityAccess: false
+        ) == .liveActivityConfig)
+        #expect(PanelPermissionNotice.highestPriority(
+            isAccessibilityTrusted: false,
+            needsNativeHide: true,
+            isLiveActivitySupported: true,
+            hideLiveActivityEnabled: true,
+            hasLiveActivityAccess: false
+        ) == .accessibility)
+        #expect(PanelPermissionNotice.highestPriority(
+            isAccessibilityTrusted: true,
+            needsNativeHide: true,
+            isLiveActivitySupported: true,
+            hideLiveActivityEnabled: true,
+            hasLiveActivityAccess: false
+        ) == .nativeHide)
+
+        // 4. New NicheSettings fields decode backward-compatibly & round-trip cleanly
+        let legacyDecoded = try JSONDecoder().decode(NicheSettings.self, from: #"{}"#.data(using: .utf8)!)
+        #expect(legacyDecoded.reduceMotion == false)
+        #expect(legacyDecoded.updateDownloadSource == .auto)
+
+        var custom = legacyDecoded
+        custom.reduceMotion = true
+        custom.updateDownloadSource = .chinaMirror
+        let rt = try JSONDecoder().decode(NicheSettings.self, from: try JSONEncoder().encode(custom))
+        #expect(rt.reduceMotion == true)
+        #expect(rt.updateDownloadSource == .chinaMirror)
+
+        // 5. CrashRecoveryGuardian sentinel arm & clean disarm
+        let sentinel = dir.appendingPathComponent(".crash_sentinel_test")
+        let guardian = CrashRecoveryGuardian(sentinelURL: sentinel, executablePath: "/usr/bin/true")
+        guardian.syncArmedState(hasManagedHiddenState: true)
+        #expect(guardian.isCurrentlyArmed == true)
+        #expect(FileManager.default.fileExists(atPath: sentinel.path) == true)
+        guardian.disarmCleanly()
+        #expect(guardian.isCurrentlyArmed == false)
+        #expect(FileManager.default.fileExists(atPath: sentinel.path) == false)
+    }
 }

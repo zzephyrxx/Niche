@@ -14,6 +14,7 @@ public final class GitHubReleaseUpdater {
     private static let lastETagDefaultsKey = "dev.niche.updater.lastETag"
     private static let lastCachedReleaseDefaultsKey = "dev.niche.updater.lastCachedReleaseJSON"
     private static let dismissedBannerTagDefaultsKey = "dev.niche.updater.dismissedBannerTag"
+    private static let lastLaunchedVersionDefaultsKey = "dev.niche.updater.lastLaunchedVersion"
     private static let checkIntervalSeconds: TimeInterval = 12 * 60 * 60
 
     /// Compact state snapshot rendered by Option A ("Stardust Micro-Pill") inside Niche's alcove header.
@@ -226,9 +227,21 @@ public final class GitHubReleaseUpdater {
     private var activeDownloadTask: URLSessionDownloadTask?
     private var activeDownloadRelease: GitHubReleaseInfo?
     private var activeDownloadPackage: SelectedReleasePackage?
+    private var pendingDownloadCandidates: [ReleaseDownloadMirrorResolver.DownloadCandidate] = []
+    public private(set) var activeDownloadCandidate: ReleaseDownloadMirrorResolver.DownloadCandidate?
     private var isPreviewRelease = false
     private var previewDismissedTag: String?
     private var previewDownloadTask: Task<Void, Never>?
+
+    public var activeDownloadChannelDescription: String {
+        if let cand = activeDownloadCandidate, cand.isMirror {
+            if let host = cand.mirrorHost {
+                return L10n.t("国内镜像加速（\(host)）", "China Mirror (\(host))")
+            }
+            return L10n.t("国内镜像加速", "China Mirror")
+        }
+        return L10n.t("GitHub 官方", "GitHub Official")
+    }
 
     public init(
         store: LayoutStore,
@@ -243,11 +256,25 @@ public final class GitHubReleaseUpdater {
     }
 
     public var currentVersionString: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.5.0"
     }
 
     public var currentVersion: SemanticVersion {
-        SemanticVersion(parsing: currentVersionString) ?? SemanticVersion(major: 0, minor: 4, patch: 0)
+        SemanticVersion(parsing: currentVersionString) ?? SemanticVersion(major: 0, minor: 5, patch: 0)
+    }
+
+    /// Detects whether this launch is the first launch after upgrading from an older version,
+    /// records `currentVersionString` as the latest launched version, and returns the prior version
+    /// string when a post-update changelog should be presented.
+    @discardableResult
+    public func detectAndRecordVersionUpgrade() -> String? {
+        let prev = defaults.string(forKey: Self.lastLaunchedVersionDefaultsKey)
+        let cur = currentVersionString
+        defaults.set(cur, forKey: Self.lastLaunchedVersionDefaultsKey)
+        guard ReleaseHistoryCatalog.shouldPresentPostUpdateChangelog(previousVersion: prev, currentVersion: cur) else {
+            return nil
+        }
+        return prev
     }
 
     public var latestReleaseAPIURL: URL {
@@ -440,6 +467,27 @@ public final class GitHubReleaseUpdater {
             } catch is CancellationError {
                 return
             } catch {
+                // In China without a proxy, `api.github.com` may time out or reset; fall back through web/mirror probe!
+                let fallbackOutcome = await self.fetchLatestViaWebFallback(userAgent: userAgent)
+                guard !Task.isCancelled else { return }
+                if let fallbackOutcome {
+                    self.defaults.set(Date().timeIntervalSince1970, forKey: Self.lastCheckDefaultsKey)
+                    self.defaults.removeObject(forKey: Self.lastETagDefaultsKey)
+                    self.defaults.removeObject(forKey: Self.lastCachedReleaseDefaultsKey)
+                    if silentBackgroundReadyCheck, case .readyToInstall(let stagedRel, _, _) = priorState {
+                        if case .release(let latest) = fallbackOutcome, latest.version > stagedRel.version {
+                            self.handleResolvedReleaseResult(fallbackOutcome, curVersion: curVersion, userInitiated: false, presentModalOnAvailable: false)
+                        }
+                        return
+                    }
+                    self.handleResolvedReleaseResult(
+                        fallbackOutcome,
+                        curVersion: curVersion,
+                        userInitiated: userInitiated,
+                        presentModalOnAvailable: presentModalOnAvailable
+                    )
+                    return
+                }
                 handleBackgroundOrUserFailure(L10n.t("网络连接失败：\(error.localizedDescription)", "Network error: \(error.localizedDescription)"))
             }
         }
@@ -520,18 +568,46 @@ public final class GitHubReleaseUpdater {
         }
     }
 
+    private func fetchDataWithMirrorFallback(
+        originalURL: URL,
+        accept: String,
+        userAgent: String,
+        timeoutPerMirror: TimeInterval = 8,
+        timeoutDirect: TimeInterval = 14
+    ) async -> (Data, HTTPURLResponse)? {
+        let candidates = ReleaseDownloadMirrorResolver.candidateURLs(
+            for: originalURL,
+            source: store.settings.updateDownloadSource,
+            preferChinaInAuto: L10n.isChinese
+        )
+        for cand in candidates {
+            guard !Task.isCancelled else { return nil }
+            var req = URLRequest(
+                url: cand.url,
+                cachePolicy: .reloadIgnoringLocalCacheData,
+                timeoutInterval: cand.isMirror ? timeoutPerMirror : timeoutDirect
+            )
+            req.setValue(accept, forHTTPHeaderField: "Accept")
+            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               !Task.isCancelled,
+               let http = resp as? HTTPURLResponse,
+               (200...299).contains(http.statusCode) {
+                return (data, http)
+            }
+        }
+        return nil
+    }
+
     private func fetchLatestViaWebFallback(userAgent: String) async -> ResolvedReleaseFetch? {
         guard let webLatestURL = URL(string: "https://github.com/\(owner)/\(repo)/releases/latest") else {
             return nil
         }
-        var req = URLRequest(url: webLatestURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              !Task.isCancelled,
-              let http = resp as? HTTPURLResponse,
-              (200...299).contains(http.statusCode) else {
+        guard let (data, http) = await fetchDataWithMirrorFallback(
+            originalURL: webLatestURL,
+            accept: "application/json",
+            userAgent: userAgent
+        ) else {
             return nil
         }
 
@@ -549,12 +625,11 @@ public final class GitHubReleaseUpdater {
         var assets: [GitHubReleaseAsset] = []
         if let encodedTag = tag.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
            let assetsURL = URL(string: "https://github.com/\(owner)/\(repo)/releases/expanded_assets/\(encodedTag)") {
-            var aReq = URLRequest(url: assetsURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-            aReq.setValue("text/html", forHTTPHeaderField: "Accept")
-            aReq.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-            if let (aData, aResp) = try? await URLSession.shared.data(for: aReq),
-               !Task.isCancelled,
-               let aHttp = aResp as? HTTPURLResponse, (200...299).contains(aHttp.statusCode),
+            if let (aData, _) = await fetchDataWithMirrorFallback(
+                originalURL: assetsURL,
+                accept: "text/html",
+                userAgent: userAgent
+            ),
                let html = String(data: aData, encoding: .utf8) {
                 assets = GitHubReleaseParser.parseExpandedAssetsHTML(html, owner: owner, repo: repo, tag: tag)
             }
@@ -732,12 +807,44 @@ public final class GitHubReleaseUpdater {
         }
     }
 
-    /// Downloads the release asset with live progress, verifies SHA-256 (if published), and stages `Niche.app`.
+    /// Downloads the release asset with automatic third-party China mirror failover -> GitHub direct,
+    /// live progress, strict SHA-256 verification, and `Niche.app` staging.
     public func downloadUpdate(release: GitHubReleaseInfo, package: SelectedReleasePackage) {
         cancelDownloadInternal()
 
+        let candidates = ReleaseDownloadMirrorResolver.candidateURLs(
+            for: package.packageAsset.browserDownloadURL,
+            source: store.settings.updateDownloadSource,
+            preferChinaInAuto: L10n.isChinese
+        )
+        activeDownloadRelease = release
+        activeDownloadPackage = package
+        pendingDownloadCandidates = candidates
+        startNextDownloadCandidate(release: release, package: package)
+    }
+
+    private func startNextDownloadCandidate(
+        release: GitHubReleaseInfo,
+        package: SelectedReleasePackage,
+        fallbackErrorMessage: String? = nil
+    ) {
+        guard !pendingDownloadCandidates.isEmpty else {
+            cleanupDownloadSession()
+            state = .failed(message: fallbackErrorMessage ?? L10n.t("下载更新失败，请稍后重试", "Update download failed — please try again later"))
+            return
+        }
+
+        // Invalidate previous URLSession before launching the next failover candidate
+        activeDownloadTask?.cancel()
+        activeDownloadSession?.invalidateAndCancel()
+        activeDownloadTask = nil
+        activeDownloadSession = nil
+        activeDownloadProxy = nil
+
+        let candidate = pendingDownloadCandidates.removeFirst()
         let downloadID = UUID()
         activeDownloadID = downloadID
+        activeDownloadCandidate = candidate
         activeDownloadRelease = release
         activeDownloadPackage = package
         state = .downloading(
@@ -763,12 +870,17 @@ public final class GitHubReleaseUpdater {
             },
             onFinished: { [weak self] tempLocation, response in
                 guard let self else { return }
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 200
-                guard (200...299).contains(status) else {
+                let http = response as? HTTPURLResponse
+                let status = http?.statusCode ?? 200
+                let contentType = http?.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+                let looksLikeHTML = contentType.contains("text/html")
+                guard (200...299).contains(status), !looksLikeHTML else {
+                    let msg = looksLikeHTML
+                        ? L10n.t("镜像节点返回异常页面，正在切换线路…", "Mirror returned an invalid HTML page")
+                        : L10n.t("下载更新失败（HTTP \(status)）", "Download failed (HTTP \(status))")
                     Task { @MainActor [weak self] in
                         guard let self, self.activeDownloadID == downloadID else { return }
-                        self.cleanupDownloadSession()
-                        self.state = .failed(message: L10n.t("下载更新失败（HTTP \(status)）", "Download failed (HTTP \(status))"))
+                        self.startNextDownloadCandidate(release: release, package: package, fallbackErrorMessage: msg)
                     }
                     return
                 }
@@ -781,33 +893,44 @@ public final class GitHubReleaseUpdater {
                 }
                 Task { @MainActor [weak self] in
                     guard let self, self.activeDownloadID == downloadID else { return }
+                    let remainingFallbacks = self.pendingDownloadCandidates
+                    let usedMirror = candidate.isMirror
                     self.cleanupDownloadSession()
                     guard let pkgURL = persistedURL else {
                         self.state = .failed(message: L10n.t("保存下载安装包失败", "Failed to save downloaded package"))
                         return
                     }
-                    self.startVerifyAndStage(release: release, package: package, localPackageURL: pkgURL)
+                    self.pendingDownloadCandidates = remainingFallbacks
+                    self.activeDownloadCandidate = candidate
+                    self.startVerifyAndStage(
+                        release: release,
+                        package: package,
+                        localPackageURL: pkgURL,
+                        allowMirrorFailover: usedMirror && !remainingFallbacks.isEmpty
+                    )
                 }
             },
             onError: { [weak self] error in
                 Task { @MainActor [weak self] in
                     guard let self, self.activeDownloadID == downloadID else { return }
-                    self.cleanupDownloadSession()
                     let nsErr = error as NSError
                     if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
+                        self.cleanupDownloadSession()
                         self.state = .available(release: release, package: package)
                     } else {
-                        self.state = .failed(message: L10n.t("下载失败：\(error.localizedDescription)", "Download failed: \(error.localizedDescription)"))
+                        let msg = L10n.t("下载失败：\(error.localizedDescription)", "Download failed: \(error.localizedDescription)")
+                        self.startNextDownloadCandidate(release: release, package: package, fallbackErrorMessage: msg)
                     }
                 }
             }
         )
 
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 30
-        config.timeoutIntervalForResource = 300
+        // Public China proxies get a brisk 12s connect/read timeout so unresponsive nodes fail over promptly.
+        config.timeoutIntervalForRequest = candidate.isMirror ? 12 : 30
+        config.timeoutIntervalForResource = candidate.isMirror ? 180 : 300
         let session = URLSession(configuration: config, delegate: proxy, delegateQueue: nil)
-        var req = URLRequest(url: package.packageAsset.browserDownloadURL)
+        var req = URLRequest(url: candidate.url)
         req.setValue("Niche/\(currentVersionString) (macOS)", forHTTPHeaderField: "User-Agent")
         let task = session.downloadTask(with: req)
 
@@ -891,7 +1014,8 @@ public final class GitHubReleaseUpdater {
     private func startVerifyAndStage(
         release: GitHubReleaseInfo,
         package: SelectedReleasePackage,
-        localPackageURL: URL
+        localPackageURL: URL,
+        allowMirrorFailover: Bool = false
     ) {
         activeVerifyTask?.cancel()
         activeVerifyTask = Task { @MainActor [weak self] in
@@ -901,31 +1025,39 @@ public final class GitHubReleaseUpdater {
                     self.activeVerifyTask = nil
                 }
             }
-            await self.verifyAndStage(release: release, package: package, localPackageURL: localPackageURL)
+            await self.verifyAndStage(
+                release: release,
+                package: package,
+                localPackageURL: localPackageURL,
+                allowMirrorFailover: allowMirrorFailover
+            )
         }
     }
 
     private func verifyAndStage(
         release: GitHubReleaseInfo,
         package: SelectedReleasePackage,
-        localPackageURL: URL
+        localPackageURL: URL,
+        allowMirrorFailover: Bool = false
     ) async {
         state = .verifying(release: release)
 
         // 1. SHA-256 checksum verification (fail-closed when a `.sha256` sidecar is published)
         var expectedHex = package.packageAsset.sha256DigestHex
         if expectedHex == nil, let shaAsset = package.checksumAsset {
-            var req = URLRequest(url: shaAsset.browserDownloadURL, timeoutInterval: 15)
-            req.setValue("Niche/\(currentVersionString) (macOS)", forHTTPHeaderField: "User-Agent")
-            if let (data, resp) = try? await URLSession.shared.data(for: req),
-               !Task.isCancelled,
-               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+            let userAgent = "Niche/\(currentVersionString) (macOS)"
+            if let (data, _) = await fetchDataWithMirrorFallback(
+                originalURL: shaAsset.browserDownloadURL,
+                accept: "text/plain,*/*",
+                userAgent: userAgent
+            ),
                let text = String(data: data, encoding: .utf8) {
                 expectedHex = ReleaseAssetSelector.parseSHA256Text(text, expectedFilename: package.packageAsset.name)
             }
             guard !Task.isCancelled else { return }
             guard expectedHex != nil else {
                 try? FileManager.default.removeItem(at: localPackageURL)
+                pendingDownloadCandidates.removeAll()
                 state = .failed(message: UpdaterError.checksumFetchFailed.localizedDescription)
                 return
             }
@@ -951,9 +1083,20 @@ public final class GitHubReleaseUpdater {
         guard !Task.isCancelled else { return }
         switch extractResult {
         case .success(let stagedAppURL):
+            pendingDownloadCandidates.removeAll()
             state = .readyToInstall(release: release, stagedAppURL: stagedAppURL, packageURL: localPackageURL)
         case .failure(let error):
-            state = .failed(message: error.localizedDescription)
+            if allowMirrorFailover && !pendingDownloadCandidates.isEmpty {
+                try? FileManager.default.removeItem(at: localPackageURL)
+                startNextDownloadCandidate(
+                    release: release,
+                    package: package,
+                    fallbackErrorMessage: error.localizedDescription
+                )
+            } else {
+                pendingDownloadCandidates.removeAll()
+                state = .failed(message: error.localizedDescription)
+            }
         }
     }
 
@@ -976,6 +1119,8 @@ public final class GitHubReleaseUpdater {
         activeDownloadProxy = nil
         activeDownloadRelease = nil
         activeDownloadPackage = nil
+        pendingDownloadCandidates.removeAll()
+        activeDownloadCandidate = nil
     }
 
     private func existingStagedApp(for version: SemanticVersion) -> URL? {

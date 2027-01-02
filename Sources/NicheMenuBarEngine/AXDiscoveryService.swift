@@ -34,12 +34,19 @@ public final class AXDiscoveryService {
         let appPath: String?
         let isSystem: Bool
         let isOutsideApps: Bool
+        let launchTimestamp: TimeInterval
+    }
+
+    private struct ButtonHandleKey: Hashable, Sendable {
+        let pid: pid_t
+        let axChildIndex: Int
     }
 
     private struct Entry: Sendable {
-        let item: MenuBarItem
+        var item: MenuBarItem
         let button: SendableAXElement
         var menu: SendableAXElement?
+        let launchTimestamp: TimeInterval
     }
 
     private final class ThreadSafeCollector: @unchecked Sendable {
@@ -61,19 +68,96 @@ public final class AXDiscoveryService {
     }
 
     // Hiding an icon can remove it from AXExtrasMenuBar without destroying the button.
-    // Retain the AX handle only for its original process and status-item index.
-    private var lastButtons: [ItemKey: Entry] = [:]
+    // Key by (pid, axChildIndex) so multi-instance apps (e.g. multi-account QQ) never overwrite each other.
+    private var lastButtons: [ButtonHandleKey: Entry] = [:]
 
     func lastButton(for item: MenuBarItem) -> SendableAXElement? {
-        guard let entry = lastButtons[item.key], entry.item.pid == item.pid else { return nil }
+        let key = ButtonHandleKey(pid: item.pid, axChildIndex: item.axChildIndex)
+        guard let entry = lastButtons[key], entry.item.pid == item.pid else { return nil }
         return entry.button
     }
 
     func attachedMenu(for click: StatusItemClick) -> SendableAXElement? {
-        guard let entry = lastButtons[click.item.key], entry.item.pid == click.item.pid,
+        let key = ButtonHandleKey(pid: click.item.pid, axChildIndex: click.item.axChildIndex)
+        guard let entry = lastButtons[key], entry.item.pid == click.item.pid,
               StatusItemClick.acceptsAttachedMenu(rightClick: click.rightClick, actions: entry.item.actions)
         else { return nil }
         return entry.menu
+    }
+
+    /// Filters out degenerate spacer/placeholder `NSStatusItem`s created by third-party menu bar
+    /// organizers (e.g. LiteBar, Ice, Hidden Bar, Bartender) — such as 10,000pt spacers, 0-width
+    /// collapsed separators, or disabled blank items — so they never duplicate the app in Niche.
+    public nonisolated static func isDegenerateSpacerStatusItem(
+        frame: CGRect,
+        title: String,
+        description: String,
+        actions: [String],
+        isEnabled: Bool
+    ) -> Bool {
+        if frame.width > 400 {
+            return true
+        }
+        let hasText = !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if frame.height > 0 && frame.width <= 1.5 && !hasText {
+            return true
+        }
+        if !isEnabled && !hasText && actions.isEmpty {
+            return true
+        }
+        if frame.width > 0 && frame.width < 2 && !hasText && actions.isEmpty {
+            return true
+        }
+        return false
+    }
+
+    /// Assigns globally unique sequential `ItemKey.instanceIndex` values across all processes sharing
+    /// the same `bundleID` (ordered deterministically by launch timestamp, PID, and `axChildIndex`),
+    /// preserving each item's original per-process `axChildIndex` so clicks route accurately.
+    public nonisolated static func assignUniqueInstanceKeys(
+        _ rawItems: [(item: MenuBarItem, launchTimestamp: TimeInterval)]
+    ) -> [MenuBarItem] {
+        let sorted = rawItems.sorted { lhs, rhs in
+            if lhs.item.key.bundleID != rhs.item.key.bundleID {
+                return lhs.item.key.bundleID < rhs.item.key.bundleID
+            }
+            if lhs.launchTimestamp != rhs.launchTimestamp {
+                return lhs.launchTimestamp < rhs.launchTimestamp
+            }
+            if lhs.item.pid != rhs.item.pid {
+                return lhs.item.pid < rhs.item.pid
+            }
+            return lhs.item.axChildIndex < rhs.item.axChildIndex
+        }
+
+        var nextIndexByBundle: [String: Int] = [:]
+        var result: [MenuBarItem] = []
+        result.reserveCapacity(sorted.count)
+        for pair in sorted {
+            let orig = pair.item
+            let idx = nextIndexByBundle[orig.key.bundleID, default: 0]
+            nextIndexByBundle[orig.key.bundleID] = idx + 1
+            if idx == orig.key.instanceIndex {
+                result.append(orig)
+            } else {
+                result.append(MenuBarItem(
+                    key: ItemKey(bundleID: orig.key.bundleID, instanceIndex: idx),
+                    pid: orig.pid,
+                    axChildIndex: orig.axChildIndex,
+                    appName: orig.appName,
+                    axTitle: orig.axTitle,
+                    axDescription: orig.axDescription,
+                    frame: orig.frame,
+                    actions: orig.actions,
+                    isSystemItem: orig.isSystemItem,
+                    isOutsideApplications: orig.isOutsideApplications,
+                    appPath: orig.appPath,
+                    isInHiddenZone: orig.isInHiddenZone
+                ))
+            }
+        }
+        return result
     }
 
     private var knownMenuBarPIDs: Set<pid_t> = []
@@ -194,11 +278,7 @@ public final class AXDiscoveryService {
         }
     }
 
-    public func discover(
-        dividerX: CGFloat?,
-        forceFullScan: Bool = false
-    ) -> (items: [MenuBarItem], latencyMs: Double) {
-        let start = CFAbsoluteTimeGetCurrent()
+    private func collectCandidates(forceFullScan: Bool) -> (candidates: [RawAppDescriptor], useCache: Bool) {
         let selfPID = ProcessInfo.processInfo.processIdentifier
         let useCache = !forceFullScan && !knownMenuBarPIDs.isEmpty
 
@@ -236,11 +316,18 @@ public final class AXDiscoveryService {
                 appName: appName,
                 appPath: appPath,
                 isSystem: isSystem,
-                isOutsideApps: isOutsideApps
+                isOutsideApps: isOutsideApps,
+                launchTimestamp: app.launchDate?.timeIntervalSince1970 ?? Double(pid)
             )
         }
+        return (candidates, useCache)
+    }
 
-        // Bounded 4-way concurrency with 250ms timeout avoids macOS AX IPC starvation
+    private nonisolated static func scanCandidatesOffMain(
+        _ candidates: [RawAppDescriptor],
+        dividerX: CGFloat?
+    ) -> [Entry] {
+        // Bounded 4-way concurrency with 200ms timeout avoids macOS AX IPC starvation
         let collector = ThreadSafeCollector()
         let group = DispatchGroup()
         let semaphore = DispatchSemaphore(value: 4)
@@ -255,10 +342,11 @@ public final class AXDiscoveryService {
                     group.leave()
                 }
                 let axApp = AXUIElementCreateApplication(desc.pid)
-                AXUIElementSetMessagingTimeout(axApp, 0.25)
-                guard let barObj = Self.copyAXValueStatic(axApp, kAXExtrasMenuBarAttribute) else { return }
+                AXUIElementSetMessagingTimeout(axApp, 0.20)
+                guard let barObj = Self.copyAXValueStatic(axApp, kAXExtrasMenuBarAttribute),
+                      CFGetTypeID(barObj) == AXUIElementGetTypeID() else { return }
                 let barElem = barObj as! AXUIElement
-                AXUIElementSetMessagingTimeout(barElem, 0.25)
+                AXUIElementSetMessagingTimeout(barElem, 0.20)
                 guard let children = Self.copyAXValueStatic(barElem, kAXChildrenAttribute) as? [AXUIElement],
                       !children.isEmpty else {
                     return
@@ -266,17 +354,30 @@ public final class AXDiscoveryService {
 
                 var batch: [Entry] = []
                 for (childIdx, child) in children.enumerated() {
-                    AXUIElementSetMessagingTimeout(child, 0.25)
+                    AXUIElementSetMessagingTimeout(child, 0.20)
                     let frame = Self.copyAXFrameStatic(child) ?? .zero
                     let title = (Self.copyAXValueStatic(child, kAXTitleAttribute) as? String) ?? ""
                     let axDesc = (Self.copyAXValueStatic(child, kAXDescriptionAttribute) as? String) ?? ""
                     let actions = Self.copyAXActionsStatic(child)
+                    let isEnabled = (Self.copyAXValueStatic(child, kAXEnabledAttribute) as? Bool) ?? true
+
+                    if Self.isDegenerateSpacerStatusItem(
+                        frame: frame,
+                        title: title,
+                        description: axDesc,
+                        actions: actions,
+                        isEnabled: isEnabled
+                    ) {
+                        continue
+                    }
+
                     let key = ItemKey(bundleID: desc.bundleID, instanceIndex: childIdx)
                     let isLeft = dividerX.map { frame.width > 0 && frame.midX < $0 } ?? false
 
                     let item = MenuBarItem(
                         key: key,
                         pid: desc.pid,
+                        axChildIndex: childIdx,
                         appName: desc.appName,
                         axTitle: title,
                         axDescription: axDesc,
@@ -291,23 +392,31 @@ public final class AXDiscoveryService {
                     // Reading the handle does not open it, click it or cache any contents.
                     let menu = item.isManageableItem && !item.isInputMethodItem
                         ? MenuMirrorService.menuChild(of: child).map(SendableAXElement.init) : nil
-                    batch.append(Entry(item: item, button: SendableAXElement(child), menu: menu))
+                    batch.append(Entry(item: item, button: SendableAXElement(child), menu: menu, launchTimestamp: desc.launchTimestamp))
                 }
                 collector.append(batch)
             }
         }
         group.wait()
+        return collector.snapshot()
+    }
 
-        let snapshot = collector.snapshot()
-        for var entry in snapshot {
-            let key = entry.item.key
-            if entry.menu == nil, let previous = lastButtons[key],
+    private func finalizeSnapshot(_ rawSnapshot: [Entry], useCache: Bool, startTime: CFAbsoluteTime) -> (items: [MenuBarItem], latencyMs: Double) {
+        let uniqueItems = Self.assignUniqueInstanceKeys(rawSnapshot.map { ($0.item, $0.launchTimestamp) })
+        let byHandle = Dictionary(uniqueItems.map { (ButtonHandleKey(pid: $0.pid, axChildIndex: $0.axChildIndex), $0) }, uniquingKeysWith: { first, _ in first })
+
+        for var entry in rawSnapshot {
+            let handleKey = ButtonHandleKey(pid: entry.item.pid, axChildIndex: entry.item.axChildIndex)
+            if let assigned = byHandle[handleKey] {
+                entry.item = assigned
+            }
+            if entry.menu == nil, let previous = lastButtons[handleKey],
                previous.item.pid == entry.item.pid, CFEqual(previous.button.element, entry.button.element) {
                 entry.menu = previous.menu
             }
-            lastButtons[key] = entry
+            lastButtons[handleKey] = entry
         }
-        var discovered = snapshot.map(\.item)
+        var discovered = uniqueItems
         let activePIDs = Set(discovered.map(\.pid))
 
         // Merge active PIDs and evict non-menu-bar apps after 2 consecutive full-scan misses
@@ -336,8 +445,32 @@ public final class AXDiscoveryService {
         }
         fullScanMissCounts = fullScanMissCounts.filter { knownMenuBarPIDs.contains($0.key) }
         discovered.sort { $0.frame.minX < $1.frame.minX }
-        let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
+        let elapsed = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
         return (discovered, elapsed)
+    }
+
+    public func discover(
+        dividerX: CGFloat?,
+        forceFullScan: Bool = false
+    ) -> (items: [MenuBarItem], latencyMs: Double) {
+        let start = CFAbsoluteTimeGetCurrent()
+        let (candidates, useCache) = collectCandidates(forceFullScan: forceFullScan)
+        let snapshot = Self.scanCandidatesOffMain(candidates, dividerX: dividerX)
+        return finalizeSnapshot(snapshot, useCache: useCache, startTime: start)
+    }
+
+    /// Non-blocking asynchronous AX discovery: performs all cross-process AX IPC off `@MainActor`
+    /// so UI animations, drag sessions, and `CGEventTap` never stall!
+    public func discoverAsync(
+        dividerX: CGFloat?,
+        forceFullScan: Bool = false
+    ) async -> (items: [MenuBarItem], latencyMs: Double) {
+        let start = CFAbsoluteTimeGetCurrent()
+        let (candidates, useCache) = collectCandidates(forceFullScan: forceFullScan)
+        let snapshot = await Task.detached(priority: .userInitiated) {
+            Self.scanCandidatesOffMain(candidates, dividerX: dividerX)
+        }.value
+        return finalizeSnapshot(snapshot, useCache: useCache, startTime: start)
     }
 
     nonisolated static func statusElement(pid: pid_t, instanceIndex: Int) -> AXUIElement? {
@@ -366,16 +499,37 @@ public final class AXDiscoveryService {
         return child
     }
 
+    /// Zero-IPC (<0.01ms) cache-only top-bar hit test safe to call synchronously inside a `CGEventTap` callback.
+    public func cachedHitTestMenuBarItem(atAXPoint axPoint: CGPoint, existingItems: [MenuBarItem]) -> MenuBarItem? {
+        let visibleCandidates = existingItems.filter {
+            $0.isManageableItem && !$0.isInHiddenZone && $0.frame.width > 0
+        }
+        if let exact = visibleCandidates.first(where: {
+            $0.frame.insetBy(dx: -6, dy: -10).contains(axPoint)
+        }) {
+            return exact
+        }
+        var best: (item: MenuBarItem, dist: CGFloat)?
+        for item in visibleCandidates {
+            let d = abs(item.frame.midX - axPoint.x)
+            if d <= 20, best == nil || d < best!.dist {
+                best = (item, d)
+            }
+        }
+        return best?.item
+    }
+
     /// Ultra-fast (< 1ms) live top-bar hit-test combining `AXUIElementCopyElementAtPosition` with
-    /// cached status item frames — reliably identifies the exact menu bar app grabbed during `⌘ + Drag`
-    /// even if Niche hasn't been opened recently or menu bar icons shifted!
+    /// status-window ownership and cached status item frames — reliably identifies the exact menu bar
+    /// app grabbed during `⌘ + Drag`, including custom `NSStatusBarWindow` views and `MenuBarAgent` proxies.
     public func hitTestMenuBarItem(atAXPoint axPoint: CGPoint, existingItems: [MenuBarItem]) -> MenuBarItem? {
         let selfPID = ProcessInfo.processInfo.processIdentifier
+        let bands = MenuBarGeometry.liveMenuBarBands()
 
         // 1. Live system-wide AX hit-test directly under cursor (walks up parent chain to handle
         // custom SwiftUI / Electron / Tauri status views whose topmost AX hit is AXImage or AXGroup!)
         let sys = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(sys, 0.06)
+        AXUIElementSetMessagingTimeout(sys, 0.05)
         var rawElem: AXUIElement?
         if AXUIElementCopyElementAtPosition(sys, Float(axPoint.x), Float(axPoint.y), &rawElem) == .success,
            let elem = rawElem {
@@ -399,10 +553,6 @@ public final class AXDiscoveryService {
                         for _ in 0..<6 {
                             guard let cur = cursorElem else { break }
                             let r = (Self.copyAXValueStatic(cur, kAXRoleAttribute) as? String) ?? ""
-                            if r == (kAXWindowRole as String) {
-                                belongsToRegularWindowOrMainMenu = true
-                                break
-                            }
                             if r == (kAXMenuBarRole as String), let mainAppMenuBar, CFEqual(cur, mainAppMenuBar) {
                                 belongsToRegularWindowOrMainMenu = true
                                 break
@@ -410,6 +560,19 @@ public final class AXDiscoveryService {
                             if !matchedMenuRole && acceptedRoles.contains(r) {
                                 statusElem = cur
                                 matchedMenuRole = true
+                                // Once we found an explicit menu bar item, stop before hitting its hosting NSStatusBarWindow.
+                                if r == (kAXMenuBarItemRole as String) || r == "AXMenuExtra" {
+                                    break
+                                }
+                            }
+                            if r == (kAXWindowRole as String) {
+                                // Only reject tall regular application windows; short NSStatusBarWindows belong to the bar!
+                                let winFrame = Self.copyAXFrameStatic(cur)
+                                let isStatusBarWindow = winFrame.map { MenuBarGeometry.isValidMenuBarFrame($0, in: bands) } ?? false
+                                if !isStatusBarWindow {
+                                    belongsToRegularWindowOrMainMenu = true
+                                }
+                                break
                             }
                             if let parent = Self.copyAXValueStatic(cur, kAXParentAttribute),
                                CFGetTypeID(parent) == AXUIElementGetTypeID() {
@@ -418,9 +581,6 @@ public final class AXDiscoveryService {
                                 break
                             }
                         }
-                        // Require the hit to lie squarely inside a display's top menu bar band and NOT inside
-                        // a regular application window or its left-side File/Edit application menu bar.
-                        let bands = MenuBarGeometry.liveMenuBarBands()
                         let hitFrame = Self.copyAXFrameStatic(statusElem)
                         let inBarBand = hitFrame.map { MenuBarGeometry.isValidMenuBarFrame($0, in: bands) }
                             ?? bands.contains { $0.contains(point: axPoint) }
@@ -431,6 +591,9 @@ public final class AXDiscoveryService {
                                     && $0.frame.insetBy(dx: -8, dy: -10).contains(axPoint)
                             }) {
                                 return matched
+                            }
+                            if let samePIDSingle = existingItems.first(where: { $0.pid == pid && $0.isManageableItem }) {
+                                return samePIDSingle
                             }
                             let bandTop = MenuBarGeometry.band(containingX: axPoint.x, in: bands)?.topY ?? 0
                             let fallbackY = max(bandTop, axPoint.y - 12)
@@ -443,6 +606,7 @@ public final class AXDiscoveryService {
                             let item = MenuBarItem(
                                 key: ItemKey(bundleID: bid, instanceIndex: 0),
                                 pid: pid,
+                                axChildIndex: 0,
                                 appName: isAllowedSystem ? L10n.t("输入法", "Input Method") : (app.localizedName ?? bid),
                                 axTitle: title,
                                 axDescription: axDesc,
@@ -461,24 +625,57 @@ public final class AXDiscoveryService {
             }
         }
 
-        // 2. Fallback to exact visible item frames (excluding macOS 27 hidden/stacked slots)
-        let visibleCandidates = existingItems.filter {
-            $0.isManageableItem && !$0.isInHiddenZone && $0.frame.width > 0
+        // 2. Fallback to exact/nearby cached visible item frames
+        if let cached = cachedHitTestMenuBarItem(atAXPoint: axPoint, existingItems: existingItems) {
+            return cached
         }
-        if let exact = visibleCandidates.first(where: {
-            $0.frame.insetBy(dx: -6, dy: -10).contains(axPoint)
-        }) {
-            return exact
-        }
-        // 3. Nearest horizontal visible item within ±20pt (covers macOS 27 MenuBarAgent-wrapped edges)
-        var best: (item: MenuBarItem, dist: CGFloat)?
-        for item in visibleCandidates {
-            let d = abs(item.frame.midX - axPoint.x)
-            if d <= 20, best == nil || d < best!.dist {
-                best = (item, d)
+
+        // 3. WindowServer status-layer (`layer == 25`) ownership lookup: catches macOS 27 MenuBarAgent-proxied
+        // or freshly launched third-party menu bar icons without blocking on a full AX scan!
+        let statusLayer = Int(CGWindowLevelForKey(.statusWindow))
+        let opts: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        if let winList = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] {
+            for info in winList {
+                guard let layer = info[kCGWindowLayer as String] as? Int, layer == statusLayer,
+                      let ownerPID = info[kCGWindowOwnerPID as String] as? pid_t,
+                      ownerPID != 0, ownerPID != selfPID,
+                      let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
+                      let rect = CGRect(dictionaryRepresentation: boundsDict as CFDictionary),
+                      MenuBarGeometry.isValidMenuBarFrame(rect, in: bands),
+                      rect.insetBy(dx: -6, dy: -8).contains(axPoint) else {
+                    continue
+                }
+                if let matched = existingItems.first(where: { $0.pid == ownerPID && $0.isManageableItem }) {
+                    return matched
+                }
+                guard let app = NSRunningApplication(processIdentifier: ownerPID),
+                      let bid = app.bundleIdentifier, !bid.isEmpty,
+                      bid != Bundle.main.bundleIdentifier else {
+                    continue
+                }
+                let isAllowedSystem = (bid == MenuBarItem.inputMethodBundleID)
+                let isThirdParty = !bid.hasPrefix("com.apple.")
+                guard isThirdParty || isAllowedSystem else { continue }
+                let appPath = app.bundleURL?.path
+                let isOutside = isThirdParty && (appPath.map { !$0.hasPrefix("/Applications/") && !$0.hasPrefix("/System/") } ?? false)
+                knownMenuBarPIDs.insert(ownerPID)
+                return MenuBarItem(
+                    key: ItemKey(bundleID: bid, instanceIndex: 0),
+                    pid: ownerPID,
+                    axChildIndex: 0,
+                    appName: isAllowedSystem ? L10n.t("输入法", "Input Method") : (app.localizedName ?? bid),
+                    axTitle: "",
+                    axDescription: "",
+                    frame: rect,
+                    actions: [],
+                    isSystemItem: !isThirdParty,
+                    isOutsideApplications: isOutside,
+                    appPath: appPath,
+                    isInHiddenZone: false
+                )
             }
         }
-        return best?.item
+        return nil
     }
 
     nonisolated static func copyAXValueStatic(_ elem: AXUIElement, _ attr: String) -> AnyObject? {
@@ -669,7 +866,7 @@ struct StatusItemClick: Sendable {
     func resolve(_ mode: Mode) -> ResolvedTarget? {
         if mode == .hidden {
             for pid in candidatePIDs {
-                if let current = AXDiscoveryService.statusElement(pid: pid, instanceIndex: item.key.instanceIndex) {
+                if let current = AXDiscoveryService.statusElement(pid: pid, instanceIndex: item.axChildIndex) {
                     return ResolvedTarget(element: SendableAXElement(current), pid: pid)
                 }
             }
@@ -692,7 +889,7 @@ struct StatusItemClick: Sendable {
             var fallback: ResolvedTarget?
             var hit: (pid: pid_t, point: CGPoint)?
             for pid in candidatePIDs {
-                let live = AXDiscoveryService.statusElement(pid: pid, instanceIndex: item.key.instanceIndex)
+                let live = AXDiscoveryService.statusElement(pid: pid, instanceIndex: item.axChildIndex)
                 guard let element = live ?? statusWindowElement(forPID: pid, bands: bands) else { continue }
                 let target = ResolvedTarget(element: SendableAXElement(element), pid: pid, expandedOverflowChevron: expandedChevron)
                 // A parked parent icon must not mask a clickable helper process.
@@ -734,7 +931,7 @@ struct StatusItemClick: Sendable {
     // Some status items have an on-screen window before AXExtrasMenuBar is published.
     // Only use a unique window owned by this process and a matching AX hit.
     private func statusWindowElement(forPID pid: pid_t, bands: [MenuBarGeometry.DisplayMenuBarBand]) -> AXUIElement? {
-        guard item.key.instanceIndex == 0 else { return nil }
+        guard item.axChildIndex == 0 else { return nil }
         let candidates = MenuMirrorService.visibleWindows(for: pid).filter {
             $0.layer == CGWindowLevelForKey(.statusWindow) && MenuBarGeometry.isValidMenuBarFrame($0.bounds, in: bands)
         }

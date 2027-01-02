@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_CONFIG="${1:-release}"
 APP_NAME="Niche"
 APP_BUNDLE="$ROOT_DIR/build/${APP_NAME}.app"
-VERSION="${NICHE_VERSION:-0.4.0}"
+VERSION="${NICHE_VERSION:-0.5.0}"
 BUILD_NUMBER="${NICHE_BUILD_NUMBER:-1}"
 SIGN_IDENTITY="${NICHE_SIGN_IDENTITY:-}"
 RUN_TEST_APP=false
@@ -85,8 +85,6 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
-    <key>NSScreenCaptureUsageDescription</key>
-    <string>Niche 可根据清透玻璃背后的亮度调整文字颜色，画面仅在本机处理，不保存、不上传。</string>
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
 </dict>

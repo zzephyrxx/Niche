@@ -125,7 +125,7 @@ public final class NicheLogoRenderer {
             }
         }
 
-        if renderedCache.count > 160 {
+        if renderedCache.count > 32 {
             renderedCache.removeAll()
         }
         renderedCache[cacheKey] = outImage

@@ -584,6 +584,7 @@ public final class AlcovePanel: NSPanel {
     public private(set) var currentGlassTheme: GlassThemeStyle = .auto
     public private(set) var panelBorderEnabled: Bool = true
     public private(set) var panelShadowEnabled: Bool = true
+    public var reduceMotionEnabled: Bool = false
     public private(set) var isEffectivelyVisible: Bool = false
 
     public var isInternalDragActive: Bool = false
@@ -650,7 +651,9 @@ public final class AlcovePanel: NSPanel {
         )
 
         level = Self.restingWindowLevel
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        // `.stationary` (instead of `.transient`) keeps Niche unaffected by Exposé / "Click wallpaper to
+        // reveal desktop" (Show Desktop) on macOS 14–27 so clicking Niche while viewing the desktop always opens!
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
@@ -1113,6 +1116,7 @@ public final class AlcovePanel: NSPanel {
         isEffectivelyVisible = true
         yieldedPopupWindowID = nil
         level = Self.restingWindowLevel
+        visualEffectView?.state = .active
         applyGlassTheme(currentGlassTheme)
 
         let finalFrame = anchoredFrame(below: triggerFrame, preferredSize: preferredSize)
@@ -1123,6 +1127,19 @@ public final class AlcovePanel: NSPanel {
             width: max(0, finalFrame.width - shadowPadX * 2),
             height: max(0, finalFrame.height - shadowPadTop - shadowPadBottom - arrowHeight)
         )
+
+        if reduceMotionEnabled {
+            setFrame(finalFrame, display: true)
+            contentView?.layoutSubtreeIfNeeded()
+            updateSurfaceSilhouetteMask()
+            shadowView?.renderShadowIfNeeded(force: true)
+            alphaValue = 1.0
+            orderFrontRegardless()
+            scheduleClearGlassLuminanceProbe(for: finalGlassFrame)
+            installDismissMonitors()
+            return
+        }
+
         let startFrame = NSRect(
             x: finalFrame.origin.x,
             y: finalFrame.origin.y + 7,
@@ -1153,7 +1170,7 @@ public final class AlcovePanel: NSPanel {
         guard isEffectivelyVisible else { return }
         let targetFrame = anchoredFrame(below: triggerFrame, preferredSize: preferredSize)
         alignPointer(to: triggerFrame, panelFrame: targetFrame)
-        if animated {
+        if animated && !reduceMotionEnabled {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.16
                 ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
@@ -1206,7 +1223,16 @@ public final class AlcovePanel: NSPanel {
         removeDismissMonitors()
         lumaProbeTask?.cancel()
         lumaProbeTask = nil
-        guard isVisible else { return }
+        guard isVisible else {
+            releaseIdleSurfaceMemory()
+            return
+        }
+        if reduceMotionEnabled {
+            alphaValue = 0.0
+            orderOut(nil)
+            releaseIdleSurfaceMemory()
+            return
+        }
         let target = NSRect(
             x: frame.origin.x,
             y: frame.origin.y + 5,
@@ -1222,9 +1248,16 @@ public final class AlcovePanel: NSPanel {
             Task { @MainActor in
                 guard let self, self.visibilityGeneration == gen else { return }
                 self.orderOut(nil)
-                self.shadowView?.clearShadowBitmap()
+                self.releaseIdleSurfaceMemory()
             }
         })
+    }
+
+    /// Releases off-screen shadow bitmap, blur mask image, and WindowServer active blur buffer while idle.
+    private func releaseIdleSurfaceMemory() {
+        shadowView?.clearShadowBitmap()
+        visualEffectView?.maskImage = nil
+        visualEffectView?.state = .inactive
     }
 
     /// Aligns the protruding triangular popover arrow directly beneath `trigger.midX` in screen space,
