@@ -196,17 +196,16 @@
         <div class="hero-ctas animate-rise-delay">
           <a href="https://github.com/zzephyrxx/Niche/releases/download/v0.4.0/Niche-0.4.0-macOS-arm64.dmg" class="cta-primary" id="heroDownloadBtn" data-umami-event="download-github" data-umami-event-pos="hero">
             <svg width="14" height="17" aria-hidden="true"><use href="#apple-glyph"/></svg>
-            <span data-i18n="hero.cta">Download for Mac</span>
+            <span id="heroDownloadLabel" data-i18n="hero.cta">Download for Mac</span>
             <span class="pill-sep release-size-text">2.7 MB</span>
           </a>
-
-          <a href="https://niche.zephyrxx.top/downloads/Niche-0.4.0-macOS-arm64.dmg" class="cta-secondary cta-mirror" id="heroMirrorBtn" download hidden data-umami-event="download-mirror" data-umami-event-pos="hero">
-            <svg class="mirror-bolt-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-            </svg>
-            <span data-i18n="hero.mirror">China Mirror</span>
-          </a>
         </div>
+
+        <p class="alt-source-note hero-alt-source animate-rise-delay" id="heroAltSource" hidden>
+          <span data-i18n="download.cnRouted">Routed to China Mirror</span>
+          <span class="alt-sep" aria-hidden="true">·</span>
+          <a href="https://github.com/zzephyrxx/Niche/releases/download/v0.4.0/Niche-0.4.0-macOS-arm64.dmg" id="heroGithubAlt" data-i18n="download.altGithub" data-umami-event="download-github" data-umami-event-pos="hero-alt">Download from GitHub Releases</a>
+        </p>
 
         <ul class="hero-facts animate-rise-delay">
           <li>macOS 15 – 27</li>
@@ -626,14 +625,13 @@
               <span class="cta-icon-slide" aria-hidden="true">
                 <svg width="16" height="20"><use href="#apple-glyph"/></svg>
               </span>
-              <span class="cta-text-slide" data-i18n="download.button">Download DMG</span>
+              <span class="cta-text-slide" id="cardDownloadLabel" data-i18n="download.button">Download DMG</span>
             </a>
-            <a href="https://niche.zephyrxx.top/downloads/Niche-0.4.0-macOS-arm64.dmg" class="cta-mirror-full" id="cardMirrorBtn" download hidden data-umami-event="download-mirror" data-umami-event-pos="card">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-              </svg>
-              <span data-i18n="download.mirrorButton">China Mirror Download</span>
-            </a>
+            <p class="alt-source-note card-alt-source" id="cardAltSource" hidden>
+              <span data-i18n="download.cnRouted">Routed to China Mirror</span>
+              <span class="alt-sep" aria-hidden="true">·</span>
+              <a href="https://github.com/zzephyrxx/Niche/releases/download/v0.4.0/Niche-0.4.0-macOS-arm64.dmg" id="cardGithubAlt" data-i18n="download.altGithub" data-umami-event="download-github" data-umami-event-pos="card-alt">Download from GitHub Releases</a>
+            </p>
           </div>
 
           <div class="sha-strip">
@@ -822,15 +820,12 @@
         <div class="closing-actions">
           <a href="https://github.com/zzephyrxx/Niche/releases/download/v0.4.0/Niche-0.4.0-macOS-arm64.dmg" class="cta-primary" id="footerDownloadBtn" data-umami-event="download-github" data-umami-event-pos="footer">
             <svg width="14" height="17" aria-hidden="true"><use href="#apple-glyph"/></svg>
-            <span data-i18n="hero.cta">Download for Mac</span>
+            <span id="footerDownloadLabel" data-i18n="hero.cta">Download for Mac</span>
             <span class="pill-sep release-version-text">v0.4.0</span>
           </a>
-          <a href="https://niche.zephyrxx.top/downloads/Niche-0.4.0-macOS-arm64.dmg" class="cta-secondary cta-mirror" id="footerMirrorBtn" download hidden data-umami-event="download-mirror" data-umami-event-pos="footer">
-            <svg class="mirror-bolt-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-            </svg>
-            <span data-i18n="hero.mirror">China Mirror</span>
-          </a>
+          <p class="alt-source-note closing-alt-source" id="footerAltSource" hidden>
+            <a href="https://github.com/zzephyrxx/Niche/releases/download/v0.4.0/Niche-0.4.0-macOS-arm64.dmg" id="footerGithubAlt" data-i18n="download.orAltGithub" data-umami-event="download-github" data-umami-event-pos="footer-alt">or download from GitHub Releases</a>
+          </p>
         </div>
       </div>
     </section>

@@ -513,8 +513,45 @@ html[lang="zh-CN"] .hero-h1 {
 
 .cta-mirror[hidden],
 .cta-mirror-full[hidden],
+.alt-source-note[hidden],
 .footer-beian[hidden] {
   display: none !important;
+}
+
+.alt-source-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.alt-source-note .alt-sep {
+  opacity: 0.55;
+}
+.alt-source-note a {
+  color: var(--ink-secondary);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  transition: color 0.16s ease, text-decoration-color 0.16s ease;
+}
+.alt-source-note a:hover {
+  color: var(--ink);
+  text-decoration-color: var(--ink);
+}
+.hero-alt-source {
+  margin-top: 12px;
+}
+.card-alt-source {
+  margin-top: 2px;
+}
+.closing-alt-source {
+  justify-content: flex-end;
+  font-size: 12px;
 }
 
 .hero-facts {
@@ -2258,9 +2295,9 @@ html[lang="zh-CN"] .hero-h1 {
 }
 .closing-actions {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
 }
 .closing-actions .cta-secondary {
   background: var(--bg);
@@ -2402,6 +2439,7 @@ html[lang="zh-CN"] .hero-h1 {
   .closing-actions { width: 100%; flex-direction: column; align-items: stretch; }
   .closing-actions .cta-primary,
   .closing-actions .cta-secondary { width: 100%; }
+  .closing-alt-source { justify-content: center; }
   .footer-inner { padding: 36px 16px 28px; }
   .footer-cols { grid-template-columns: 1fr; gap: 24px; }
 

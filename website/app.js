@@ -169,6 +169,7 @@
       'hero.h1': 'Hide the clutter. Keep the calm.<br />For your macOS menu bar.',
       'hero.lede': 'Built in pure AppKit and Swift 6. Tuck always-on menu bar apps behind one quiet icon with unread badges, 4 native materials, and in-place menus.',
       'hero.cta': 'Download for Mac',
+      'hero.ctaCn': 'Download for Mac · CN Mirror',
       'hero.mirror': 'China Mirror',
       'hero.factNative': 'Pure AppKit',
       'hero.factLicense': 'GPL-3.0 Open Source',
@@ -204,7 +205,11 @@
       'dmg.sub': 'Drag Niche into Applications and let your menu bar breathe again',
       'dmg.footer': 'A quiet, restrained home for your always-on menu bar apps',
       'download.button': 'Download DMG',
+      'download.buttonCn': 'Download DMG · CN Mirror',
       'download.mirrorButton': 'China Mirror Download',
+      'download.cnRouted': 'Routed to China Mirror',
+      'download.altGithub': 'Download from GitHub Releases',
+      'download.orAltGithub': 'or download from GitHub Releases',
       'gk.title': 'Seeing "Niche is damaged / Move to Trash"?',
       'gk.desc': 'Because Niche is free and unsigned (no paid Apple Developer ID), macOS quarantines downloads. After dragging to <strong>Applications</strong>, run once in Terminal:',
       'gk.copy': 'Copy',
@@ -285,6 +290,7 @@
       'hero.h1': '藏起杂乱，保留从容。<br />献给你的 macOS 菜单栏。',
       'hero.lede': '纯原生 AppKit 与 Swift 6 打造。用一个安静克制的图标收敛常驻菜单栏应用，保留未读红点、4 档原生材质与就地菜单交互。',
       'hero.cta': '下载 Mac 版',
+      'hero.ctaCn': '下载 Mac 版 · 国内高速',
       'hero.mirror': '国内加速下载',
       'hero.factNative': '纯原生 AppKit',
       'hero.factLicense': 'GPL-3.0 开源',
@@ -320,7 +326,11 @@
       'dmg.sub': '拖动左侧图标到 Applications，让菜单栏重回呼吸感',
       'dmg.footer': '给常驻后台的菜单栏应用，一方安静克制的壁龛',
       'download.button': '下载 DMG 安装包',
+      'download.buttonCn': '下载 DMG · 国内高速',
       'download.mirrorButton': '国内加速下载（镜像）',
+      'download.cnRouted': '已自动切换国内高速源',
+      'download.altGithub': '从 GitHub Releases 下载',
+      'download.orAltGithub': '或从 GitHub Releases 下载',
       'gk.title': '首次打开提示「已损坏，应移到废纸篓」？',
       'gk.desc': '因开源免费分发暂未购买付费 Apple Developer ID 公证证书，macOS 会为下载镜像添加隔离标记。拖入 <strong>Applications（应用程序）</strong> 后在终端运行一次即可：',
       'gk.copy': '一键复制',
@@ -391,6 +401,7 @@
   const state = {
     lang: document.documentElement.getAttribute('lang') === 'zh-CN' ? 'zh' : 'en',
     theme: document.documentElement.getAttribute('data-theme') || 'light',
+    isChinaIP: false,
     panelOpen: true,
     viewMode: 'grid', // 'grid' | 'list'
     gridCols: '5',    // '3' | '4' | '5' | 'single'
@@ -463,6 +474,7 @@
     });
 
     renderSimulatedDesktop();
+    applyDownloadRouting();
     if (state.settingsOpen) renderSimSettingsTab();
     updateClock();
     try { localStorage.setItem('niche-lang', state.lang); } catch (e) {}
@@ -1650,6 +1662,10 @@
 
   // Semantic version comparison so cached/older payloads NEVER downgrade Latest Release
   let activeReleaseVersion = FALLBACK_RELEASE.version;
+  const activeReleaseUrls = {
+    github: FALLBACK_RELEASE.dmgUrl,
+    mirror: FALLBACK_RELEASE.mirrorDmgUrl
+  };
 
   function parseSemver(tag) {
     const clean = String(tag || '').trim().replace(/^v/i, '').split('-')[0];
@@ -1676,16 +1692,9 @@
     if (data.sizeText) {
       $$('.release-size-text').forEach((el) => { el.textContent = data.sizeText; });
     }
-    ['#heroDownloadBtn', '#cardDownloadBtn', '#footerDownloadBtn'].forEach((id) => {
-      const a = $(id);
-      if (a && data.dmgUrl) a.href = data.dmgUrl;
-    });
-    if (data.mirrorDmgUrl) {
-      ['#heroMirrorBtn', '#cardMirrorBtn', '#footerMirrorBtn'].forEach((id) => {
-        const a = $(id);
-        if (a) a.href = data.mirrorDmgUrl;
-      });
-    }
+    if (data.dmgUrl) activeReleaseUrls.github = data.dmgUrl;
+    if (data.mirrorDmgUrl) activeReleaseUrls.mirror = data.mirrorDmgUrl;
+    applyDownloadRouting();
     const shaEl = $('#releaseSha');
     if (shaEl && data.sha256) shaEl.textContent = data.sha256;
   }
@@ -1809,18 +1818,46 @@
     } catch (e) {}
   }
 
-  function setMirrorButtonsVisible(visible) {
-    ['#heroMirrorBtn', '#cardMirrorBtn', '#footerMirrorBtn'].forEach((id) => {
+  function applyDownloadRouting() {
+    const useCN = Boolean(state.isChinaIP && activeReleaseUrls.mirror);
+    const primaryHref = useCN ? activeReleaseUrls.mirror : activeReleaseUrls.github;
+    const primaryEvent = useCN ? 'download-mirror' : 'download-github';
+
+    [
+      { btn: '#heroDownloadBtn', lbl: '#heroDownloadLabel', key: useCN ? 'hero.ctaCn' : 'hero.cta' },
+      { btn: '#cardDownloadBtn', lbl: '#cardDownloadLabel', key: useCN ? 'download.buttonCn' : 'download.button' },
+      { btn: '#footerDownloadBtn', lbl: '#footerDownloadLabel', key: useCN ? 'hero.ctaCn' : 'hero.cta' }
+    ].forEach(({ btn, lbl, key }) => {
+      const a = $(btn);
+      if (a) {
+        if (primaryHref) a.href = primaryHref;
+        a.setAttribute('data-umami-event', primaryEvent);
+        if (useCN) a.setAttribute('download', '');
+        else a.removeAttribute('download');
+      }
+      const sp = $(lbl);
+      if (sp) sp.textContent = t(key);
+    });
+
+    ['#heroGithubAlt', '#cardGithubAlt', '#footerGithubAlt'].forEach((id) => {
+      const a = $(id);
+      if (a && activeReleaseUrls.github) a.href = activeReleaseUrls.github;
+    });
+
+    ['#heroAltSource', '#cardAltSource', '#footerAltSource'].forEach((id) => {
       const el = $(id);
-      if (el) el.hidden = !visible;
+      if (el) el.hidden = !useCN;
     });
   }
 
   async function hydrateChinaMirrorVisibility() {
-    const CACHE_KEY = 'niche-geo-cn-v1';
+    const CACHE_KEY = 'niche-geo-cn-v2';
     try {
       const cached = sessionStorage.getItem(CACHE_KEY);
-      if (cached === '1') setMirrorButtonsVisible(true);
+      if (cached === '1') {
+        state.isChinaIP = true;
+        applyDownloadRouting();
+      }
     } catch (e) {}
 
     const host = (location.hostname || '').toLowerCase();
@@ -1832,10 +1869,11 @@
       if (!res.ok) return;
       const data = await res.json();
       const isCN = Boolean(data && (data.isCN === true || String(data.country || '').toUpperCase() === 'CN'));
-      setMirrorButtonsVisible(isCN);
+      state.isChinaIP = isCN;
+      applyDownloadRouting();
       try { sessionStorage.setItem(CACHE_KEY, isCN ? '1' : '0'); } catch (e) {}
     } catch (e) {
-      // Keep hidden on network failure
+      // Keep default GitHub routing on network failure
     }
   }
 
